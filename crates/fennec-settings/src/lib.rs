@@ -1,0 +1,410 @@
+//! Settings (`settings.toml` in the OS config dir), recent projects and
+//! per-project state (in the OS data dir). Nothing is written inside projects.
+
+mod external_editor;
+
+pub use external_editor::{EditorPreset, external_editor_command};
+
+use fennec_core::{RunMode, Selection};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("invalid settings file: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error(transparent)]
+    TomlSer(#[from] toml::ser::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct General {
+    /// `auto` (OS language), `en` or `fr`.
+    pub language: String,
+    /// `auto` (OS theme), `light` or `dark`.
+    pub theme: String,
+    pub external_editor: ExternalEditor,
+    /// Explorer "Open with Fennec" entry (Windows).
+    pub context_menu: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            language: "auto".into(),
+            theme: "auto".into(),
+            external_editor: ExternalEditor::default(),
+            context_menu: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExternalEditor {
+    pub preset: EditorPreset,
+    /// For `custom`: a command line with `{file}`, `{line}` and `{column}`.
+    pub command: String,
+}
+
+impl Default for ExternalEditor {
+    fn default() -> Self {
+        Self {
+            preset: EditorPreset::VsCode,
+            command: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+    /// Toast on the first error of a session.
+    pub toast: bool,
+    /// OS notification + taskbar badge when the window is unfocused.
+    pub os: bool,
+    /// Lowest severity that triggers an OS notification: `error` or `warning`.
+    pub os_min_severity: String,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            toast: true,
+            os: true,
+            os_min_severity: "error".into(),
+        }
+    }
+}
+
+/// Everything in `settings.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub general: General,
+    pub notifications: Notifications,
+    /// Action id -> key combo, e.g. `build = "Ctrl+Shift+B"`.
+    pub keybindings: BTreeMap<String, String>,
+    /// `[modules.<id>]`: `enabled` plus the module's own settings.
+    pub modules: BTreeMap<String, Map<String, Value>>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            general: General::default(),
+            notifications: Notifications::default(),
+            keybindings: default_keybindings(),
+            modules: BTreeMap::new(),
+        }
+    }
+}
+
+/// Visual Studio scheme (spec, "Default keybindings").
+pub fn default_keybindings() -> BTreeMap<String, String> {
+    [
+        ("play", "F5"),
+        ("run_without_build", "Ctrl+F5"),
+        ("stop", "Shift+F5"),
+        ("build", "Ctrl+Shift+B"),
+        ("command_palette", "Ctrl+Shift+P"),
+        ("open_project", "Ctrl+O"),
+        ("toggle_problems", "Ctrl+Shift+M"),
+        ("settings", "Ctrl+,"),
+    ]
+    .into_iter()
+    .map(|(a, k)| (a.to_string(), k.to_string()))
+    .collect()
+}
+
+impl Settings {
+    /// Module enabled flags as saved (`[modules.x] enabled = ...`).
+    pub fn module_enabled(&self) -> BTreeMap<String, bool> {
+        self.modules
+            .iter()
+            .filter_map(|(id, m)| {
+                m.get("enabled")
+                    .and_then(Value::as_bool)
+                    .map(|b| (id.clone(), b))
+            })
+            .collect()
+    }
+
+    /// Module settings without the `enabled` flag.
+    pub fn module_values(&self) -> BTreeMap<String, Map<String, Value>> {
+        self.modules
+            .iter()
+            .map(|(id, m)| {
+                let mut m = m.clone();
+                m.remove("enabled");
+                (id.clone(), m)
+            })
+            .collect()
+    }
+
+    /// Keybindings with defaults filled in for actions the file does not set.
+    pub fn effective_keybindings(&self) -> BTreeMap<String, String> {
+        let mut k = default_keybindings();
+        k.extend(self.keybindings.clone());
+        k
+    }
+}
+
+/// Where Fennec keeps its files.
+#[derive(Debug, Clone)]
+pub struct Store {
+    config_dir: PathBuf,
+    data_dir: PathBuf,
+}
+
+const MAX_RECENT: usize = 15;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentProject {
+    pub path: PathBuf,
+    pub name: String,
+    pub provider: String,
+    /// Milliseconds since the Unix epoch.
+    pub last_opened: u64,
+}
+
+/// What Fennec remembers about one project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectState {
+    pub selection: Option<Selection>,
+    pub run_mode: Option<RunMode>,
+    /// Editor log categories hidden by the user.
+    pub muted_categories: Vec<String>,
+    /// Project file chosen when a folder had several candidates.
+    pub chosen_file: Option<PathBuf>,
+    /// Startup project for a .NET solution.
+    pub startup_project: Option<PathBuf>,
+}
+
+impl Store {
+    /// Standard OS locations (`%APPDATA%\Fennec`, `~/.config/fennec`...).
+    pub fn system() -> Option<Self> {
+        let dirs = directories::ProjectDirs::from("", "", "Fennec")?;
+        Some(Self::at(dirs.config_dir(), dirs.data_dir()))
+    }
+
+    pub fn at(config_dir: &Path, data_dir: &Path) -> Self {
+        Self {
+            config_dir: config_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
+        }
+    }
+
+    pub fn settings_path(&self) -> PathBuf {
+        self.config_dir.join("settings.toml")
+    }
+
+    /// Loads settings; a missing file gives defaults. A broken file is kept
+    /// aside as `settings.toml.bak` and defaults are used.
+    pub fn load_settings(&self) -> Settings {
+        let path = self.settings_path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Settings::default();
+        };
+        match toml::from_str(&text) {
+            Ok(s) => s,
+            Err(e) => {
+                log::warn!("invalid {}: {e}; using defaults", path.display());
+                let _ = std::fs::copy(&path, path.with_extension("toml.bak"));
+                Settings::default()
+            }
+        }
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<(), SettingsError> {
+        write_atomic(
+            &self.settings_path(),
+            toml::to_string_pretty(settings)?.as_bytes(),
+        )
+    }
+
+    fn recent_path(&self) -> PathBuf {
+        self.data_dir.join("recent.json")
+    }
+
+    pub fn recent_projects(&self) -> Vec<RecentProject> {
+        std::fs::read(self.recent_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Moves `project` to the top of the list.
+    pub fn touch_recent(
+        &self,
+        project: RecentProject,
+    ) -> Result<Vec<RecentProject>, SettingsError> {
+        let mut list = self.recent_projects();
+        list.retain(|p| !same_path(&p.path, &project.path));
+        list.insert(0, project);
+        list.truncate(MAX_RECENT);
+        write_atomic(&self.recent_path(), &serde_json::to_vec_pretty(&list)?)?;
+        Ok(list)
+    }
+
+    pub fn forget_recent(&self, path: &Path) -> Result<Vec<RecentProject>, SettingsError> {
+        let mut list = self.recent_projects();
+        list.retain(|p| !same_path(&p.path, path));
+        write_atomic(&self.recent_path(), &serde_json::to_vec_pretty(&list)?)?;
+        Ok(list)
+    }
+
+    fn project_state_path(&self, project_root: &Path) -> PathBuf {
+        self.data_dir
+            .join("projects")
+            .join(format!("{:016x}.json", path_hash(project_root)))
+    }
+
+    pub fn project_state(&self, project_root: &Path) -> ProjectState {
+        std::fs::read(self.project_state_path(project_root))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_project_state(
+        &self,
+        project_root: &Path,
+        state: &ProjectState,
+    ) -> Result<(), SettingsError> {
+        write_atomic(
+            &self.project_state_path(project_root),
+            &serde_json::to_vec_pretty(state)?,
+        )
+    }
+}
+
+/// Paths compare case-insensitively on Windows.
+fn same_path(a: &Path, b: &Path) -> bool {
+    normalized(a) == normalized(b)
+}
+
+fn normalized(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    let s = s.trim_end_matches('/');
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
+/// FNV-1a: stable across Rust versions, unlike `DefaultHasher`.
+fn path_hash(p: &Path) -> u64 {
+    normalized(p).bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let t = tempfile::tempdir().unwrap();
+        let s = Store::at(&t.path().join("cfg"), &t.path().join("data"));
+        (t, s)
+    }
+
+    #[test]
+    fn missing_file_gives_defaults_and_roundtrips() {
+        let (_t, s) = store();
+        let mut settings = s.load_settings();
+        assert_eq!(settings, Settings::default());
+        settings.general.language = "fr".into();
+        let mut unreal = Map::new();
+        unreal.insert("enabled".into(), Value::Bool(false));
+        unreal.insert("build_while_editor_open".into(), Value::from("ask"));
+        settings.modules.insert("unreal".into(), unreal);
+        s.save_settings(&settings).unwrap();
+        let back = s.load_settings();
+        assert_eq!(back, settings);
+        assert_eq!(back.module_enabled().get("unreal"), Some(&false));
+        assert!(!back.module_values()["unreal"].contains_key("enabled"));
+    }
+
+    #[test]
+    fn partial_file_keeps_defaults_and_broken_file_is_backed_up() {
+        let (_t, s) = store();
+        std::fs::create_dir_all(s.settings_path().parent().unwrap()).unwrap();
+        std::fs::write(s.settings_path(), "[keybindings]\nbuild = \"F7\"\n").unwrap();
+        let k = s.load_settings().effective_keybindings();
+        assert_eq!(k["build"], "F7");
+        assert_eq!(k["play"], "F5");
+        std::fs::write(s.settings_path(), "this is = = not toml").unwrap();
+        assert_eq!(s.load_settings(), Settings::default());
+        assert!(s.settings_path().with_extension("toml.bak").exists());
+    }
+
+    #[test]
+    fn recent_projects_dedupe_and_cap() {
+        let (_t, s) = store();
+        for i in 0..20 {
+            s.touch_recent(RecentProject {
+                path: format!("C:/p/{i}").into(),
+                name: i.to_string(),
+                provider: "dotnet".into(),
+                last_opened: i,
+            })
+            .unwrap();
+        }
+        let list = s
+            .touch_recent(RecentProject {
+                path: "C:/p/5".into(),
+                name: "5".into(),
+                provider: "dotnet".into(),
+                last_opened: 99,
+            })
+            .unwrap();
+        assert_eq!(list.len(), MAX_RECENT);
+        assert_eq!(list[0].last_opened, 99);
+        assert_eq!(list.iter().filter(|p| p.name == "5").count(), 1);
+        let list = s.forget_recent(Path::new("C:/p/5")).unwrap();
+        assert!(list.iter().all(|p| p.name != "5"));
+    }
+
+    #[test]
+    fn project_state_roundtrip() {
+        let (_t, s) = store();
+        let root = Path::new("C:/Projects/Bastion");
+        assert_eq!(s.project_state(root), ProjectState::default());
+        let st = ProjectState {
+            muted_categories: vec!["LogStreaming".into()],
+            ..Default::default()
+        };
+        s.save_project_state(root, &st).unwrap();
+        assert_eq!(s.project_state(root), st);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_compare_case_insensitively() {
+        assert!(same_path(
+            Path::new(r"C:\Projects\Game\"),
+            Path::new("c:/projects/game")
+        ));
+    }
+}
