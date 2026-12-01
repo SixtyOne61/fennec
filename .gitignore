@@ -1,0 +1,12 @@
+# Rust
+/target/
+# Node
+node_modules/
+/app/dist/
+# Tauri
+/app/src-tauri/gen/schemas/
+# Local
+.claude/settings.local.json
+.DS_Store
+*.log
+!crates/**/tests/fixtures/**/*.log
