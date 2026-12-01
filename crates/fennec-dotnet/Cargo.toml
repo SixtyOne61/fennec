@@ -1,8 +1,19 @@
 [package]
 name = "fennec-dotnet"
+description = ".NET module: solutions and projects built with the dotnet CLI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fennec-core.workspace = true
+fennec-diagnostics.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

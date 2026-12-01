@@ -1,0 +1,278 @@
+//! Follows `Saved/Logs/<Project>.log` (ADR-0003).
+//!
+//! Polling is used instead of file-system notifications: it is cheap at
+//! 4 Hz, works the same on every OS, and copes with Unreal renaming the
+//! previous log to `-backup-<date>.log` when a new session starts.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TailEvent {
+    /// A new log file (new session), or the one found when tailing started.
+    SessionStarted {
+        replay: bool,
+    },
+    Lines(Vec<String>),
+}
+
+/// Incremental reader; [`LogTail::poll`] returns what was appended since the last call.
+#[derive(Debug)]
+pub struct LogTail {
+    path: PathBuf,
+    offset: u64,
+    created: Option<SystemTime>,
+    partial: Vec<u8>,
+    started: bool,
+    /// First bytes of the file. Unreal's first line carries the session start
+    /// time, so a different head means a different file even when NTFS
+    /// "tunneling" kept the old creation time.
+    head: Vec<u8>,
+}
+
+const HEAD_LEN: usize = 64;
+
+fn read_head(path: &Path, n: usize) -> Option<Vec<u8>> {
+    let mut f = File::open(path).ok()?;
+    let mut buf = vec![0u8; n];
+    let mut read = 0;
+    while read < n {
+        match f.read(&mut buf[read..]) {
+            Ok(0) => break,
+            Ok(k) => read += k,
+            Err(_) => return None,
+        }
+    }
+    buf.truncate(read);
+    Some(buf)
+}
+
+impl LogTail {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            offset: 0,
+            created: None,
+            partial: Vec::new(),
+            started: false,
+            head: Vec::new(),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn poll(&mut self) -> Vec<TailEvent> {
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return Vec::new();
+        };
+        let created = meta.created().ok();
+        let len = meta.len();
+        let mut events = Vec::new();
+
+        let head_changed = || {
+            !self.head.is_empty()
+                && read_head(&self.path, self.head.len()).is_some_and(|h| h != self.head)
+        };
+        let replaced = self.started
+            && (len < self.offset
+                || (created.is_some() && created != self.created)
+                || head_changed());
+        if !self.started || replaced {
+            events.push(TailEvent::SessionStarted {
+                replay: !self.started,
+            });
+            self.started = true;
+            self.offset = 0;
+            self.partial.clear();
+            self.created = created;
+        }
+        if len == self.offset {
+            return events;
+        }
+
+        let Ok(mut f) = File::open(&self.path) else {
+            return events;
+        };
+        if f.seek(SeekFrom::Start(self.offset)).is_err() {
+            return events;
+        }
+        let mut buf = Vec::with_capacity((len - self.offset) as usize);
+        if f.read_to_end(&mut buf).is_err() {
+            return events;
+        }
+        self.offset += buf.len() as u64;
+        if self.head.len() < HEAD_LEN {
+            self.head = read_head(&self.path, HEAD_LEN).unwrap_or_default();
+        }
+
+        self.partial.extend_from_slice(&buf);
+        let Some(last_nl) = self.partial.iter().rposition(|&b| b == b'\n') else {
+            return events;
+        };
+        let rest = self.partial.split_off(last_nl + 1);
+        let complete = std::mem::replace(&mut self.partial, rest);
+        let lines: Vec<String> = complete
+            .split(|&b| b == b'\n')
+            .filter(|l| !l.is_empty())
+            .map(|l| String::from_utf8_lossy(l.strip_suffix(b"\r").unwrap_or(l)).into_owned())
+            .collect();
+        if !lines.is_empty() {
+            events.push(TailEvent::Lines(lines));
+        }
+        events
+    }
+}
+
+/// Runs a [`LogTail`] on a thread until the returned flag is cleared.
+pub fn spawn_tail<F>(path: PathBuf, interval: Duration, sink: F) -> Arc<AtomicBool>
+where
+    F: Fn(TailEvent) + Send + 'static,
+{
+    let running = Arc::new(AtomicBool::new(true));
+    let flag = running.clone();
+    let _ = std::thread::Builder::new()
+        .name("fennec-log-tail".into())
+        .spawn(move || {
+            let mut tail = LogTail::new(path);
+            while flag.load(Ordering::Relaxed) {
+                for e in tail.poll() {
+                    sink(e);
+                }
+                std::thread::sleep(interval);
+            }
+        });
+    running
+}
+
+/// Whether a process holds the log open for writing (the editor is running).
+/// Windows only; elsewhere returns `None` (unknown).
+pub fn log_in_use(path: &Path) -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        if !path.exists() {
+            return Some(false);
+        }
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+        {
+            Ok(_) => Some(false),
+            Err(e) => Some(e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn append(path: &Path, s: &str) {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        f.write_all(s.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn missing_file_then_replay_then_incremental() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("Game.log");
+        let mut tail = LogTail::new(&p);
+        assert!(tail.poll().is_empty());
+        append(&p, "Log file open\r\nLogInit: a\r\nLogInit: par");
+        assert_eq!(
+            tail.poll(),
+            vec![
+                TailEvent::SessionStarted { replay: true },
+                TailEvent::Lines(vec!["Log file open".into(), "LogInit: a".into()])
+            ]
+        );
+        assert!(tail.poll().is_empty());
+        append(&p, "tial\nLogInit: b\n");
+        assert_eq!(
+            tail.poll(),
+            vec![TailEvent::Lines(vec![
+                "LogInit: partial".into(),
+                "LogInit: b".into()
+            ])]
+        );
+    }
+
+    #[test]
+    fn truncation_starts_a_new_session() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("Game.log");
+        append(&p, "old session line 1\nold session line 2\n");
+        let mut tail = LogTail::new(&p);
+        tail.poll();
+        std::fs::write(&p, "new\n").unwrap();
+        assert_eq!(
+            tail.poll(),
+            vec![
+                TailEvent::SessionStarted { replay: false },
+                TailEvent::Lines(vec!["new".into()])
+            ]
+        );
+    }
+
+    #[test]
+    fn rename_and_recreate_starts_a_new_session() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("Game.log");
+        append(
+            &p,
+            "Log file open, 12/01/26 16:00:00
+first
+",
+        );
+        let mut tail = LogTail::new(&p);
+        tail.poll();
+        std::fs::rename(&p, t.path().join("Game-backup.log")).unwrap();
+        // Longer than the old file and, thanks to NTFS tunneling, possibly
+        // with the same creation time: only the head tells them apart.
+        append(
+            &p,
+            "Log file open, 12/01/26 16:05:00
+second session, a longer first line
+",
+        );
+        let ev = tail.poll();
+        assert_eq!(ev[0], TailEvent::SessionStarted { replay: false });
+        assert_eq!(
+            ev[1],
+            TailEvent::Lines(vec![
+                "Log file open, 12/01/26 16:05:00".into(),
+                "second session, a longer first line".into()
+            ])
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detects_writer() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("Game.log");
+        append(&p, "x\n");
+        assert_eq!(log_in_use(&p), Some(false));
+        let _writer = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+        assert_eq!(log_in_use(&p), Some(true));
+    }
+}

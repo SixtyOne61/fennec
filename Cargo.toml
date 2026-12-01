@@ -27,6 +27,7 @@ tempfile = "3"
 winreg = "0.55"
 libc = "0.2"
 windows-sys = "0.61"
+socket2 = "0.6"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
