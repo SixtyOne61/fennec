@@ -82,8 +82,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Json perf.json -Runs 3 | Tee-Object perf.txt
-          $row = (Get-Content perf.txt | Select-String '^\|').Line
+          $out = Join-Path $env:GITHUB_WORKSPACE 'perf.txt'
+          ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Json (Join-Path $env:GITHUB_WORKSPACE 'perf.json') -Runs 3 | Tee-Object -FilePath $out
+          $row = (Get-Content $out | Select-String '^\|').Line
           $notes = gh release view "${{ needs.tag.outputs.name }}" --json body --jq .body
           $notes += "`n`n### Performance (GitHub Windows runner)`n`n| Version | Date | Startup | Idle RAM | Processes | Binary |`n| --- | --- | --- | --- | --- | --- |`n$row`n"
           gh release edit "${{ needs.tag.outputs.name }}" --notes "$notes"
