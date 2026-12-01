@@ -29,17 +29,13 @@ Not in v0.1: no debugger, no code editing (read-only viewer), no file index or A
 
 ## Install
 
-Download the installer for your OS from [Releases](https://github.com/SixtyOne61/fennec/releases):
+Fennec is **Windows-only** for now (Windows 10/11, x64). Download `Fennec_x.y.z_x64-setup.exe` from [Releases](https://github.com/SixtyOne61/fennec/releases).
 
-| OS | File |
-| --- | --- |
-| Windows 10/11 | `Fennec_x.y.z_x64-setup.exe` |
-| Linux | `.AppImage` or `.deb` |
-| macOS (Apple Silicon and Intel) | `.dmg` |
+Linux and macOS are not supported and not tested. They may come later, at low priority.
 
 Each release has a `SHA256SUMS.txt`. Fennec updates itself from signed releases.
 
-> **v0.1 binaries are not code-signed.** On Windows, SmartScreen shows "Windows protected your PC": click **More info → Run anyway**. On macOS, right-click the app → **Open** the first time. Code signing is planned (SignPath Foundation for Windows).
+> **v0.1 binaries are not code-signed.** SmartScreen shows "Windows protected your PC": click **More info → Run anyway**. Code signing is planned (SignPath Foundation).
 
 ## Performance
 
@@ -51,7 +47,7 @@ Measured on each release with [`scripts/measure-perf.ps1`](scripts/measure-perf.
 
 ## Build from source
 
-Requirements: [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 20+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+Requirements: [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 20+, and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
 
 ```sh
 cd app

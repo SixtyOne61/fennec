@@ -26,7 +26,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "appimage", "deb", "dmg"],
+    "targets": ["nsis"],
     "createUpdaterArtifacts": true,
     "publisher": "Fennec contributors",
     "copyright": "MIT OR Apache-2.0",

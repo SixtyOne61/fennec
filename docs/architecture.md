@@ -31,6 +31,6 @@ Nothing is written inside projects, except when the user explicitly enables remo
 
 | What | Where |
 | --- | --- |
-| Settings | `%APPDATA%\Fennec\config\settings.toml` (Linux `~/.config/fennec/`, macOS `~/Library/Application Support/Fennec/`) |
+| Settings | `%APPDATA%\Fennec\config\settings.toml` |
 | Recent projects, per-project state | `%APPDATA%\Fennec\data\` (OS data dir) |
 | Explorer menu | `HKCU\Software\Classes\Directory\shell\Fennec` |

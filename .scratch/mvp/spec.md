@@ -12,6 +12,7 @@ Fennec is a lightweight launcher for Unreal Engine and .NET projects: build, run
 
 ## Non-goals (Phase 1)
 
+- Linux and macOS: dropped on 2026-12-01 (Windows only; may return later at very low priority). Existing `cfg(unix)` code paths are kept but untested.
 - No debugger (breakpoints, stepping). Ever, until after Phase 3.
 - No code editing (read-only viewer only).
 - No file index, symbol navigation, fuzzy file search (Phase 2), no AI (Phase 3).
@@ -84,9 +85,9 @@ Compact top toolbar; center: welcome screen or file viewer; bottom panel tabs: B
 
 ## Release & CI
 
-- CI on PRs: Windows, Linux, macOS — fmt, clippy, tests, svelte-check, vitest, build.
-- Conventional Commits, release-please -> CHANGELOG + tag; tag -> tauri-action builds MSI/NSIS, AppImage/deb, dmg, `SHA256SUMS.txt`, signed updater manifest.
-- v0.1 unsigned (SmartScreen warning documented); updater signed with minisign. SignPath later; macOS not notarized for now.
+- CI on PRs: Windows only — fmt, clippy, tests, svelte-check, vitest, build.
+- Conventional Commits, release-please -> CHANGELOG + tag; tag -> tauri-action builds the NSIS installer, `SHA256SUMS.txt`, signed updater manifest.
+- v0.1 unsigned (SmartScreen warning documented); updater signed with minisign. SignPath later.
 - `scripts/measure-perf.ps1` measures idle RAM (whole tree) and startup time; results recorded in `docs/performance.md`.
 
 ## Test projects (author's machine)
