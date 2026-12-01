@@ -1,0 +1,125 @@
+name: Release
+
+# release-please keeps a release PR up to date from Conventional Commits on
+# main. Merging it creates the tag and the GitHub release; the jobs below then
+# build the installers into that release. Tags pushed by hand (vX.Y.Z) build
+# the same way.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  tag:
+    # Which tag to build, whatever started the workflow.
+    needs: release-please
+    if: always() && (needs.release-please.outputs.created == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.t.outputs.name }}
+    steps:
+      - id: t
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT";
+          elif [ "${{ needs.release-please.outputs.created }}" = "true" ]; then echo "name=${{ needs.release-please.outputs.tag }}" >> "$GITHUB_OUTPUT";
+          else echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"; fi
+
+  build:
+    needs: tag
+    if: always() && needs.tag.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: ubuntu-22.04
+            args: ""
+          - os: macos-latest
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.name }}
+      - name: Linux system libraries for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tagName: ${{ needs.tag.outputs.name }}
+          releaseName: Fennec ${{ needs.tag.outputs.name }}
+          releaseBody: See the CHANGELOG for details.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+      - name: Measure startup and idle memory
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Json perf.json -Runs 3 | Tee-Object perf.txt
+          $row = (Get-Content perf.txt | Select-String '^\|').Line
+          $notes = gh release view "${{ needs.tag.outputs.name }}" --json body --jq .body
+          $notes += "`n`n### Performance (GitHub Windows runner)`n`n| Version | Date | Startup | Idle RAM | Processes | Binary |`n| --- | --- | --- | --- | --- | --- |`n$row`n"
+          gh release edit "${{ needs.tag.outputs.name }}" --notes "$notes"
+
+  checksums:
+    needs: [tag, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.tag.outputs.name }}
+    steps:
+      - name: SHA256SUMS.txt for every release asset
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --skip-existing
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
