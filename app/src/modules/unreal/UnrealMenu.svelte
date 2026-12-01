@@ -1,0 +1,82 @@
+<script lang="ts">
+  // Unreal module tools, loaded only for Unreal projects.
+  import Icon from "../../components/Icon.svelte";
+  import { t } from "../../lib/i18n.svelte";
+  import { api } from "../../lib/ipc";
+  import { app, showError } from "../../lib/state.svelte";
+
+  let open = $state(false);
+
+  async function run(f: () => Promise<unknown>) {
+    open = false;
+    try {
+      await f();
+    } catch (e) {
+      showError(e);
+    }
+  }
+</script>
+
+<div class="unreal">
+  <button class="btn" disabled={!app.editor.running} title={t("unreal.liveCoding")} onclick={() => run(api.unreal.liveCoding)}>
+    <Icon name="refresh" />Live Coding
+  </button>
+  <div class="wrap">
+    <button class="btn ghost icon" aria-label={t("toolbar.more")} aria-expanded={open} onclick={() => (open = !open)}><Icon name="dots" /></button>
+    {#if open}
+      <div class="menu" role="menu">
+        <button role="menuitem" disabled={!app.editor.running} onclick={() => run(api.unreal.focusEditor)}><Icon name="target" size={14} />{t("unreal.focusEditor")}</button>
+        <button role="menuitem" onclick={() => run(api.unreal.regenerate)}><Icon name="refresh" size={14} />{t("unreal.regenerate")}</button>
+        <button role="menuitem" class="danger" onclick={() => { open = false; app.cleanOpen = true; }}><Icon name="broom" size={14} />{t("unreal.deepClean")}</button>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<svelte:window onclick={(e) => open && !(e.target as HTMLElement).closest(".unreal .wrap") && (open = false)} />
+
+<style>
+  .unreal {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .wrap {
+    position: relative;
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    top: 32px;
+    z-index: 20;
+    min-width: 240px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+  }
+  .menu button {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    text-align: left;
+    border: 0;
+    background: none;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .menu button:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .danger {
+    color: var(--err);
+  }
+</style>

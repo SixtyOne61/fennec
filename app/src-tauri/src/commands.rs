@@ -1,0 +1,450 @@
+//! IPC commands called by the frontend.
+
+use crate::core::AppCore;
+use crate::events::UiEvent;
+use crate::session::{OpenedProject, Outcome, Session};
+use fennec_core::{
+    Action, ModuleManifest, Resolution, RunMode, Selection, SettingField, resolve_open_path,
+};
+use fennec_diagnostics::{Problem, ProblemSource};
+use fennec_settings::{RecentProject, Settings, external_editor_command};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+#[derive(Default)]
+pub struct Sessions(pub Mutex<HashMap<String, Arc<Session>>>);
+
+impl Sessions {
+    pub fn get(&self, label: &str, core: &Arc<AppCore>) -> Arc<Session> {
+        self.0
+            .lock()
+            .expect("sessions")
+            .entry(label.to_string())
+            .or_insert_with(|| Session::new(label.to_string(), core.clone()))
+            .clone()
+    }
+
+    pub fn remove(&self, label: &str) {
+        if let Some(s) = self.0.lock().expect("sessions").remove(label) {
+            s.shutdown();
+        }
+    }
+
+    /// Window already showing the project at `root`, if any.
+    pub fn window_for_root(&self, root: &Path) -> Option<String> {
+        let norm = |p: &Path| {
+            p.to_string_lossy()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_lowercase()
+        };
+        self.0
+            .lock()
+            .expect("sessions")
+            .values()
+            .find(|s| s.project_root().is_some_and(|r| norm(&r) == norm(root)))
+            .map(|s| s.label.clone())
+    }
+}
+
+type Core<'a> = State<'a, Arc<AppCore>>;
+
+fn session(window: &WebviewWindow, core: &Core, sessions: &State<Sessions>) -> Arc<Session> {
+    sessions.get(window.label(), core)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleView {
+    manifest: ModuleManifest,
+    enabled: bool,
+    schema: Vec<SettingField>,
+    values: Map<String, Value>,
+}
+
+fn module_views(core: &AppCore) -> Vec<ModuleView> {
+    let r = core.registry.lock().expect("registry");
+    r.manifests()
+        .into_iter()
+        .map(|(manifest, enabled, schema)| {
+            let values = r.settings(manifest.id).cloned().unwrap_or_default();
+            ModuleView {
+                manifest,
+                enabled,
+                schema,
+                values,
+            }
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    version: &'static str,
+    platform: &'static str,
+    settings: Settings,
+    keybindings: BTreeMap<String, String>,
+    modules: Vec<ModuleView>,
+    recent: Vec<RecentProject>,
+    pending_path: Option<PathBuf>,
+    context_menu: bool,
+}
+
+#[tauri::command]
+pub fn bootstrap(window: WebviewWindow, core: Core) -> Bootstrap {
+    let settings = core.settings.lock().expect("settings").clone();
+    Bootstrap {
+        version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
+        keybindings: settings.effective_keybindings(),
+        settings,
+        modules: module_views(&core),
+        recent: core.store.recent_projects(),
+        pending_path: core
+            .pending_open
+            .lock()
+            .expect("pending")
+            .remove(window.label()),
+        context_menu: crate::context_menu::is_registered(),
+    }
+}
+
+#[tauri::command]
+pub fn subscribe(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    channel: Channel<Vec<UiEvent>>,
+) {
+    session(&window, &core, &sessions).bus.subscribe(channel);
+}
+
+#[tauri::command]
+pub fn resolve_path(core: Core, path: PathBuf) -> Result<Resolution, String> {
+    let resolution = resolve_open_path(&path, &core.providers()).map_err(|e| e.to_string())?;
+    // A folder with several candidates: reuse the user's previous choice.
+    if let Resolution::Choose { candidates } = &resolution
+        && let Some(chosen) = core.store.project_state(&path).chosen_file
+        && let Some(c) = candidates.iter().find(|c| c.file == chosen)
+    {
+        return Ok(Resolution::Project {
+            candidate: c.clone(),
+        });
+    }
+    Ok(resolution)
+}
+
+#[tauri::command]
+pub fn open_project(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    file: PathBuf,
+    provider: String,
+    folder: Option<PathBuf>,
+) -> Result<OpenedProject, String> {
+    let p = core
+        .providers()
+        .into_iter()
+        .find(|p| p.id() == provider)
+        .ok_or_else(|| format!("module `{provider}` is disabled"))?;
+    let project = p.load(&file).map_err(|e| e.to_string())?;
+    if let Some(folder) = folder {
+        let mut st = core.store.project_state(&folder);
+        st.chosen_file = Some(file.clone());
+        let _ = core.store.save_project_state(&folder, &st);
+    }
+    let opened = session(&window, &core, &sessions).open(project);
+    let _ = core.store.touch_recent(RecentProject {
+        path: file,
+        name: opened.info.name.clone(),
+        provider,
+        last_opened: crate::session::now_ms(),
+    });
+    let _ = window.set_title(&format!("{} — Fennec", opened.info.name));
+    Ok(opened)
+}
+
+#[tauri::command]
+pub fn open_plain_folder(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    root: PathBuf,
+) {
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let _ = window.set_title(&format!("{name} — Fennec"));
+    session(&window, &core, &sessions).open_plain(root);
+}
+
+#[tauri::command]
+pub fn open_in_new_window(app: AppHandle, path: PathBuf) -> Result<(), String> {
+    crate::open_window(&app, Some(path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn close_project(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    session(&window, &core, &sessions).shutdown();
+    sessions.remove(window.label());
+    let _ = window.set_title("Fennec");
+}
+
+#[tauri::command]
+pub fn set_selection(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    selection: Selection,
+    run_mode: Option<RunMode>,
+) {
+    session(&window, &core, &sessions).set_selection(selection, run_mode);
+}
+
+#[tauri::command]
+pub fn build(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    action: Action,
+    strategy: Option<String>,
+) -> Result<Outcome, String> {
+    session(&window, &core, &sessions).build(action, strategy.as_deref())
+}
+
+#[tauri::command]
+pub fn play(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    build_first: bool,
+) -> Result<Outcome, String> {
+    session(&window, &core, &sessions).play(build_first)
+}
+
+#[tauri::command]
+pub fn stop(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    session(&window, &core, &sessions).stop();
+}
+
+#[tauri::command]
+pub fn problems(window: WebviewWindow, core: Core, sessions: State<Sessions>) -> Vec<Problem> {
+    session(&window, &core, &sessions).problems()
+}
+
+#[tauri::command]
+pub fn clear_problems(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    source: ProblemSource,
+) {
+    session(&window, &core, &sessions).clear_problems_cmd(source);
+}
+
+#[tauri::command]
+pub fn set_muted_categories(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    categories: Vec<String>,
+) {
+    session(&window, &core, &sessions).set_muted_categories(categories);
+}
+
+#[derive(Serialize)]
+pub struct FileContent {
+    content: String,
+    truncated: bool,
+}
+
+const MAX_VIEW_BYTES: usize = 4 * 1024 * 1024;
+
+#[tauri::command]
+pub fn read_text_file(path: PathBuf) -> Result<FileContent, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let truncated = bytes.len() > MAX_VIEW_BYTES;
+    let slice = &bytes[..bytes.len().min(MAX_VIEW_BYTES)];
+    if slice.iter().take(8000).any(|&b| b == 0) {
+        return Err("binary file".into());
+    }
+    let content = String::from_utf8_lossy(slice)
+        .trim_start_matches('\u{feff}')
+        .to_string();
+    Ok(FileContent { content, truncated })
+}
+
+/// Finds `program` in PATH, including `.cmd` / `.bat` shims on Windows
+/// (`code` is `code.cmd`), which `Command` does not resolve by itself.
+fn which(program: &str) -> PathBuf {
+    let p = Path::new(program);
+    if p.components().count() > 1 {
+        return p.to_path_buf();
+    }
+    let exts: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ""]
+    } else {
+        &[""]
+    };
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .flat_map(|dir| exts.iter().map(move |e| dir.join(format!("{program}{e}"))))
+        .find(|c| c.is_file())
+        .unwrap_or_else(|| p.to_path_buf())
+}
+
+#[tauri::command]
+pub fn open_external(
+    core: Core,
+    path: PathBuf,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Result<(), String> {
+    let editor = core
+        .settings
+        .lock()
+        .expect("settings")
+        .general
+        .external_editor
+        .clone();
+    let (program, args) = external_editor_command(&editor, &path, line.unwrap_or(1), column)
+        .ok_or("no external editor configured")?;
+    let mut cmd = std::process::Command::new(which(&program));
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for .cmd shims
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("cannot start {program}: {e}"))
+}
+
+#[tauri::command]
+pub fn set_module_enabled(
+    core: Core,
+    id: String,
+    enabled: bool,
+) -> Result<Vec<ModuleView>, String> {
+    core.registry
+        .lock()
+        .expect("registry")
+        .set_enabled(&id, enabled)
+        .map_err(|e| e.to_string())?;
+    core.persist_modules();
+    Ok(module_views(&core))
+}
+
+#[tauri::command]
+pub fn set_module_setting(
+    core: Core,
+    id: String,
+    key: String,
+    value: Value,
+) -> Result<Value, String> {
+    let v = core
+        .registry
+        .lock()
+        .expect("registry")
+        .set_setting(&id, &key, value)
+        .map_err(|e| e.to_string())?;
+    core.persist_modules();
+    core.sync_unreal_options();
+    Ok(v)
+}
+
+#[tauri::command]
+pub fn save_settings(core: Core, settings: Settings) -> Result<(), String> {
+    core.save_settings(settings)
+}
+
+#[tauri::command]
+pub fn forget_recent(core: Core, path: PathBuf) -> Result<Vec<RecentProject>, String> {
+    core.store.forget_recent(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_context_menu(core: Core, enabled: bool, label: String) -> Result<bool, String> {
+    crate::context_menu::set(enabled, &label).map_err(|e| e.to_string())?;
+    let mut s = core.settings.lock().expect("settings").clone();
+    s.general.context_menu = enabled;
+    core.save_settings(s)?;
+    Ok(crate::context_menu::is_registered())
+}
+
+// ------------------------------------------------------------ unreal module
+
+#[tauri::command]
+pub fn unreal_open_asset(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    asset: String,
+) -> Result<(), String> {
+    session(&window, &core, &sessions).open_asset(&asset)
+}
+
+#[tauri::command]
+pub fn unreal_live_coding(window: WebviewWindow, core: Core, sessions: State<Sessions>) -> Outcome {
+    session(&window, &core, &sessions).live_coding()
+}
+
+#[tauri::command]
+pub fn unreal_focus_editor(window: WebviewWindow, core: Core, sessions: State<Sessions>) -> bool {
+    session(&window, &core, &sessions).focus_editor()
+}
+
+#[tauri::command]
+pub fn unreal_regenerate(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<(), String> {
+    session(&window, &core, &sessions).regenerate_project_files()
+}
+
+#[tauri::command]
+pub fn unreal_clean_plan(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<Vec<fennec_unreal::clean::CleanTarget>, String> {
+    session(&window, &core, &sessions).clean_plan()
+}
+
+#[tauri::command]
+pub fn unreal_clean(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    names: Vec<String>,
+) -> Result<u64, String> {
+    session(&window, &core, &sessions).deep_clean(&names)
+}
+
+#[tauri::command]
+pub fn unreal_enable_remote(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<(), String> {
+    session(&window, &core, &sessions).enable_remote_in_project()
+}
+
+/// Window label of the main window helper, used by `lib.rs`.
+pub fn focus(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}

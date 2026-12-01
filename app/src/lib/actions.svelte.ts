@@ -1,0 +1,153 @@
+// User actions, shared by the toolbar, keyboard shortcuts and the palette.
+import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
+import { t } from "./i18n.svelte";
+import { api, type Action, type Candidate, type Outcome } from "./ipc";
+import { app, applyOpened, resetProject, showError } from "./state.svelte";
+
+const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
+
+// ------------------------------------------------------------- opening
+
+export async function openPath(path: string) {
+  try {
+    if (app.project || app.plainRoot) {
+      await api.openInNewWindow(path);
+      return;
+    }
+    const r = await api.resolvePath(path);
+    if (r.kind === "project") {
+      const isFolder = r.candidate.file !== path;
+      await openCandidate(r.candidate, isFolder ? path : null);
+    } else if (r.kind === "choose") {
+      app.picker = { candidates: r.candidates, folder: path };
+    } else {
+      await api.openPlainFolder(r.root);
+      app.plainRoot = r.root;
+    }
+  } catch (e) {
+    showError(e);
+  }
+}
+
+export async function openCandidate(c: Candidate, folder: string | null) {
+  try {
+    app.picker = null;
+    applyOpened(await api.openProject(c.file, c.provider, folder));
+  } catch (e) {
+    showError(e);
+  }
+}
+
+export async function openFolderDialog() {
+  const dir = await openDialog({ directory: true });
+  if (typeof dir === "string") await openPath(dir);
+}
+
+export async function openFileDialog() {
+  const file = await openDialog({ filters: [{ name: "Projects", extensions: PROJECT_EXTENSIONS }] });
+  if (typeof file === "string") await openPath(file);
+}
+
+export async function closeProject() {
+  await api.closeProject();
+  resetProject();
+  try {
+    app.recent = (await api.bootstrap()).recent;
+  } catch {
+    /* keep the old list */
+  }
+}
+
+// --------------------------------------------------------------- build
+
+async function handleOutcome(o: Outcome, retry: (strategy: string) => Promise<Outcome>) {
+  if (o === "askLiveCoding") {
+    const yes = await ask(t("ask.liveCoding.body"), {
+      title: t("ask.liveCoding.title"),
+      okLabel: t("ask.liveCoding.yes"),
+      cancelLabel: t("ask.liveCoding.no"),
+    });
+    await retry(yes ? "live_coding" : "cancel");
+  }
+}
+
+export async function build(action: Action) {
+  if (!app.project) return;
+  try {
+    const o = await api.build(action);
+    await handleOutcome(o, (s) => api.build(action, s));
+  } catch (e) {
+    showError(e);
+  }
+}
+
+export async function play(buildFirst: boolean) {
+  if (!app.project) return;
+  try {
+    await api.play(buildFirst);
+  } catch (e) {
+    showError(e);
+  }
+}
+
+export async function stop() {
+  await api.stop();
+}
+
+export function canRun() {
+  return !!app.project && (app.project.info.run_modes.length ?? 0) > 0;
+}
+
+/** Stop applies only to processes Fennec started. */
+export function canStop() {
+  return app.build.running || app.run.running;
+}
+
+// ------------------------------------------------------------- unreal
+
+export async function enableRemoteInProject() {
+  const yes = await ask(t("unreal.enableRemote.body"), { title: t("unreal.enableRemote.title") });
+  if (!yes) return;
+  try {
+    await api.unreal.enableRemote();
+    app.remoteEnabledInProject = true;
+  } catch (e) {
+    showError(e);
+  }
+}
+
+// ------------------------------------------------------------- registry
+
+export interface Command {
+  id: string;
+  label: string;
+  run: () => unknown;
+  enabled?: () => boolean;
+}
+
+export function commands(): Command[] {
+  const hasProject = () => !!app.project;
+  const unreal = () => app.project?.info.provider === "unreal";
+  return [
+    { id: "play", label: t("action.play"), run: () => play(true), enabled: canRun },
+    { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false), enabled: canRun },
+    { id: "stop", label: t("action.stop"), run: stop, enabled: canStop },
+    { id: "build", label: t("action.build"), run: () => build({ kind: "build" }), enabled: hasProject },
+    { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }), enabled: hasProject },
+    { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }), enabled: hasProject },
+    { id: "open_project", label: t("action.open_project"), run: openFolderDialog },
+    { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
+    { id: "toggle_problems", label: t("action.toggle_problems"), run: () => (app.tab = "problems") },
+    { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
+    { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },
+    { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: () => api.unreal.liveCoding(), enabled: unreal },
+    { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor(), enabled: unreal },
+    { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError), enabled: unreal },
+    { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => (app.cleanOpen = true), enabled: unreal },
+  ];
+}
+
+export function runCommand(id: string) {
+  const c = commands().find((c) => c.id === id);
+  if (c && (!c.enabled || c.enabled())) void c.run();
+}

@@ -1,6 +1,7 @@
 //! The `unreal` module: Unreal Engine projects.
 
 pub mod clean;
+pub mod config;
 pub mod engine;
 pub mod log_tail;
 pub mod project;

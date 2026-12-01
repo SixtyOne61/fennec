@@ -63,12 +63,31 @@ impl LogTail {
         }
     }
 
+    /// Skips what the file already holds: used when no session is running,
+    /// so the previous session's log is not shown (only the current one is).
+    pub fn at_end(path: impl Into<PathBuf>) -> Self {
+        let mut t = Self::new(path);
+        if let Some(meta) = File::open(&t.path).ok().and_then(|f| f.metadata().ok()) {
+            t.started = true;
+            t.offset = meta.len();
+            t.created = meta.created().ok();
+            t.head = read_head(&t.path, HEAD_LEN).unwrap_or_default();
+        }
+        t
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
 
     pub fn poll(&mut self) -> Vec<TailEvent> {
-        let Ok(meta) = std::fs::metadata(&self.path) else {
+        // Size from the open handle: on Windows, `fs::metadata` reads the
+        // directory entry, which lags behind while Unreal keeps the log open
+        // for writing. A stale size looked like a truncation (new session).
+        let Ok(mut f) = File::open(&self.path) else {
+            return Vec::new();
+        };
+        let Ok(meta) = f.metadata() else {
             return Vec::new();
         };
         let created = meta.created().ok();
@@ -96,9 +115,6 @@ impl LogTail {
             return events;
         }
 
-        let Ok(mut f) = File::open(&self.path) else {
-            return events;
-        };
         if f.seek(SeekFrom::Start(self.offset)).is_err() {
             return events;
         }
@@ -130,7 +146,12 @@ impl LogTail {
 }
 
 /// Runs a [`LogTail`] on a thread until the returned flag is cleared.
-pub fn spawn_tail<F>(path: PathBuf, interval: Duration, sink: F) -> Arc<AtomicBool>
+pub fn spawn_tail<F>(
+    path: PathBuf,
+    from_start: bool,
+    interval: Duration,
+    sink: F,
+) -> Arc<AtomicBool>
 where
     F: Fn(TailEvent) + Send + 'static,
 {
@@ -139,7 +160,11 @@ where
     let _ = std::thread::Builder::new()
         .name("fennec-log-tail".into())
         .spawn(move || {
-            let mut tail = LogTail::new(path);
+            let mut tail = if from_start {
+                LogTail::new(path)
+            } else {
+                LogTail::at_end(path)
+            };
             while flag.load(Ordering::Relaxed) {
                 for e in tail.poll() {
                     sink(e);
@@ -263,6 +288,32 @@ second session, a longer first line
                 "second session, a longer first line".into()
             ])
         );
+    }
+
+    #[test]
+    fn at_end_skips_existing_content_but_sees_new_sessions() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("Game.log");
+        append(
+            &p,
+            "Log file open, 12/01/26 10:00:00
+old
+",
+        );
+        let mut tail = LogTail::at_end(&p);
+        assert!(tail.poll().is_empty());
+        append(
+            &p, "more
+",
+        );
+        assert_eq!(tail.poll(), vec![TailEvent::Lines(vec!["more".into()])]);
+        std::fs::write(
+            &p,
+            "Log file open, 12/01/26 11:00:00
+",
+        )
+        .unwrap();
+        assert_eq!(tail.poll()[0], TailEvent::SessionStarted { replay: false });
     }
 
     #[cfg(windows)]

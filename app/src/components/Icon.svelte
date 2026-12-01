@@ -1,0 +1,41 @@
+<script lang="ts">
+  // Small inline icon set (1.5px strokes, 16px grid). No icon font to load.
+  let { name, size = 16 }: { name: string; size?: number } = $props();
+
+  const paths: Record<string, string> = {
+    play: "M5 3.5v9l7.5-4.5z",
+    stop: "M4.5 4.5h7v7h-7z",
+    hammer: "M9.5 2.5l4 4-1.5 1.5-1-1-5.5 5.5a1.4 1.4 0 0 1-2-2L9 5l-1-1z",
+    chevron: "M4 6l4 4 4-4",
+    gear: "M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4",
+    folder: "M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z",
+    file: "M4 1.5h5l3 3v10H4zM9 1.5v3h3",
+    x: "M4 4l8 8M12 4l-8 8",
+    error: "M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 4.8v3.8M8 10.8v.4",
+    warning: "M8 2l6.5 11.5h-13zM8 6.2v3.4M8 11.4v.4",
+    info: "M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 7.2v4M8 4.8v.4",
+    crash: "M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z",
+    refresh: "M13 3v3.5H9.5M3 13V9.5h3.5M12.3 6.5A5 5 0 0 0 3.6 5M3.7 9.5a5 5 0 0 0 8.7 1.5",
+    broom: "M10.5 1.5L7 6M4 7.5l5 3-1.5 4h-6l1-4zM5.8 9.6L4.5 14.5",
+    external: "M9 2.5h4.5V7M13.5 2.5L7 9M11.5 9.5v4h-9v-9h4",
+    copy: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8",
+    search: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.3 10.3l3.7 3.7",
+    plug: "M5.5 1.5v3M10.5 1.5v3M3.5 4.5h9v3a4.5 4.5 0 0 1-9 0zM8 12v2.5",
+    dots: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+    bolt: "M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z",
+    eye: "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z",
+    target: "M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    down: "M8 3v10M4 9l4 4 4-4",
+  };
+</script>
+
+<svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {#if name === "play" || name === "stop"}
+    <path d={paths[name]} fill="currentColor" stroke="none" />
+  {:else if name === "dots"}
+    <path d={paths[name]} stroke-width="2.4" />
+  {:else}
+    <path d={paths[name] ?? ""} />
+  {/if}
+</svg>

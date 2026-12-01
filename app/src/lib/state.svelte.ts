@@ -1,0 +1,245 @@
+// Window-wide state and the handling of events pushed by the backend.
+import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { SvelteMap } from "svelte/reactivity";
+import { LineBuffer } from "./console";
+import { t } from "./i18n.svelte";
+import {
+  api,
+  type Bootstrap,
+  type Candidate,
+  type ModuleView,
+  type OpenedProject,
+  type Pane,
+  type Problem,
+  type RecentProject,
+  type RunMode,
+  type Selection,
+  type Settings,
+  type Severity,
+  type UiEvent,
+} from "./ipc";
+
+export type Tab = Pane | "problems";
+
+export interface Toast {
+  id: number;
+  severity: Severity | "info";
+  title: string;
+  message: string;
+  problemId?: number | null;
+  action?: { label: string; run: () => void };
+  sticky?: boolean;
+}
+
+export interface ViewerTarget {
+  path: string;
+  line: number | null;
+  column: number | null;
+}
+
+export const app = $state({
+  ready: false,
+  version: "",
+  platform: "",
+  settings: null as Settings | null,
+  keybindings: {} as Record<string, string>,
+  modules: [] as ModuleView[],
+  recent: [] as RecentProject[],
+  contextMenu: false,
+
+  project: null as OpenedProject | null,
+  plainRoot: null as string | null,
+  selection: null as Selection | null,
+  runMode: null as RunMode | null,
+  mutedCategories: [] as string[],
+  remoteEnabledInProject: false,
+
+  build: { running: false, label: "" },
+  run: { running: false },
+  editor: { running: false, external: false, connected: false },
+
+  tab: "build" as Tab,
+  /** Bumped to make the Problems panel reveal a problem. */
+  reveal: { id: 0, nonce: 0 },
+  viewer: null as ViewerTarget | null,
+  picker: null as { candidates: Candidate[]; folder: string } | null,
+  settingsOpen: false,
+  paletteOpen: false,
+  cleanOpen: false,
+  toasts: [] as Toast[],
+  focused: true,
+  /** Version counters of the console buffers, read by components. */
+  consoleVersion: { build: 0, run: 0, editor: 0 } as Record<Pane, number>,
+});
+
+export const consoles: Record<Pane, LineBuffer> = {
+  build: new LineBuffer(),
+  run: new LineBuffer(),
+  editor: new LineBuffer(),
+};
+
+export const problems = new SvelteMap<number, Problem>();
+
+let toastSeq = 0;
+
+export function toast(x: Omit<Toast, "id">) {
+  const id = ++toastSeq;
+  app.toasts = [...app.toasts.slice(-4), { ...x, id }];
+  if (!x.sticky) setTimeout(() => dismissToast(id), 8000);
+}
+
+export function dismissToast(id: number) {
+  app.toasts = app.toasts.filter((t) => t.id !== id);
+}
+
+export function showError(e: unknown) {
+  toast({ severity: "error", title: t("error.generic"), message: String(e) });
+}
+
+export function revealProblem(id: number) {
+  app.tab = "problems";
+  app.reveal = { id, nonce: app.reveal.nonce + 1 };
+}
+
+// ------------------------------------------------------------- alerts
+
+let lastOsNotification = 0;
+
+async function osNotify(severity: Severity, message: string) {
+  const s = app.settings?.notifications;
+  if (!s?.os || app.focused) return;
+  const min = s.os_min_severity === "warning" ? 1 : 2;
+  const rank = { info: 0, warning: 1, error: 2, crash: 3 }[severity];
+  if (rank < min) return;
+  const now = Date.now();
+  // Crashes always notify; other problems at most every 5 s.
+  if (severity !== "crash" && now - lastOsNotification < 5000) return;
+  lastOsNotification = now;
+  try {
+    const n = await import("@tauri-apps/plugin-notification");
+    let granted = await n.isPermissionGranted();
+    if (!granted) granted = (await n.requestPermission()) === "granted";
+    if (granted) {
+      const title = severity === "crash" ? t("notify.crashTitle") : severity === "error" ? t("notify.errorTitle") : t("notify.warningTitle");
+      n.sendNotification({ title, body: message.slice(0, 200) });
+    }
+    await getCurrentWindow().requestUserAttention(
+      severity === "crash" ? UserAttentionType.Critical : UserAttentionType.Informational,
+    );
+  } catch (e) {
+    console.warn("notification failed", e);
+  }
+}
+
+function onAlert(e: Extract<UiEvent, { type: "alert" }>) {
+  const s = app.settings?.notifications;
+  if (e.severity === "crash" || (s?.toast && e.firstInSession)) {
+    toast({
+      severity: e.severity,
+      title: e.severity === "crash" ? t("toast.crash") : t("toast.firstError"),
+      message: e.message,
+      problemId: e.problemId,
+      sticky: e.severity === "crash",
+      action: e.problemId != null ? { label: t("toast.show"), run: () => revealProblem(e.problemId!) } : undefined,
+    });
+  }
+  void osNotify(e.severity, e.message);
+}
+
+function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
+  const actions: Record<string, { label: string; run: () => void }> = {
+    focusEditor: { label: t("notice.focusEditor"), run: () => void api.unreal.focusEditor() },
+    liveCoding: { label: t("notice.liveCoding"), run: () => void api.unreal.liveCoding() },
+  };
+  toast({
+    severity: "warning",
+    title: t(e.key),
+    message: e.detail ?? "",
+    action: e.action ? actions[e.action] : undefined,
+  });
+}
+
+// ------------------------------------------------------------- events
+
+export function handleBatch(events: UiEvent[]) {
+  const touched = new Set<Pane>();
+  for (const e of events) {
+    switch (e.type) {
+      case "lines":
+        consoles[e.pane].push(e.lines);
+        touched.add(e.pane);
+        break;
+      case "clearPane":
+        consoles[e.pane].clear();
+        touched.add(e.pane);
+        break;
+      case "problem":
+        problems.set(e.problem.id, e.problem);
+        break;
+      case "problemsCleared":
+        for (const [id, p] of problems) if (p.source === e.source) problems.delete(id);
+        break;
+      case "process":
+        if (e.pane === "build") app.build = { running: e.running, label: e.label };
+        else app.run = { running: e.running };
+        if (e.running) {
+          // The Unreal editor talks through its log, not its stdout.
+          const editorRun = e.pane === "run" && app.project?.info.provider === "unreal" && app.runMode === "editor";
+          app.tab = editorRun ? "editor" : e.pane;
+        }
+        break;
+      case "editorSession":
+        app.editor = { running: e.running, external: e.external, connected: e.connected };
+        break;
+      case "alert":
+        onAlert(e);
+        break;
+      case "notice":
+        onNotice(e);
+        break;
+    }
+  }
+  for (const p of touched) app.consoleVersion[p] = consoles[p].version;
+}
+
+// ------------------------------------------------------------- boot
+
+export function applyBootstrap(b: Bootstrap) {
+  app.version = b.version;
+  app.platform = b.platform;
+  app.settings = b.settings;
+  app.keybindings = b.keybindings;
+  app.modules = b.modules;
+  app.recent = b.recent;
+  app.contextMenu = b.contextMenu;
+  app.ready = true;
+}
+
+export function applyOpened(o: OpenedProject) {
+  app.project = o;
+  app.plainRoot = null;
+  app.selection = o.selection;
+  app.runMode = o.runMode;
+  app.mutedCategories = o.mutedCategories;
+  app.remoteEnabledInProject = o.remoteEnabledInProject;
+  app.tab = o.info.provider === "unreal" ? "editor" : "build";
+  for (const c of Object.values(consoles)) c.clear();
+  problems.clear();
+  for (const p of ["build", "run", "editor"] as Pane[]) app.consoleVersion[p] = consoles[p].version;
+}
+
+export function resetProject() {
+  app.project = null;
+  app.plainRoot = null;
+  app.selection = null;
+  app.viewer = null;
+  app.editor = { running: false, external: false, connected: false };
+  app.build = { running: false, label: "" };
+  app.run = { running: false };
+  for (const c of Object.values(consoles)) c.clear();
+  problems.clear();
+}
+
+export function moduleEnabled(id: string): boolean {
+  return app.modules.some((m) => m.manifest.id === id && m.enabled);
+}

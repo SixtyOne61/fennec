@@ -1,0 +1,290 @@
+<script lang="ts">
+  // Virtualized console: only visible rows are in the DOM, so 50k lines cost
+  // the same to render as 50.
+  import { FilteredView, filterKey, type LineFilter } from "../lib/console";
+  import { t } from "../lib/i18n.svelte";
+  import { api, type Line, type Pane } from "../lib/ipc";
+  import { app, consoles, problems, revealProblem } from "../lib/state.svelte";
+  import Icon from "./Icon.svelte";
+
+  let { pane }: { pane: Pane } = $props();
+
+  const ROW = 18;
+  const OVERSCAN = 20;
+  const isEditor = $derived(pane === "editor");
+
+  let text = $state("");
+  let hiddenLevels = $state(new Set<string>(["v"]));
+  let showCategories = $state(false);
+  let viewport: HTMLDivElement | undefined = $state();
+  let scrollTop = $state(0);
+  let height = $state(300);
+  let follow = $state(true);
+
+  const view = new FilteredView();
+  const muted = $derived(new Set(app.mutedCategories));
+  const filter = $derived<LineFilter>({ text, hiddenLevels, mutedCategories: isEditor ? muted : new Set() });
+
+  // Recomputed when lines arrive (consoleVersion) or the filter changes.
+  const visible = $derived.by(() => {
+    void app.consoleVersion[pane];
+    return view.update(consoles[pane], filter, filterKey(filter)).slice();
+  });
+
+  const total = $derived(visible.length);
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
+  const end = $derived(Math.min(total, Math.ceil((scrollTop + height) / ROW) + OVERSCAN));
+  const rows = $derived(visible.slice(start, end).map((i) => consoles[pane].lines[i]));
+
+  const categories = $derived.by(() => {
+    void app.consoleVersion[pane];
+    if (!isEditor || !showCategories) return [];
+    const seen = new Map<string, number>();
+    for (const l of consoles[pane].lines) if (l.c) seen.set(l.c, (seen.get(l.c) ?? 0) + 1);
+    return [...seen.entries()].sort((a, b) => b[1] - a[1]);
+  });
+
+  $effect(() => {
+    void total;
+    if (follow && viewport) {
+      queueMicrotask(() => viewport && (viewport.scrollTop = viewport.scrollHeight));
+    }
+  });
+
+  function onScroll() {
+    if (!viewport) return;
+    scrollTop = viewport.scrollTop;
+    const atBottom = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - ROW * 2;
+    follow = atBottom;
+  }
+
+  function resume() {
+    follow = true;
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+  }
+
+  function toggleLevel(l: string) {
+    const s = new Set(hiddenLevels);
+    if (s.has(l)) s.delete(l);
+    else s.add(l);
+    hiddenLevels = s;
+  }
+
+  function toggleCategory(c: string) {
+    const s = new Set(app.mutedCategories);
+    if (s.has(c)) s.delete(c);
+    else s.add(c);
+    app.mutedCategories = [...s];
+    void api.setMutedCategories(app.mutedCategories);
+  }
+
+  function clickLine(l: Line) {
+    if (l.p == null) return;
+    const p = problems.get(l.p);
+    const loc = p?.diagnostic.location;
+    if (loc) app.viewer = { path: loc.file, line: loc.line, column: loc.column };
+    else revealProblem(l.p);
+  }
+
+  function copyAll() {
+    const lines = visible.map((i) => consoles[pane].lines[i].t).join("\n");
+    void navigator.clipboard.writeText(lines);
+  }
+
+  const LEVELS = [
+    ["v", "Verbose"],
+    ["l", "Log"],
+    ["d", "Display"],
+    ["w", "Warning"],
+    ["e", "Error"],
+  ] as const;
+</script>
+
+<div class="console">
+  <div class="bar">
+    <div class="search">
+      <Icon name="search" size={14} />
+      <input type="search" placeholder={t("console.filter")} bind:value={text} aria-label={t("console.filter")} />
+    </div>
+    <div class="levels" role="group" aria-label={t("console.levels")}>
+      {#each LEVELS as [l, label] (l)}
+        <button class="chip lvl-{l}" aria-pressed={!hiddenLevels.has(l)} onclick={() => toggleLevel(l)}>{label}</button>
+      {/each}
+    </div>
+    {#if isEditor}
+      <button class="chip" aria-pressed={showCategories} onclick={() => (showCategories = !showCategories)}>
+        {t("console.categories")}{#if app.mutedCategories.length}&nbsp;· {t("console.mutedCount", { count: app.mutedCategories.length })}{/if}
+      </button>
+    {/if}
+    <div class="spacer"></div>
+    <span class="faint count">{total.toLocaleString()}</span>
+    <button class="btn ghost icon" title={t("console.copy")} aria-label={t("console.copy")} onclick={copyAll}><Icon name="copy" size={14} /></button>
+  </div>
+
+  {#if showCategories && isEditor}
+    <div class="cats">
+      {#each categories as [c, n] (c)}
+        <button class="chip" aria-pressed={!muted.has(c)} onclick={() => toggleCategory(c)} title={`${n}`}>{c}</button>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="viewport mono" bind:this={viewport} bind:clientHeight={height} onscroll={onScroll}>
+    {#if total === 0}
+      <p class="empty faint">
+        {isEditor && !app.editor.running ? t("console.editorIdle", { key: app.keybindings.play ?? "F5" }) : t("console.empty")}
+      </p>
+    {/if}
+    <div style:height="{total * ROW}px" class="sizer">
+      <div style:transform="translateY({start * ROW}px)">
+        {#each rows as l, i (start + i)}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="row lvl-{l.l}" class:link={l.p != null} onclick={() => clickLine(l)}>{l.t}</div>
+        {/each}
+      </div>
+    </div>
+  </div>
+
+  {#if !follow && total > 0}
+    <button class="resume" onclick={resume}><Icon name="down" size={14} />{t("console.paused")}</button>
+  {/if}
+</div>
+
+<style>
+  .console {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-faint);
+  }
+  .search input {
+    height: 24px;
+    width: 180px;
+  }
+  .levels {
+    display: flex;
+    gap: 2px;
+  }
+  .chip {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    background: transparent;
+    border-radius: 11px;
+    cursor: pointer;
+    color: var(--text-faint);
+  }
+  .chip[aria-pressed="true"] {
+    color: var(--text);
+    background: var(--bg-elev);
+    border-color: var(--border-strong);
+  }
+  .chip.lvl-w[aria-pressed="true"] {
+    color: var(--warn);
+  }
+  .chip.lvl-e[aria-pressed="true"] {
+    color: var(--err);
+  }
+  .spacer {
+    flex: 1;
+  }
+  .count {
+    font-size: 11px;
+  }
+  .cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 8px;
+    max-height: 96px;
+    overflow: auto;
+    border-bottom: 1px solid var(--border);
+  }
+  .viewport {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+    user-select: text;
+    position: relative;
+  }
+  .sizer {
+    position: relative;
+  }
+  .row {
+    height: 18px;
+    line-height: 18px;
+    padding: 0 10px;
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row.lvl-v {
+    color: var(--text-faint);
+  }
+  .row.lvl-d {
+    color: var(--text-muted);
+  }
+  .row.lvl-w {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn-soft) 55%, transparent);
+  }
+  .row.lvl-e {
+    color: var(--err);
+    background: var(--err-soft);
+    font-weight: 600;
+  }
+  .row.lvl-f {
+    color: var(--crash);
+    background: var(--crash-soft);
+    font-weight: 700;
+    border-left: 3px solid var(--crash);
+  }
+  .row.lvl-c {
+    color: var(--accent);
+  }
+  .row.lvl-i {
+    color: var(--info);
+  }
+  .row.link {
+    cursor: pointer;
+  }
+  .row.link:hover {
+    text-decoration: underline;
+  }
+  .empty {
+    position: absolute;
+    padding: 12px;
+    margin: 0;
+    font-family: var(--font-ui);
+  }
+  .resume {
+    position: absolute;
+    right: 16px;
+    bottom: 12px;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    border-radius: 14px;
+    padding: 4px 10px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    font-size: 12px;
+  }
+</style>

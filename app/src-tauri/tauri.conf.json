@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Fennec",
+  "version": "0.1.0",
+  "identifier": "dev.fennec.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Fennec",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 480
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "appimage", "deb", "dmg"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Fennec contributors",
+    "copyright": "MIT OR Apache-2.0",
+    "category": "DeveloperTool",
+    "shortDescription": "A lightweight launcher for Unreal Engine and .NET projects",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/installer-hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFNTg0Q0Y2OUUxOTk2RTIKUldUaWxobWU5a3hZZmt6WUF0V1VsRkM0QkpFZDhJclA4dllFU1NKd1dZL25QUWJFVTJQaHZGVVgK",
+      "endpoints": ["https://github.com/SixtyOne61/fennec/releases/latest/download/latest.json"]
+    }
+  }
+}

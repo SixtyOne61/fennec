@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { onMount } from "svelte";
+  import Palette from "./components/Palette.svelte";
+  import Picker from "./components/Picker.svelte";
+  import SettingsDialog from "./components/SettingsDialog.svelte";
+  import Toasts from "./components/Toasts.svelte";
+  import Welcome from "./components/Welcome.svelte";
+  import Workspace from "./components/Workspace.svelte";
+  import { openPath, runCommand } from "./lib/actions.svelte";
+  import { setLanguage } from "./lib/i18n.svelte";
+  import { api } from "./lib/ipc";
+  import { actionFor } from "./lib/keys";
+  import { app, applyBootstrap, handleBatch, showError } from "./lib/state.svelte";
+
+  // Theme and language follow settings (and the OS when set to auto).
+  $effect(() => {
+    const s = app.settings?.general;
+    if (!s) return;
+    setLanguage(s.language);
+    if (s.theme === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = s.theme;
+  });
+
+  function onKey(e: KeyboardEvent) {
+    // Shortcut capture in Settings handles its own keys.
+    if ((e.target as HTMLElement)?.closest?.("[data-capture-keys]")) return;
+    if (e.key === "Escape") {
+      if (app.paletteOpen) app.paletteOpen = false;
+      else if (app.settingsOpen) app.settingsOpen = false;
+      else if (app.picker) app.picker = null;
+      return;
+    }
+    const action = actionFor(e, app.keybindings);
+    if (action) {
+      e.preventDefault();
+      runCommand(action);
+    }
+  }
+
+  onMount(() => {
+    const unlisten: Array<() => void> = [];
+    (async () => {
+      try {
+        const boot = await api.bootstrap();
+        applyBootstrap(boot);
+        await api.subscribe(handleBatch);
+        if (boot.pendingPath) await openPath(boot.pendingPath);
+      } catch (e) {
+        showError(e);
+      }
+      const win = getCurrentWindow();
+      unlisten.push(await win.onFocusChanged(({ payload }) => (app.focused = payload)));
+      unlisten.push(
+        await getCurrentWebview().onDragDropEvent((e) => {
+          if (e.payload.type === "drop" && e.payload.paths.length) void openPath(e.payload.paths[0]);
+        }),
+      );
+      // Updates: silent check; only private releases for now, so failures are expected.
+      import("@tauri-apps/plugin-updater")
+        .then(({ check }) => check())
+        .then((u) => u && console.info("update available", u.version))
+        .catch(() => {});
+    })();
+    return () => unlisten.forEach((f) => f());
+  });
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+{#if app.ready}
+  {#if app.project || app.plainRoot}
+    <Workspace />
+  {:else}
+    <Welcome />
+  {/if}
+{/if}
+
+{#if app.picker}<Picker />{/if}
+{#if app.paletteOpen}<Palette />{/if}
+{#if app.settingsOpen}<SettingsDialog />{/if}
+<Toasts />

@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { t } from "../../lib/i18n.svelte";
+  import { api, type CleanTarget } from "../../lib/ipc";
+  import { app, showError, toast } from "../../lib/state.svelte";
+
+  let targets = $state<CleanTarget[]>([]);
+  let checked = $state(new Set<string>());
+  let busy = $state(false);
+
+  function size(bytes: number) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    let n = bytes;
+    while (n >= 1024 && i < units.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+  }
+
+  onMount(async () => {
+    try {
+      targets = await api.unreal.cleanPlan();
+      checked = new Set(targets.filter((x) => x.default_checked).map((x) => x.name));
+    } catch (e) {
+      showError(e);
+      app.cleanOpen = false;
+    }
+  });
+
+  const total = $derived(targets.filter((x) => checked.has(x.name)).reduce((a, x) => a + x.bytes, 0));
+
+  function toggle(name: string) {
+    const s = new Set(checked);
+    if (s.has(name)) s.delete(name);
+    else s.add(name);
+    checked = s;
+  }
+
+  async function confirm() {
+    busy = true;
+    try {
+      const freed = await api.unreal.clean([...checked]);
+      toast({ severity: "info", title: t("clean.title"), message: t("clean.done", { size: size(freed) }) });
+      app.cleanOpen = false;
+    } catch (e) {
+      showError(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.cleanOpen = false)}>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clean-title">
+    <header id="clean-title">{t("clean.title")}</header>
+    <div class="body">
+      <p class="muted">{t("clean.hint")}</p>
+      {#each targets as x (x.name)}
+        <label class="row">
+          <input type="checkbox" checked={checked.has(x.name)} onchange={() => toggle(x.name)} />
+          <span class="name">{x.name}</span>
+          <span class="faint">{x.paths.length > 1 ? `${x.paths.length} folders` : ""}</span>
+          <span class="size mono">{size(x.bytes)}</span>
+        </label>
+      {/each}
+    </div>
+    <footer>
+      <button class="btn" onclick={() => (app.cleanOpen = false)}>{t("clean.cancel")}</button>
+      <button class="btn primary" disabled={busy || checked.size === 0 || app.editor.running} onclick={confirm}>
+        {t("clean.confirm")} ({size(total)})
+      </button>
+    </footer>
+  </div>
+</div>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .name {
+    font-weight: 600;
+  }
+  .size {
+    min-width: 80px;
+    text-align: right;
+  }
+</style>

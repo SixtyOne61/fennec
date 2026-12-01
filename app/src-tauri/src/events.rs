@@ -1,0 +1,253 @@
+//! Events pushed to a window, batched every ~50 ms over a Tauri channel so a
+//! build printing thousands of lines per second does not flood the IPC.
+
+use fennec_diagnostics::{Problem, ProblemSource, Severity};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::ipc::Channel;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pane {
+    Build,
+    Run,
+    Editor,
+}
+
+/// One console line. Short field names: there can be a lot of them.
+#[derive(Debug, Clone, Serialize)]
+pub struct Line {
+    /// Text.
+    pub t: String,
+    /// Level: `v` verbose, `l` log, `d` display, `w` warning, `e` error, `f` fatal/crash,
+    /// `c` command echo, `i` Fennec info.
+    pub l: char,
+    /// Unreal log category.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub c: Option<String>,
+    /// Problem id, when the line produced or repeated a problem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p: Option<u64>,
+}
+
+impl Line {
+    pub fn new(t: impl Into<String>, l: char) -> Self {
+        Self {
+            t: t.into(),
+            l,
+            c: None,
+            p: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UiEvent {
+    Lines {
+        pane: Pane,
+        lines: Vec<Line>,
+    },
+    ClearPane {
+        pane: Pane,
+    },
+    Problem {
+        problem: Problem,
+    },
+    ProblemsCleared {
+        source: ProblemSource,
+    },
+    #[serde(rename_all = "camelCase")]
+    Process {
+        pane: Pane,
+        running: bool,
+        code: Option<i32>,
+        killed: bool,
+        label: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    EditorSession {
+        running: bool,
+        external: bool,
+        connected: bool,
+    },
+    /// A new problem worth an alert (toast / OS notification).
+    #[serde(rename_all = "camelCase")]
+    Alert {
+        severity: Severity,
+        problem_id: Option<u64>,
+        message: String,
+        first_in_session: bool,
+    },
+    /// Something the user should know or act on (`key` is an i18n key).
+    Notice {
+        key: String,
+        detail: Option<String>,
+        action: Option<String>,
+    },
+}
+
+const FLUSH_EVERY: Duration = Duration::from_millis(50);
+const MAX_BUFFERED: usize = 200_000;
+
+/// Sends events to one window. Cheap to clone.
+#[derive(Clone)]
+pub struct EventBus {
+    tx: Sender<UiEvent>,
+    channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>>,
+}
+
+impl EventBus {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        let channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>> = Arc::default();
+        let ch = channel.clone();
+        let _ = std::thread::Builder::new()
+            .name("fennec-events".into())
+            .spawn(move || pump(rx, ch));
+        Self { tx, channel }
+    }
+
+    pub fn subscribe(&self, channel: Channel<Vec<UiEvent>>) {
+        *self.channel.lock().expect("channel") = Some(channel);
+    }
+
+    pub fn send(&self, e: UiEvent) {
+        let _ = self.tx.send(e);
+    }
+
+    pub fn lines(&self, pane: Pane, lines: Vec<Line>) {
+        if !lines.is_empty() {
+            self.send(UiEvent::Lines { pane, lines });
+        }
+    }
+
+    pub fn info(&self, pane: Pane, text: impl Into<String>) {
+        self.lines(pane, vec![Line::new(text, 'i')]);
+    }
+
+    pub fn notice(&self, key: &str, detail: Option<String>, action: Option<&str>) {
+        self.send(UiEvent::Notice {
+            key: key.into(),
+            detail,
+            action: action.map(Into::into),
+        });
+    }
+}
+
+/// Merges a batch: consecutive line events of a pane are joined and each
+/// problem is sent once with its latest state.
+fn coalesce(batch: Vec<UiEvent>) -> Vec<UiEvent> {
+    let mut out: Vec<UiEvent> = Vec::with_capacity(batch.len());
+    let mut problem_slot: HashMap<u64, usize> = HashMap::new();
+    for e in batch {
+        match e {
+            UiEvent::Lines { pane, lines } => {
+                if let Some(UiEvent::Lines {
+                    pane: last,
+                    lines: acc,
+                }) = out.last_mut()
+                    && *last == pane
+                {
+                    acc.extend(lines);
+                    continue;
+                }
+                out.push(UiEvent::Lines { pane, lines });
+            }
+            UiEvent::Problem { problem } => {
+                if let Some(&i) = problem_slot.get(&problem.id) {
+                    out[i] = UiEvent::Problem { problem };
+                } else {
+                    problem_slot.insert(problem.id, out.len());
+                    out.push(UiEvent::Problem { problem });
+                }
+            }
+            UiEvent::ProblemsCleared { .. } => {
+                problem_slot.clear();
+                out.push(e);
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn pump(rx: Receiver<UiEvent>, channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>>) {
+    let mut pending: Vec<UiEvent> = Vec::new();
+    let mut last_flush = Instant::now();
+    loop {
+        match rx.recv_timeout(FLUSH_EVERY) {
+            Ok(e) => {
+                if pending.len() < MAX_BUFFERED {
+                    pending.push(e);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if pending.is_empty() || last_flush.elapsed() < FLUSH_EVERY {
+            continue;
+        }
+        let guard = channel.lock().expect("channel");
+        if let Some(ch) = guard.as_ref() {
+            let batch = coalesce(std::mem::take(&mut pending));
+            // A closed window drops the channel; events are simply lost.
+            let _ = ch.send(batch);
+            last_flush = Instant::now();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fennec_diagnostics::Diagnostic;
+
+    fn problem(id: u64, count: u32) -> Problem {
+        Problem {
+            id,
+            source: ProblemSource::Build,
+            diagnostic: Diagnostic::new(Severity::Error, "x"),
+            count,
+            first_seen: 0,
+            last_seen: 0,
+        }
+    }
+
+    #[test]
+    fn coalesces_lines_and_problem_updates() {
+        let batch = vec![
+            UiEvent::Lines {
+                pane: Pane::Build,
+                lines: vec![Line::new("a", 'l')],
+            },
+            UiEvent::Lines {
+                pane: Pane::Build,
+                lines: vec![Line::new("b", 'l')],
+            },
+            UiEvent::Problem {
+                problem: problem(1, 1),
+            },
+            UiEvent::Lines {
+                pane: Pane::Editor,
+                lines: vec![Line::new("c", 'l')],
+            },
+            UiEvent::Problem {
+                problem: problem(1, 5),
+            },
+        ];
+        let out = coalesce(batch);
+        assert_eq!(out.len(), 3);
+        let UiEvent::Lines { lines, .. } = &out[0] else {
+            panic!()
+        };
+        assert_eq!(lines.len(), 2);
+        let UiEvent::Problem { problem } = &out[1] else {
+            panic!()
+        };
+        assert_eq!(problem.count, 5);
+    }
+}

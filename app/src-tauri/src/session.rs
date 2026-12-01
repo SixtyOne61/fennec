@@ -1,0 +1,793 @@
+//! One window = one project: build / run / stop, editor log, problems.
+
+use crate::core::AppCore;
+use crate::events::{EventBus, Line, Pane, UiEvent};
+use fennec_core::{Action, CommandSpec, Project, ProjectInfo, RunMode, Selection};
+use fennec_diagnostics::{
+    BuildEvent, BuildLineParser, Diagnostic, DiagnosticFormat, LogVerbosity, ProblemSource,
+    ProblemStore, Severity, UnrealLogParser, is_live_coding_block,
+};
+use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
+use fennec_settings::ProjectState;
+use fennec_unreal::log_tail::{TailEvent, log_in_use, spawn_tail};
+use fennec_unreal::{UnrealProject, settings as ue};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// What `build` / `play` did, so the UI can follow up.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Started,
+    /// Live Coding was triggered in the running editor instead of a build.
+    LiveCoding,
+    /// The user must choose between Live Coding and cancelling.
+    AskLiveCoding,
+    /// Nothing started; a notice explains why.
+    Blocked,
+    /// The editor is already running: it was brought to the front.
+    FocusedEditor,
+}
+
+#[derive(Default)]
+struct State {
+    project: Option<Arc<dyn Project>>,
+    plain_root: Option<PathBuf>,
+    selection: Option<Selection>,
+    run_mode: Option<RunMode>,
+    build: Option<ProcessHandle>,
+    run: Option<ProcessHandle>,
+    run_tail: Option<Arc<AtomicBool>>,
+    editor_tail: Option<Arc<AtomicBool>>,
+    monitor: Option<Arc<AtomicBool>>,
+    /// Launch after the current build succeeds.
+    pending_play: Option<RunMode>,
+    /// Sources that already raised their first-error toast this session.
+    alerted: HashSet<ProblemSource>,
+}
+
+pub struct Session {
+    pub label: String,
+    pub bus: EventBus,
+    core: Arc<AppCore>,
+    state: Mutex<State>,
+    problems: Mutex<ProblemStore>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedProject {
+    pub info: ProjectInfo,
+    pub selection: Selection,
+    pub run_mode: Option<RunMode>,
+    pub muted_categories: Vec<String>,
+    pub remote_enabled_in_project: bool,
+}
+
+fn level_of(v: LogVerbosity) -> char {
+    match v {
+        LogVerbosity::VeryVerbose | LogVerbosity::Verbose => 'v',
+        LogVerbosity::Log => 'l',
+        LogVerbosity::Display => 'd',
+        LogVerbosity::Warning => 'w',
+        LogVerbosity::Error => 'e',
+        LogVerbosity::Fatal => 'f',
+    }
+}
+
+fn level_of_severity(s: Severity) -> char {
+    match s {
+        Severity::Info => 'l',
+        Severity::Warning => 'w',
+        Severity::Error => 'e',
+        Severity::Crash => 'f',
+    }
+}
+
+impl Session {
+    pub fn new(label: String, core: Arc<AppCore>) -> Arc<Self> {
+        Arc::new(Self {
+            label,
+            bus: EventBus::new(),
+            core,
+            state: Mutex::default(),
+            problems: Mutex::default(),
+        })
+    }
+
+    fn st(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().expect("session state")
+    }
+
+    pub fn project(&self) -> Option<Arc<dyn Project>> {
+        self.st().project.clone()
+    }
+
+    pub fn project_root(&self) -> Option<PathBuf> {
+        let s = self.st();
+        s.project
+            .as_ref()
+            .map(|p| p.info().root.clone())
+            .or_else(|| s.plain_root.clone())
+    }
+
+    fn unreal(&self) -> Option<Arc<dyn Project>> {
+        self.project().filter(|p| p.as_any().is::<UnrealProject>())
+    }
+
+    // ---------------------------------------------------------------- open
+
+    pub fn open(self: &Arc<Self>, project: Box<dyn Project>) -> OpenedProject {
+        self.shutdown();
+        let project: Arc<dyn Project> = Arc::from(project);
+        let info = project.info().clone();
+        let saved = self.core.store.project_state(&info.root);
+        let selection = saved
+            .selection
+            .clone()
+            .filter(|s| {
+                info.configurations.contains(&s.configuration)
+                    && info.targets.iter().any(|t| t.name == s.target)
+            })
+            .unwrap_or_else(|| info.default_selection.clone());
+        let run_mode = saved
+            .run_mode
+            .filter(|m| info.run_modes.contains(m))
+            .or(info.run_modes.first().copied());
+        {
+            let mut s = self.st();
+            s.project = Some(project.clone());
+            s.plain_root = None;
+            s.selection = Some(selection.clone());
+            s.run_mode = run_mode;
+        }
+        *self.problems.lock().expect("problems") = ProblemStore::new();
+
+        let mut remote_enabled = false;
+        if let Some(ue_project) = project.as_any().downcast_ref::<UnrealProject>() {
+            remote_enabled = fennec_unreal::config::remote_execution_enabled(&info.file);
+            let follow = self
+                .core
+                .module_value(fennec_unreal::MODULE_ID, ue::FOLLOW_EXTERNAL_SESSIONS)
+                == Value::Bool(true);
+            if follow {
+                self.start_editor_tail(ue_project.log_file());
+            }
+            self.start_monitor(ue_project.log_file(), info.root.clone());
+        }
+        OpenedProject {
+            info,
+            selection,
+            run_mode,
+            muted_categories: saved.muted_categories,
+            remote_enabled_in_project: remote_enabled,
+        }
+    }
+
+    pub fn open_plain(&self, root: PathBuf) {
+        self.shutdown();
+        let mut s = self.st();
+        s.project = None;
+        s.plain_root = Some(root);
+    }
+
+    /// Stops background work tied to the project. A running editor or game
+    /// is left alone; builds are stopped.
+    pub fn shutdown(&self) {
+        let mut s = self.st();
+        for flag in [s.editor_tail.take(), s.run_tail.take(), s.monitor.take()]
+            .into_iter()
+            .flatten()
+        {
+            flag.store(false, Ordering::Relaxed);
+        }
+        if let Some(b) = s.build.take() {
+            b.kill();
+        }
+        s.run = None;
+        s.pending_play = None;
+        s.alerted.clear();
+    }
+
+    fn update_project_state(&self, f: impl FnOnce(&mut ProjectState)) {
+        let Some(root) = self.project_root() else {
+            return;
+        };
+        let mut state = self.core.store.project_state(&root);
+        f(&mut state);
+        let _ = self.core.store.save_project_state(&root, &state);
+    }
+
+    pub fn set_selection(&self, selection: Selection, run_mode: Option<RunMode>) {
+        {
+            let mut s = self.st();
+            s.selection = Some(selection.clone());
+            s.run_mode = run_mode;
+        }
+        self.update_project_state(|st| {
+            st.selection = Some(selection);
+            st.run_mode = run_mode;
+        });
+    }
+
+    pub fn set_muted_categories(&self, categories: Vec<String>) {
+        self.update_project_state(|st| st.muted_categories = categories);
+    }
+
+    // ------------------------------------------------------------ problems
+
+    pub fn problems(&self) -> Vec<fennec_diagnostics::Problem> {
+        self.problems.lock().expect("problems").all().to_vec()
+    }
+
+    fn clear_problems(&self, source: ProblemSource) {
+        self.problems.lock().expect("problems").clear_source(source);
+        self.st().alerted.remove(&source);
+        self.bus.send(UiEvent::ProblemsCleared { source });
+    }
+
+    pub fn clear_problems_cmd(&self, source: ProblemSource) {
+        self.clear_problems(source);
+    }
+
+    /// Records a problem and raises alerts for new ones. Returns its id.
+    fn add_problem(&self, source: ProblemSource, mut d: Diagnostic, cwd: Option<&Path>) -> u64 {
+        if let (Some(loc), Some(cwd)) = (d.location.as_mut(), cwd)
+            && loc.file.is_relative()
+        {
+            loc.file = cwd.join(&loc.file);
+        }
+        let severity = d.severity;
+        let message = d.message.clone();
+        let (out, problem) = {
+            let mut store = self.problems.lock().expect("problems");
+            let out = store.add(source, d, now_ms());
+            (out, store.get(out.id).cloned())
+        };
+        if let Some(problem) = problem {
+            self.bus.send(UiEvent::Problem { problem });
+        }
+        if out.is_new && severity >= Severity::Warning {
+            let first = severity >= Severity::Error && self.st().alerted.insert(source);
+            self.bus.send(UiEvent::Alert {
+                severity,
+                problem_id: Some(out.id),
+                message,
+                first_in_session: first,
+            });
+        }
+        out.id
+    }
+
+    fn add_detail(&self, id: u64, detail: String) {
+        let problem = {
+            let mut store = self.problems.lock().expect("problems");
+            store.add_detail(id, detail);
+            store.get(id).cloned()
+        };
+        if let Some(problem) = problem {
+            self.bus.send(UiEvent::Problem { problem });
+        }
+    }
+
+    // --------------------------------------------------------------- build
+
+    fn selection(&self) -> Option<Selection> {
+        self.st().selection.clone()
+    }
+
+    fn editor_running(&self) -> bool {
+        self.unreal()
+            .and_then(|p| {
+                p.as_any()
+                    .downcast_ref::<UnrealProject>()
+                    .map(UnrealProject::log_file)
+            })
+            .is_some_and(|log| log_in_use(&log) == Some(true))
+    }
+
+    /// Build, Rebuild or Clean. `strategy` answers a previous `AskLiveCoding`.
+    pub fn build(
+        self: &Arc<Self>,
+        action: Action,
+        strategy: Option<&str>,
+    ) -> Result<Outcome, String> {
+        let project = self.project().ok_or("no project")?;
+        if self
+            .st()
+            .build
+            .as_ref()
+            .is_some_and(ProcessHandle::is_running)
+        {
+            return Err("a build is already running".into());
+        }
+        if self.unreal().is_some() && self.editor_running() {
+            if action == Action::Clean {
+                self.bus
+                    .notice("notice.editorRunningClean", None, Some("focusEditor"));
+                return Ok(Outcome::Blocked);
+            }
+            let setting = self
+                .core
+                .module_value(fennec_unreal::MODULE_ID, ue::BUILD_WHILE_EDITOR_OPEN);
+            let choice = strategy.unwrap_or(setting.as_str().unwrap_or("live_coding"));
+            return Ok(match choice {
+                "live_coding" => self.live_coding(),
+                "ask" => Outcome::AskLiveCoding,
+                "cancel" => Outcome::Blocked,
+                _ => {
+                    self.bus
+                        .notice("notice.liveCodingActive", None, Some("focusEditor"));
+                    Outcome::Blocked
+                }
+            });
+        }
+        let selection = self.selection().ok_or("no selection")?;
+        let spec = project
+            .command(action, &selection)
+            .map_err(|e| e.to_string())?;
+        let label = match action {
+            Action::Build => "build",
+            Action::Rebuild => "rebuild",
+            Action::Clean => "clean",
+            Action::Run { .. } => "run",
+        };
+        self.spawn_build(spec, label)?;
+        Ok(Outcome::Started)
+    }
+
+    /// Runs a command in the Build pane, parsing compiler output.
+    pub fn spawn_build(self: &Arc<Self>, spec: CommandSpec, label: &str) -> Result<(), String> {
+        self.clear_problems(ProblemSource::Build);
+        self.bus.send(UiEvent::ClearPane { pane: Pane::Build });
+        self.bus.lines(
+            Pane::Build,
+            vec![Line::new(format!("> {}", spec.display()), 'c')],
+        );
+
+        let parser = Mutex::new(BuildLineParser::new());
+        let last_problem: Mutex<Option<u64>> = Mutex::new(None);
+        let me = self.clone();
+        let cwd = spec.cwd.clone();
+        let parse = spec.format == DiagnosticFormat::Compiler;
+        let label_owned = label.to_string();
+        let started = std::time::Instant::now();
+        let handle = fennec_runner::spawn(&spec, move |e| match e {
+            ProcessEvent::Line { text, stream } => {
+                let mut line = Line::new(text, if stream == Stream::Stderr { 'w' } else { 'l' });
+                if is_live_coding_block(&line.t) {
+                    me.bus
+                        .notice("notice.liveCodingActive", None, Some("liveCoding"));
+                }
+                if parse {
+                    match parser.lock().expect("parser").feed(&line.t) {
+                        Some(BuildEvent::New(d)) => {
+                            line.l = level_of_severity(d.severity);
+                            let id = me.add_problem(ProblemSource::Build, d, Some(&cwd));
+                            line.p = Some(id);
+                            *last_problem.lock().expect("last") = Some(id);
+                        }
+                        Some(BuildEvent::Detail(s)) => {
+                            if let Some(id) = *last_problem.lock().expect("last") {
+                                me.add_detail(id, s);
+                                line.p = Some(id);
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                me.bus.lines(Pane::Build, vec![line]);
+            }
+            ProcessEvent::Exited { code, killed } => {
+                let secs = started.elapsed().as_secs_f32();
+                let ok = code == Some(0) && !killed;
+                me.bus.lines(
+                    Pane::Build,
+                    vec![Line::new(
+                        format!(
+                            "{} ({secs:.1}s, exit code {})",
+                            if ok {
+                                "Done"
+                            } else if killed {
+                                "Stopped"
+                            } else {
+                                "Failed"
+                            },
+                            code.map_or("-".into(), |c| c.to_string())
+                        ),
+                        if ok { 'i' } else { 'e' },
+                    )],
+                );
+                me.bus.send(UiEvent::Process {
+                    pane: Pane::Build,
+                    running: false,
+                    code,
+                    killed,
+                    label: label_owned.clone(),
+                });
+                me.after_build(ok);
+            }
+        })
+        .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
+        self.st().build = Some(handle);
+        self.bus.send(UiEvent::Process {
+            pane: Pane::Build,
+            running: true,
+            code: None,
+            killed: false,
+            label: label.into(),
+        });
+        Ok(())
+    }
+
+    fn after_build(self: &Arc<Self>, ok: bool) {
+        let pending = self.st().pending_play.take();
+        if let Some(mode) = pending {
+            if ok {
+                if let Err(e) = self.run(mode) {
+                    self.bus.notice("notice.runFailed", Some(e), None);
+                }
+            } else {
+                self.bus.notice("notice.playCancelled", None, None);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- play
+
+    /// Play (F5): build then launch; `build_first = false` for Ctrl+F5.
+    pub fn play(self: &Arc<Self>, build_first: bool) -> Result<Outcome, String> {
+        let project = self.project().ok_or("no project")?;
+        let mode = self.st().run_mode.ok_or("this project cannot be run")?;
+        if self
+            .st()
+            .run
+            .as_ref()
+            .is_some_and(ProcessHandle::is_running)
+        {
+            if self.unreal().is_some() && self.focus_editor() {
+                return Ok(Outcome::FocusedEditor);
+            }
+            return Err("already running".into());
+        }
+        if self.unreal().is_some() && self.editor_running() && mode == RunMode::Editor {
+            // The editor is open (maybe started elsewhere): compile with Live
+            // Coding if asked to build, then bring it to the front.
+            if build_first {
+                let _ = self.live_coding();
+            }
+            self.focus_editor();
+            return Ok(Outcome::FocusedEditor);
+        }
+        if !build_first {
+            self.run(mode)?;
+            return Ok(Outcome::Started);
+        }
+        let mut selection = self.selection().ok_or("no selection")?;
+        if let Some(ue_project) = project.as_any().downcast_ref::<UnrealProject>() {
+            // Play runs UnrealEditor(.exe -game): it needs the editor target.
+            selection.target = ue_project.editor_target().to_string();
+        }
+        let spec = project
+            .command(Action::Build, &selection)
+            .map_err(|e| e.to_string())?;
+        self.st().pending_play = Some(mode);
+        if let Err(e) = self.spawn_build(spec, "build") {
+            self.st().pending_play = None;
+            return Err(e);
+        }
+        Ok(Outcome::Started)
+    }
+
+    fn run(self: &Arc<Self>, mode: RunMode) -> Result<(), String> {
+        let project = self.project().ok_or("no project")?;
+        let selection = self.selection().ok_or("no selection")?;
+        let spec = project
+            .command(Action::Run { mode }, &selection)
+            .map_err(|e| e.to_string())?;
+        self.clear_problems(ProblemSource::Run);
+        self.bus.send(UiEvent::ClearPane { pane: Pane::Run });
+        self.bus.lines(
+            Pane::Run,
+            vec![Line::new(format!("> {}", spec.display()), 'c')],
+        );
+
+        let is_editor_log = self
+            .unreal()
+            .and_then(|p| {
+                p.as_any()
+                    .downcast_ref::<UnrealProject>()
+                    .map(UnrealProject::log_file)
+            })
+            .is_some_and(|l| spec.log_file.as_ref() == Some(&l));
+        if let Some(log) = spec.log_file.clone() {
+            if is_editor_log {
+                // Followed by the editor tail; make sure it runs.
+                if self.st().editor_tail.is_none() {
+                    self.start_editor_tail(log);
+                }
+            } else {
+                // Our own -abslog file: start fresh.
+                let _ = std::fs::remove_file(&log);
+                let flag = self.start_log_tail(log, Pane::Run, ProblemSource::Run, true);
+                if let Some(old) = self.st().run_tail.replace(flag) {
+                    old.store(false, Ordering::Relaxed);
+                }
+            }
+        }
+
+        let me = self.clone();
+        let cwd = spec.cwd.clone();
+        let is_unreal = self.unreal().is_some();
+        // .NET unhandled exception: the message line, then "   at ..." frames.
+        let crash: Mutex<Option<u64>> = Mutex::new(None);
+        let handle = fennec_runner::spawn(&spec, move |e| match e {
+            ProcessEvent::Line { text, stream } => {
+                let mut line = Line::new(text, if stream == Stream::Stderr { 'w' } else { 'l' });
+                let mut crash = crash.lock().expect("crash");
+                if line.t.starts_with("Unhandled exception.")
+                    || line.t.starts_with("Unhandled Exception:")
+                {
+                    let d = Diagnostic::new(Severity::Crash, line.t.clone());
+                    line.l = 'f';
+                    let id = me.add_problem(ProblemSource::Run, d, Some(&cwd));
+                    line.p = Some(id);
+                    *crash = Some(id);
+                } else if let Some(id) = *crash {
+                    let frame = line.t.trim_start();
+                    if frame.starts_with("at ") || frame.starts_with("---") {
+                        me.add_detail(id, frame.to_string());
+                        line.p = Some(id);
+                        line.l = 'f';
+                    }
+                }
+                me.bus.lines(Pane::Run, vec![line]);
+            }
+            ProcessEvent::Exited { code, killed } => {
+                me.bus.info(
+                    Pane::Run,
+                    format!(
+                        "Exited with code {}",
+                        code.map_or("-".into(), |c| c.to_string())
+                    ),
+                );
+                me.bus.send(UiEvent::Process {
+                    pane: Pane::Run,
+                    running: false,
+                    code,
+                    killed,
+                    label: "run".into(),
+                });
+                // Report a bad exit only when nothing explained it already.
+                let explained = crash.lock().expect("crash").is_some();
+                if !killed && !explained && code.is_some_and(|c| c != 0) {
+                    let (severity, what) = if is_unreal {
+                        (Severity::Crash, "The editor exited unexpectedly")
+                    } else {
+                        (Severity::Error, "The program exited with an error")
+                    };
+                    let d = Diagnostic::new(
+                        severity,
+                        format!("{what} (exit code {})", code.unwrap_or_default()),
+                    );
+                    me.add_problem(ProblemSource::Run, d, None);
+                }
+                // Let the tail read the last lines, then stop it.
+                let tail = me.st().run_tail.take();
+                if let Some(flag) = tail {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(2));
+                        flag.store(false, Ordering::Relaxed);
+                    });
+                }
+            }
+        })
+        .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
+        self.st().run = Some(handle);
+        self.bus.send(UiEvent::Process {
+            pane: Pane::Run,
+            running: true,
+            code: None,
+            killed: false,
+            label: "run".into(),
+        });
+        Ok(())
+    }
+
+    pub fn stop(&self) {
+        let mut s = self.st();
+        s.pending_play = None;
+        for h in [s.build.as_ref(), s.run.as_ref()].into_iter().flatten() {
+            h.kill();
+        }
+    }
+
+    // ---------------------------------------------------------- editor log
+
+    fn start_editor_tail(self: &Arc<Self>, log: PathBuf) {
+        // Replay only if a session is running (or unknown): only the current
+        // session is shown.
+        let from_start = log_in_use(&log) != Some(false);
+        let flag = self.start_log_tail(log, Pane::Editor, ProblemSource::Editor, from_start);
+        if let Some(old) = self.st().editor_tail.replace(flag) {
+            old.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn start_log_tail(
+        self: &Arc<Self>,
+        log: PathBuf,
+        pane: Pane,
+        source: ProblemSource,
+        from_start: bool,
+    ) -> Arc<AtomicBool> {
+        let me = Arc::downgrade(self);
+        let parser = Mutex::new(UnrealLogParser::new());
+        let last_problem: Mutex<Option<u64>> = Mutex::new(None);
+        let root = self.project_root();
+        spawn_tail(log, from_start, Duration::from_millis(250), move |event| {
+            let Some(me) = me.upgrade() else { return };
+            match event {
+                TailEvent::SessionStarted { replay } => {
+                    *parser.lock().expect("parser") = UnrealLogParser::new();
+                    me.clear_problems(source);
+                    if !replay {
+                        me.bus.send(UiEvent::ClearPane { pane });
+                    }
+                }
+                TailEvent::Lines(lines) => {
+                    let mut out = Vec::with_capacity(lines.len());
+                    let mut p = parser.lock().expect("parser");
+                    for raw in lines {
+                        let ev = p.feed(&raw);
+                        let mut line = Line::new(raw, level_of(ev.entry.verbosity));
+                        line.c = ev.entry.category;
+                        match ev.problem {
+                            Some(BuildEvent::New(d)) => {
+                                line.l = level_of_severity(d.severity);
+                                let id = me.add_problem(source, d, root.as_deref());
+                                *last_problem.lock().expect("last") = Some(id);
+                                line.p = Some(id);
+                            }
+                            Some(BuildEvent::Detail(s)) => {
+                                if let Some(id) = *last_problem.lock().expect("last") {
+                                    me.add_detail(id, s);
+                                    line.p = Some(id);
+                                    line.l = 'f';
+                                }
+                            }
+                            None => {}
+                        }
+                        out.push(line);
+                    }
+                    me.bus.lines(pane, out);
+                }
+            }
+        })
+    }
+
+    /// Watches whether the project's editor runs and is reachable.
+    fn start_monitor(self: &Arc<Self>, log: PathBuf, root: PathBuf) {
+        let flag = Arc::new(AtomicBool::new(true));
+        self.st().monitor = Some(flag.clone());
+        let me = Arc::downgrade(self);
+        let remote = self.core.remote();
+        std::thread::spawn(move || {
+            let mut last: Option<(bool, bool, bool)> = None;
+            while flag.load(Ordering::Relaxed) {
+                let Some(me) = me.upgrade() else { return };
+                let connected = remote
+                    .as_ref()
+                    .is_some_and(|r| r.node_for_project(&root).is_some());
+                let running = log_in_use(&log).unwrap_or(connected);
+                let ours = me.st().run.as_ref().is_some_and(ProcessHandle::is_running);
+                let now = (running, running && !ours, connected);
+                if last != Some(now) {
+                    me.bus.send(UiEvent::EditorSession {
+                        running: now.0,
+                        external: now.1,
+                        connected: now.2,
+                    });
+                    last = Some(now);
+                }
+                drop(me);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
+
+    // --------------------------------------------------------- unreal tools
+
+    fn ue_root(&self) -> Result<PathBuf, String> {
+        self.unreal()
+            .map(|p| p.info().root.clone())
+            .ok_or_else(|| "not an Unreal project".into())
+    }
+
+    pub fn live_coding(&self) -> Outcome {
+        let Ok(root) = self.ue_root() else {
+            return Outcome::Blocked;
+        };
+        let result = self
+            .core
+            .remote()
+            .ok_or_else(|| "discovery unavailable".to_string())
+            .and_then(|r| r.live_coding_compile(&root).map_err(|e| e.to_string()));
+        match result {
+            Ok(()) => {
+                self.bus.info(Pane::Editor, "Live Coding compile requested");
+                Outcome::LiveCoding
+            }
+            Err(e) => {
+                self.bus
+                    .notice("notice.editorUnreachable", Some(e), Some("focusEditor"));
+                Outcome::Blocked
+            }
+        }
+    }
+
+    pub fn open_asset(&self, asset: &str) -> Result<(), String> {
+        let root = self.ue_root()?;
+        let remote = self.core.remote().ok_or("discovery unavailable")?;
+        remote.open_asset(&root, asset).map_err(|e| e.to_string())
+    }
+
+    /// Brings the editor window to the front.
+    pub fn focus_editor(&self) -> bool {
+        let own = self
+            .st()
+            .run
+            .as_ref()
+            .filter(|h| h.is_running())
+            .map(ProcessHandle::pid);
+        let pid = own.or_else(|| {
+            let root = self.ue_root().ok()?;
+            self.core.remote()?.editor_pid(&root).ok()
+        });
+        pid.is_some_and(fennec_unreal::focus_process_window)
+    }
+
+    pub fn regenerate_project_files(self: &Arc<Self>) -> Result<(), String> {
+        let project = self.unreal().ok_or("not an Unreal project")?;
+        let ue_project = project
+            .as_any()
+            .downcast_ref::<UnrealProject>()
+            .ok_or("not an Unreal project")?;
+        self.spawn_build(ue_project.regenerate_project_files(), "projectfiles")
+    }
+
+    pub fn clean_plan(&self) -> Result<Vec<fennec_unreal::clean::CleanTarget>, String> {
+        Ok(fennec_unreal::clean::plan(&self.ue_root()?))
+    }
+
+    pub fn deep_clean(&self, names: &[String]) -> Result<u64, String> {
+        if self.editor_running()
+            || self
+                .st()
+                .build
+                .as_ref()
+                .is_some_and(ProcessHandle::is_running)
+        {
+            return Err("close the editor and wait for the build to finish first".into());
+        }
+        fennec_unreal::clean::execute(&self.ue_root()?, names).map_err(|e| e.to_string())
+    }
+
+    pub fn enable_remote_in_project(&self) -> Result<(), String> {
+        let project = self.unreal().ok_or("not an Unreal project")?;
+        fennec_unreal::config::enable_remote_execution(&project.info().file)
+            .map_err(|e| e.to_string())
+    }
+}

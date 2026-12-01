@@ -148,6 +148,10 @@ impl Project for DotnetProject {
         &self.info
     }
 
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
     fn command(&self, action: Action, sel: &Selection) -> Result<CommandSpec, ProjectError> {
         let file = self.info.file.display().to_string();
         let common = [

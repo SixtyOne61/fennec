@@ -1,0 +1,81 @@
+<script lang="ts">
+  import { t } from "../lib/i18n.svelte";
+  import { app } from "../lib/state.svelte";
+  import BottomPanel from "./BottomPanel.svelte";
+  import StatusBar from "./StatusBar.svelte";
+  import Toolbar from "./Toolbar.svelte";
+
+  // The viewer (CodeMirror) is loaded only when a file is opened.
+  const FileViewer = $derived(app.viewer ? import("./FileViewer.svelte") : null);
+  const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
+
+  let split = $state(55); // % of height for the viewer
+  let dragging = false;
+
+  function startDrag(e: PointerEvent) {
+    dragging = true;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onDrag(e: PointerEvent) {
+    if (!dragging) return;
+    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
+    split = Math.min(85, Math.max(15, ((e.clientY - box.top) / box.height) * 100));
+  }
+</script>
+
+<div class="workspace">
+  <Toolbar />
+  <div class="main" style:grid-template-rows={app.viewer ? `${split}% 5px 1fr` : "1fr"}>
+    {#if app.viewer && FileViewer}
+      {#await FileViewer then m}
+        <m.default />
+      {/await}
+      <div
+        class="divider"
+        role="separator"
+        aria-orientation="horizontal"
+        onpointerdown={startDrag}
+        onpointermove={onDrag}
+        onpointerup={() => (dragging = false)}
+      ></div>
+    {/if}
+    {#if app.plainRoot}
+      <div class="plain">
+        <h2>{t("plain.title")}</h2>
+        <p class="muted">{t("plain.hint")}</p>
+        <p class="mono faint">{app.plainRoot}</p>
+      </div>
+    {:else}
+      <BottomPanel />
+    {/if}
+  </div>
+  <StatusBar />
+</div>
+
+{#if CleanDialog}
+  {#await CleanDialog then m}<m.default />{/await}
+{/if}
+
+<style>
+  .workspace {
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+  }
+  .main {
+    display: grid;
+    min-height: 0;
+  }
+  .divider {
+    cursor: row-resize;
+    background: var(--border);
+    border-top: 2px solid var(--bg);
+    border-bottom: 2px solid var(--bg);
+  }
+  .divider:hover {
+    background: var(--accent);
+  }
+  .plain {
+    padding: 40px;
+  }
+</style>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#1d1916"/>
+  <!-- ears: a fennec is mostly ears -->
+  <path d="M206 168 L452 520 L262 600 Z" fill="#f0b46a"/>
+  <path d="M818 168 L572 520 L762 600 Z" fill="#f0b46a"/>
+  <path d="M250 262 L404 506 L292 548 Z" fill="#c9673a"/>
+  <path d="M774 262 L620 506 L732 548 Z" fill="#c9673a"/>
+  <!-- face -->
+  <path d="M262 520 Q512 420 762 520 L512 868 Z" fill="#f0b46a"/>
+  <path d="M352 640 Q512 600 672 640 L512 868 Z" fill="#fbe7c8"/>
+  <!-- eyes and nose -->
+  <ellipse cx="420" cy="612" rx="26" ry="34" fill="#1d1916"/>
+  <ellipse cx="604" cy="612" rx="26" ry="34" fill="#1d1916"/>
+  <path d="M482 812 L542 812 L512 856 Z" fill="#1d1916"/>
+</svg>

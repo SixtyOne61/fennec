@@ -1,0 +1,287 @@
+<script lang="ts">
+  import { language, t } from "../lib/i18n.svelte";
+  import { api, type EditorPreset, type ModuleView, type Settings } from "../lib/ipc";
+  import { comboFromEvent } from "../lib/keys";
+  import { app, showError } from "../lib/state.svelte";
+
+  type Section = "general" | "notifications" | "modules" | "keybindings";
+  let section = $state<Section>("general");
+  let capturing = $state<string | null>(null);
+
+  const s = $derived(app.settings!);
+  const presets: EditorPreset[] = ["vscode", "rider", "visualstudio", "notepadplusplus", "sublime", "custom"];
+  const presetLabel: Record<EditorPreset, string> = {
+    vscode: "Visual Studio Code",
+    rider: "JetBrains Rider",
+    visualstudio: "Visual Studio",
+    notepadplusplus: "Notepad++",
+    sublime: "Sublime Text",
+    custom: "Custom",
+  };
+
+  async function save() {
+    try {
+      await api.saveSettings($state.snapshot(app.settings) as Settings);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function setContextMenu(enabled: boolean) {
+    try {
+      // The Explorer entry is labelled in the UI language at the time it is added.
+      app.contextMenu = await api.setContextMenu(enabled, language() === "fr" ? "Ouvrir avec Fennec" : "Open with Fennec");
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function toggleModule(m: ModuleView) {
+    try {
+      app.modules = await api.setModuleEnabled(m.manifest.id, !m.enabled);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function setModuleValue(m: ModuleView, key: string, value: unknown) {
+    try {
+      m.values[key] = await api.setModuleSetting(m.manifest.id, key, value);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  function capture(e: KeyboardEvent, action: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      capturing = null;
+      return;
+    }
+    const combo = comboFromEvent(e);
+    if (!combo) return;
+    app.keybindings[action] = combo;
+    app.settings!.keybindings = { ...app.settings!.keybindings, [action]: combo };
+    capturing = null;
+    void save();
+  }
+
+  const sections: Section[] = ["general", "notifications", "modules", "keybindings"];
+</script>
+
+<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
+  <div class="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <header id="settings-title">{t("settings.title")}</header>
+    <div class="layout">
+      <nav>
+        {#each sections as sec (sec)}
+          <button aria-current={section === sec} onclick={() => (section = sec)}>{t(`settings.${sec}`)}</button>
+        {/each}
+      </nav>
+      <div class="body">
+        {#if section === "general"}
+          <label class="field">
+            <span>{t("settings.language")}</span>
+            <select bind:value={s.general.language} onchange={save}>
+              <option value="auto">{t("settings.auto")}</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>{t("settings.theme")}</span>
+            <select bind:value={s.general.theme} onchange={save}>
+              <option value="auto">{t("settings.auto")}</option>
+              <option value="light">{t("settings.light")}</option>
+              <option value="dark">{t("settings.dark")}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>{t("settings.externalEditor")}</span>
+            <select bind:value={s.general.external_editor.preset} onchange={save}>
+              {#each presets as p (p)}<option value={p}>{presetLabel[p]}</option>{/each}
+            </select>
+          </label>
+          {#if s.general.external_editor.preset === "custom"}
+            <label class="field">
+              <span>{t("settings.externalCommand")}</span>
+              <input type="text" class="mono" bind:value={s.general.external_editor.command} onchange={save} placeholder={'"C:\\Tools\\editor.exe" "{file}" -l {line}'} />
+            </label>
+          {/if}
+          {#if app.platform === "windows"}
+            <label class="check">
+              <input type="checkbox" checked={app.contextMenu} onchange={(e) => setContextMenu(e.currentTarget.checked)} />
+              {t("settings.contextMenu")}
+            </label>
+          {/if}
+        {:else if section === "notifications"}
+          <label class="check"><input type="checkbox" bind:checked={s.notifications.toast} onchange={save} />{t("settings.toast")}</label>
+          <label class="check"><input type="checkbox" bind:checked={s.notifications.os} onchange={save} />{t("settings.os")}</label>
+          <label class="field">
+            <span>{t("settings.osMin")}</span>
+            <select bind:value={s.notifications.os_min_severity} onchange={save} disabled={!s.notifications.os}>
+              <option value="error">{t("severity.error")}</option>
+              <option value="warning">{t("severity.warning")}</option>
+            </select>
+          </label>
+        {:else if section === "modules"}
+          {#each app.modules as m (m.manifest.id)}
+            <section class="module" class:off={!m.enabled}>
+              <label class="check title">
+                <input type="checkbox" checked={m.enabled} onchange={() => toggleModule(m)} />
+                <strong>{t(m.manifest.name)}</strong>
+              </label>
+              <p class="muted">{t(m.manifest.description)}</p>
+              {#if m.enabled}
+                {#each m.schema as f (f.key)}
+                  {@const label = t(`modules.${m.manifest.id}.${f.key}`)}
+                  {#if f.kind.type === "bool"}
+                    <label class="check"><input type="checkbox" checked={m.values[f.key] === true} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.checked)} />{label}</label>
+                  {:else if f.kind.type === "choice"}
+                    <label class="field">
+                      <span>{label}</span>
+                      <select value={m.values[f.key]} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.value)}>
+                        {#each f.kind.options as o (o)}<option value={o}>{t(`modules.${m.manifest.id}.${f.key}.${o}`)}</option>{/each}
+                      </select>
+                    </label>
+                  {:else if f.kind.type === "int"}
+                    <label class="field">
+                      <span>{label}</span>
+                      <input type="number" min={f.kind.min} max={f.kind.max} value={m.values[f.key]} onchange={(e) => setModuleValue(m, f.key, Number(e.currentTarget.value))} />
+                    </label>
+                  {:else}
+                    <label class="field">
+                      <span>{label}</span>
+                      <input type="text" value={m.values[f.key]} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.value)} />
+                    </label>
+                  {/if}
+                {/each}
+              {/if}
+            </section>
+          {/each}
+        {:else}
+          <p class="muted">{t("settings.keybindings.hint")}</p>
+          <table>
+            <tbody>
+              {#each Object.entries(app.keybindings) as [action, combo] (action)}
+                <tr>
+                  <td>{t(`action.${action}`)}</td>
+                  <td>
+                    <button class="kbd" data-capture-keys class:capturing={capturing === action}
+                      onclick={() => (capturing = action)} onkeydown={(e) => capturing === action && capture(e, action)}
+                      onblur={() => capturing === action && (capturing = null)}>
+                      {capturing === action ? t("settings.pressKeys") : combo}
+                    </button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </div>
+    </div>
+    <footer><button class="btn" onclick={() => (app.settingsOpen = false)}>{t("settings.close")}</button></footer>
+  </div>
+</div>
+
+<style>
+  .settings {
+    width: min(760px, calc(100vw - 32px));
+    height: min(560px, 80vh);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    min-height: 0;
+    flex: 1;
+  }
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border-right: 1px solid var(--border);
+  }
+  nav button {
+    text-align: left;
+    border: 0;
+    background: none;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+  nav button[aria-current="true"] {
+    background: var(--accent-soft);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 18px;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    align-items: center;
+    gap: 12px;
+  }
+  .check {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    cursor: pointer;
+  }
+  .module {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .module.off {
+    opacity: 0.7;
+  }
+  .module p {
+    margin: 0;
+    font-size: 12px;
+  }
+  table {
+    border-collapse: collapse;
+  }
+  td {
+    padding: 4px 8px 4px 0;
+  }
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    min-width: 130px;
+    height: 26px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    cursor: pointer;
+  }
+  .kbd.capturing {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  @media (max-width: 640px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+    nav {
+      flex-direction: row;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .field {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

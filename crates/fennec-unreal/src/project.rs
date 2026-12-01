@@ -248,6 +248,10 @@ impl Project for UnrealProject {
         &self.info
     }
 
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
     fn command(&self, action: Action, sel: &Selection) -> Result<CommandSpec, ProjectError> {
         let ubt_args = |target: &str, extra: Option<&str>| {
             let mut a = vec![

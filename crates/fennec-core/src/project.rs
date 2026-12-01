@@ -153,6 +153,9 @@ pub trait Project: Send + Sync {
 
     /// Describes the process for `action`. Running is the core's job.
     fn command(&self, action: Action, selection: &Selection) -> Result<CommandSpec, ProjectError>;
+
+    /// Access to the concrete type, for module-specific features.
+    fn as_any(&self) -> &dyn std::any::Any;
 }
 
 #[cfg(test)]
