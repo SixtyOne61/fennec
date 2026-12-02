@@ -1,8 +1,10 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
+  import { pickProjectFileForPlainFolder } from "../lib/actions.svelte";
   import { clampSplit } from "../lib/layout";
   import { app, persistLayout } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
+  import Icon from "./Icon.svelte";
   import StatusBar from "./StatusBar.svelte";
   import Toolbar from "./Toolbar.svelte";
 
@@ -51,9 +53,15 @@
     {/if}
     {#if app.plainRoot}
       <div class="plain">
-        <h2>{t("plain.title")}</h2>
-        <p class="muted">{t("plain.hint")}</p>
-        <p class="mono faint">{app.plainRoot}</p>
+        <div class="banner" role="status">
+          <Icon name="info" size={18} />
+          <div>
+            <h2>{t("plain.title")}</h2>
+            <p class="muted">{t("plain.hint")}</p>
+            <p class="mono faint">{app.plainRoot}</p>
+            <button class="btn primary" onclick={pickProjectFileForPlainFolder}><Icon name="file" />{t("plain.pick")}</button>
+          </div>
+        </div>
       </div>
     {:else}
       <BottomPanel />
@@ -87,5 +95,23 @@
   }
   .plain {
     padding: 40px;
+  }
+  .banner {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    max-width: 640px;
+    padding: 16px 20px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--info);
+    border-radius: 8px;
+  }
+  .banner h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+  }
+  .banner p {
+    margin: 0 0 8px;
   }
 </style>

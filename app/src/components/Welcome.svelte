@@ -37,6 +37,7 @@
       <button class="btn" onclick={openFileDialog}><Icon name="file" />{t("welcome.openFile")}</button>
     </div>
     <p class="faint hint">{t("welcome.drop")}</p>
+    <p class="faint hint">{t("welcome.detects")}</p>
   </section>
 
   <section class="recent">

@@ -161,7 +161,15 @@
     onkeydown={onKey}
   >
     {#if sorted.length === 0}
-      <p class="empty faint">{t("problems.empty")}</p>
+      <p class="empty faint">
+        {#if problems.size > 0}
+          {t("problems.noMatch")}
+        {:else if app.keybindings.build}
+          {t("problems.emptyHint", { key: app.keybindings.build })}
+        {:else}
+          {t("problems.emptyHintNoKey")}
+        {/if}
+      </p>
     {/if}
     {#each groups as g (g.file)}
       {#if grouped}

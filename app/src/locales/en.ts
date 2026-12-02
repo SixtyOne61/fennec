@@ -7,6 +7,7 @@ export const en = {
   "welcome.noRecent": "No recent projects yet.",
   "welcome.drop": "Drop a .uproject, .sln, .csproj or a folder anywhere",
   "welcome.forget": "Remove from list",
+  "welcome.detects": "Fennec opens Unreal projects (.uproject), .NET solutions and projects (.sln, .slnx, .csproj, .fsproj, .vbproj), or any folder for browsing.",
   "picker.title": "Several projects found",
   "picker.hint": "Pick the one to open. Fennec remembers your choice for this folder.",
   "picker.cancel": "Cancel",
@@ -45,7 +46,9 @@ export const en = {
   "problems.groupByFile": "Group by file",
   "problems.noFile": "No file",
   "problems.details": "Details",
-  "problems.empty": "No problems.",
+  "problems.emptyHint": "No problems. Run a build ({key}) to check the project.",
+  "problems.emptyHintNoKey": "No problems. Run a build to check the project.",
+  "problems.noMatch": "No problems match the filters.",
   "problems.all": "All",
   "problems.clear": "Clear",
   "problems.copyAsset": "Copy asset path",
@@ -150,7 +153,8 @@ export const en = {
   "action.settings": "Settings",
   "action.new_window": "New window",
   "plain.title": "Plain folder",
-  "plain.hint": "No Unreal or .NET project found here. Build actions are unavailable.",
+  "plain.hint": "No .uproject, .sln or project file was found in this folder, so build actions are unavailable. If the project file is elsewhere in the folder, choose it.",
+  "plain.pick": "Choose a project file…",
   "error.generic": "Something went wrong",
 } as const;
 

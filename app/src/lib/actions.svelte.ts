@@ -48,6 +48,15 @@ export async function openFileDialog() {
   if (typeof file === "string") await openPath(file);
 }
 
+/** Plain folder mode: pick the project file to open in this window instead. */
+export async function pickProjectFileForPlainFolder() {
+  const root = app.plainRoot;
+  const file = await openDialog({ defaultPath: root ?? undefined, filters: [{ name: "Projects", extensions: PROJECT_EXTENSIONS }] });
+  if (typeof file !== "string") return;
+  resetProject();
+  await openPath(file);
+}
+
 export async function closeProject() {
   await api.closeProject();
   resetProject();
