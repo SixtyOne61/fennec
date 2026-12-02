@@ -42,6 +42,14 @@
     }
   }
 
+  // Mouse back / forward buttons. Handled on mouseup, where the webview would
+  // otherwise navigate its own history.
+  function onMouseUp(e: MouseEvent) {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    runCommand(e.button === 3 ? "navigate_back" : "navigate_forward");
+  }
+
   onMount(() => {
     const unlisten: Array<() => void> = [];
     (async () => {
@@ -65,7 +73,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onmouseup={onMouseUp} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
 {#if app.ready}
   {#if app.project || app.plainRoot}

@@ -184,6 +184,8 @@ export const en = {
   "action.close_tab": "Close tab",
   "action.previous_tab": "Previous tab",
   "action.pin_tab": "Pin / unpin tab",
+  "action.navigate_back": "Go back",
+  "action.navigate_forward": "Go forward",
   "plain.title": "Plain folder",
   "plain.hint": "No .uproject, .sln or project file was found in this folder, so build actions are unavailable. If the project file is elsewhere in the folder, choose it.",
   "plain.pick": "Choose a project file…",

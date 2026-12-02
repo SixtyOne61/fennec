@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
-  import { activateViewerTab, app, closeViewerTab, showError, toggleViewerPin } from "../lib/state.svelte";
+  import { activateViewerTab, app, closeViewerTab, setViewerPosition, showError, toggleViewerPin } from "../lib/state.svelte";
   import { activeTab, pathKey, setScroll } from "../lib/viewerTabs";
   import Icon from "./Icon.svelte";
 
@@ -67,6 +67,26 @@
   });
 
   $effect(() => () => view?.destroy());
+
+  /**
+   * The line the user is looking at, recorded in the navigation history when
+   * they leave: the cursor line if it is on screen, else the middle line
+   * (`goToLine` centers its line, so going back shows the same view).
+   */
+  function visibleLine(v: EditorView): number {
+    const top = v.scrollDOM.getBoundingClientRect().top - v.documentTop;
+    const bottom = top + v.scrollDOM.clientHeight;
+    const first = v.lineBlockAtHeight(top).from;
+    const last = v.lineBlockAtHeight(bottom).to;
+    const head = v.state.selection.main.head;
+    const pos = head >= first && head <= last ? head : v.lineBlockAtHeight((top + bottom) / 2).from;
+    return v.state.doc.lineAt(pos).number;
+  }
+
+  $effect(() => {
+    setViewerPosition(() => (view && loadedPath ? { path: loadedPath, line: visibleLine(view) } : null));
+    return () => setViewerPosition(null);
+  });
 
   // Keep the active tab visible when the bar overflows.
   $effect(() => {

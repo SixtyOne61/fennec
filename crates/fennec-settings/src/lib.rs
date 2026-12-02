@@ -125,6 +125,8 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("settings", "Ctrl+,"),
         ("close_tab", "Ctrl+W"),
         ("previous_tab", "Ctrl+Tab"),
+        ("navigate_back", "Alt+Left"),
+        ("navigate_forward", "Alt+Right"),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))

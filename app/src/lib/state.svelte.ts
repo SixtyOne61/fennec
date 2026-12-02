@@ -6,11 +6,14 @@ import { t } from "./i18n.svelte";
 import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
+import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
 import {
   EMPTY_TABS,
   activateTab,
   closeTab,
+  activeTab,
   openTab,
+  pathKey,
   previousTab,
   restoreTabs,
   togglePin,
@@ -92,6 +95,8 @@ export const app = $state({
   viewerTabs: EMPTY_TABS as ViewerTabs,
   /** Bumped by `navigate`: the viewer moves to the active tab's line. */
   viewerJump: 0,
+  /** Back / Forward history of the window, in memory only. Changed by `navigate`, `navigateBack` and `navigateForward`. */
+  navHistory: EMPTY_HISTORY as NavHistory,
   picker: null as { candidates: Candidate[]; folder: string } | null,
   settingsOpen: false,
   /** Build selection popover in the toolbar. */
@@ -209,8 +214,53 @@ export function selectProblem(p: Problem) {
  * console links...), so navigation history can hook this single entry point.
  */
 export function navigate(path: string, line: number | null = null, column: number | null = null) {
+  app.navHistory = push(app.navHistory, { path, line }, here());
   app.viewerTabs = openTab(app.viewerTabs, path, line, column);
   app.viewerJump++;
+}
+
+/** Line shown by the viewer for its file, set by FileViewer while it is mounted. */
+let viewerPosition: () => Location | null = () => null;
+
+export function setViewerPosition(source: (() => Location | null) | null) {
+  viewerPosition = source ?? (() => null);
+}
+
+/** Where the user is: the active tab, at the line the viewer shows if known. */
+function here(): Location | null {
+  const tab = activeTab(app.viewerTabs);
+  if (!tab) return null;
+  const pos = viewerPosition();
+  const line = pos && pathKey(pos.path) === pathKey(tab.path) ? pos.line : tab.line;
+  return { path: tab.path, line };
+}
+
+/** Shows a history entry without recording a navigation; reopens its tab if it was closed. */
+function goTo(h: NavHistory) {
+  if (h === app.navHistory) return;
+  app.navHistory = h;
+  const loc = current(h);
+  if (!loc) return;
+  app.viewerTabs = openTab(app.viewerTabs, loc.path, loc.line);
+  app.viewerJump++;
+}
+
+export function canNavigateBack(): boolean {
+  return back(app.navHistory, here()) !== app.navHistory;
+}
+
+export function canNavigateForward(): boolean {
+  return forward(app.navHistory, here()) !== app.navHistory;
+}
+
+/** Alt+Left, mouse back button. */
+export function navigateBack() {
+  goTo(back(app.navHistory, here()));
+}
+
+/** Alt+Right, mouse forward button. */
+export function navigateForward() {
+  goTo(forward(app.navHistory, here()));
 }
 
 export function activateViewerTab(path: string) {
@@ -365,6 +415,7 @@ export function applyOpened(o: OpenedProject) {
   app.tab = layout.tab;
   app.layout = { viewerSplit: layout.viewerSplit, hiddenLevels: layout.hiddenLevels, groupProblemsByFile: layout.groupProblemsByFile };
   app.viewerTabs = restoreTabs(o.layout.viewerTabs, o.layout.activeViewerTab);
+  app.navHistory = EMPTY_HISTORY;
   lastSavedLayout = "";
   app.activity = {};
   app.selectedProblem = null;
@@ -379,6 +430,7 @@ export function resetProject() {
   app.plainRoot = null;
   app.selection = null;
   app.viewerTabs = EMPTY_TABS;
+  app.navHistory = EMPTY_HISTORY;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };

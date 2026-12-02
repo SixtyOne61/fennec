@@ -186,6 +186,8 @@ export const fr: Record<Key, string> = {
   "action.close_tab": "Fermer l'onglet",
   "action.previous_tab": "Onglet précédent",
   "action.pin_tab": "Épingler / désépingler l'onglet",
+  "action.navigate_back": "Revenir en arrière",
+  "action.navigate_forward": "Avancer",
   "plain.title": "Dossier simple",
   "plain.hint": "Aucun fichier .uproject, .sln ou projet n'a été trouvé dans ce dossier : les actions de build sont indisponibles. Si le fichier projet est ailleurs dans le dossier, choisissez-le.",
   "plain.pick": "Choisir un fichier projet…",
