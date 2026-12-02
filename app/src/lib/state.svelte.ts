@@ -5,6 +5,7 @@ import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
 import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
+import { addToHistory, capToasts } from "./toasts";
 import {
   api,
   type Bootstrap,
@@ -31,6 +32,8 @@ export interface Toast {
   problemId?: number | null;
   action?: { label: string; run: () => void };
   sticky?: boolean;
+  /** Milliseconds since the epoch, set by `toast()`. */
+  at?: number;
 }
 
 export interface ViewerTarget {
@@ -77,6 +80,9 @@ export const app = $state({
   paletteOpen: false,
   cleanOpen: false,
   toasts: [] as Toast[],
+  /** Toasts dropped or dismissed this session, newest first (memory only). */
+  toastHistory: [] as Toast[],
+  toastHistoryUnread: 0,
   focused: true,
   /** Version counters of the console buffers, read by components. */
   consoleVersion: { build: 0, run: 0, editor: 0 } as Record<Pane, number>,
@@ -93,20 +99,48 @@ export const problems = new SvelteMap<number, Problem>();
 let toastSeq = 0;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+function recordToasts(items: Toast[]) {
+  if (items.length === 0) return;
+  app.toastHistory = addToHistory(app.toastHistory, items);
+  app.toastHistoryUnread = Math.min(app.toastHistory.length, app.toastHistoryUnread + items.length);
+}
+
+function removeToast(id: number) {
+  clearTimeout(toastTimers.get(id));
+  toastTimers.delete(id);
+  app.toasts = app.toasts.filter((t) => t.id !== id);
+}
+
 export function toast(x: Omit<Toast, "id">) {
   // An identical toast already on screen is replaced (moved to the bottom,
   // timer restarted) instead of stacking copies of the same message.
   const same = app.toasts.find((o) => o.severity === x.severity && o.title === x.title && o.message === x.message);
-  if (same) dismissToast(same.id);
+  if (same) removeToast(same.id);
   const id = ++toastSeq;
-  app.toasts = [...app.toasts.slice(-4), { ...x, id }];
+  const { shown, dropped } = capToasts([...app.toasts, { ...x, id, at: Date.now() }]);
+  for (const d of dropped) {
+    clearTimeout(toastTimers.get(d.id));
+    toastTimers.delete(d.id);
+  }
+  app.toasts = shown;
+  recordToasts(dropped);
   if (!x.sticky) toastTimers.set(id, setTimeout(() => dismissToast(id), 8000));
 }
 
+/** Removes a toast from the screen; it stays in the session history. */
 export function dismissToast(id: number) {
-  clearTimeout(toastTimers.get(id));
-  toastTimers.delete(id);
-  app.toasts = app.toasts.filter((t) => t.id !== id);
+  const x = app.toasts.find((t) => t.id === id);
+  removeToast(id);
+  if (x) recordToasts([x]);
+}
+
+export function markToastHistoryRead() {
+  app.toastHistoryUnread = 0;
+}
+
+export function clearToastHistory() {
+  app.toastHistory = [];
+  app.toastHistoryUnread = 0;
 }
 
 export function showError(e: unknown) {

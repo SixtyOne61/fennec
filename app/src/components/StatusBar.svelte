@@ -3,6 +3,9 @@
   import { t } from "../lib/i18n.svelte";
   import { app, problems } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
+  import ToastHistory from "./ToastHistory.svelte";
+
+  let historyOpen = $state(false);
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
 
@@ -15,7 +18,7 @@
     return c;
   });
 
-  const state = $derived(
+  const stateLabel = $derived(
     app.build.running ? t("status.building") : app.run.running ? t("status.running") : t("status.idle"),
   );
 </script>
@@ -23,7 +26,7 @@
 <footer class="status" class:busy={app.build.running} class:alarm={counts.crash > 0}>
   <span class="item">
     {#if app.build.running}<span class="spinner" aria-hidden="true"></span>{/if}
-    {state}
+    {stateLabel}
   </span>
 
   {#if isUnreal}
@@ -53,6 +56,20 @@
     <span class="sev-error"><Icon name="error" size={13} /> {counts.error}</span>
     <span class="sev-warning"><Icon name="warning" size={13} /> {counts.warning}</span>
   </button>
+  <span class="history-anchor">
+    <button
+      class="item bell"
+      class:unread={app.toastHistoryUnread > 0}
+      aria-label={t("toast.history")}
+      title={t("toast.history")}
+      aria-expanded={historyOpen}
+      onclick={() => (historyOpen = !historyOpen)}
+    >
+      <Icon name="bell" size={13} />
+      {#if app.toastHistoryUnread}<span class="unread-count">{app.toastHistoryUnread}</span>{/if}
+    </button>
+    {#if historyOpen}<ToastHistory onclose={() => (historyOpen = false)} />{/if}
+  </span>
   <span class="item faint">v{app.version}</span>
 </footer>
 
@@ -115,6 +132,17 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
+  }
+  .history-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+  .bell.unread {
+    color: var(--text);
+  }
+  .unread-count {
+    font-size: 11px;
+    font-weight: 600;
   }
   .spinner {
     width: 10px;

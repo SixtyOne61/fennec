@@ -1,6 +1,6 @@
 # Toasts: crash never dropped, history
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 From 03. Decided 2026-12-02.
