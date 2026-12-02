@@ -49,7 +49,16 @@
     setExpanded(id, !expanded.has(id));
   }
 
-  const hasDetails = (p: Problem) => p.diagnostic.details.length > 0 || p.diagnostic.assets.length > 0 || p.diagnostic.location != null;
+  // Clicking a row selects it and unfolds it, so a long message can be read
+  // in full; clicking it again folds it back. A drag that selects text in
+  // the row does neither, so the text can still be copied.
+  function onRowClick(p: Problem) {
+    if (window.getSelection()?.toString()) return;
+    const wasSelected = app.selectedProblem === p.id;
+    selectProblem(p);
+    if (!wasSelected || !expanded.has(p.id)) setExpanded(p.id, true);
+    else setExpanded(p.id, false);
+  }
 
   function onKey(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest("input, .details")) return;
@@ -63,7 +72,7 @@
         break;
       }
       case "ArrowRight":
-        if (current && hasDetails(current)) setExpanded(current.id, true);
+        if (current) setExpanded(current.id, true);
         break;
       case "ArrowLeft":
         if (current) setExpanded(current.id, false);
@@ -190,7 +199,7 @@
           class:open={expanded.has(p.id)}
           class:selected={app.selectedProblem === p.id}
         >
-          <button class="head" tabindex="-1" onclick={() => selectProblem(p)}>
+          <button class="head" tabindex="-1" onclick={() => onRowClick(p)}>
             <span class="sev-{d.severity} ic"><Icon name={icon[d.severity]} /></span>
             <span class="msg">
               {#if d.code}<span class="code mono">{d.code}</span>{/if}
@@ -202,12 +211,10 @@
             </span>
             <span class="src faint">{t(`source.${p.source}`)}</span>
           </button>
-          {#if d.details.length || d.assets.length}
-            <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
-              <Icon name="chevron" size={14} />
-            </button>
-          {/if}
-          {#if expanded.has(p.id)}
+          <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
+            <Icon name="chevron" size={14} />
+          </button>
+          {#if expanded.has(p.id) && (d.details.length || d.assets.length || d.location)}
             <div class="details">
               {#each d.assets as a (a)}
                 <div class="asset">
@@ -365,7 +372,19 @@
     white-space: nowrap;
   }
   .item.open .msg {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .item.open .where {
     white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .more :global(svg) {
+    transform: rotate(-90deg);
+    transition: transform 0.12s;
+  }
+  .more[aria-expanded="true"] :global(svg) {
+    transform: none;
   }
   .code {
     color: var(--text-muted);
@@ -413,8 +432,8 @@
     background: var(--bg-elev);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    overflow: auto;
-    max-height: 240px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     user-select: text;
   }
 </style>
