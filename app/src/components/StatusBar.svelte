@@ -81,9 +81,10 @@
     </button>
     {#if historyOpen}<ToastHistory onclose={() => (historyOpen = false)} />{/if}
   </span>
-  <button class="item faint" onclick={checkForUpdates} disabled={update.state !== "idle"} title={t("update.check")}>
-    {#if update.state !== "idle"}<Icon name="refresh" size={12} />{updateLabel()}{:else}v{app.version}{/if}
+  <button class="item" onclick={checkForUpdates} disabled={update.state !== "idle"} title={t("update.check")}>
+    <Icon name="refresh" size={12} />{updateLabel()}
   </button>
+  <span class="item faint">v{app.version}</span>
 </footer>
 
 <style>
