@@ -30,6 +30,8 @@ pub struct General {
     pub language: String,
     /// `auto` (OS theme), `light` or `dark`.
     pub theme: String,
+    /// Accent color: `blue`, `teal` or `indigo`.
+    pub accent: String,
     pub external_editor: ExternalEditor,
     /// Explorer "Open with Fennec" entry (Windows).
     pub context_menu: bool,
@@ -40,6 +42,7 @@ impl Default for General {
         Self {
             language: "auto".into(),
             theme: "auto".into(),
+            accent: "blue".into(),
             external_editor: ExternalEditor::default(),
             context_menu: true,
         }

@@ -14,13 +14,16 @@
   import { actionFor } from "./lib/keys";
   import { app, applyBootstrap, handleBatch, showError } from "./lib/state.svelte";
 
-  // Theme and language follow settings (and the OS when set to auto).
+  // Theme, accent and language follow settings (and the OS when set to auto).
   $effect(() => {
     const s = app.settings?.general;
     if (!s) return;
     setLanguage(s.language);
     if (s.theme === "auto") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = s.theme;
+    // Blue is the base palette; other accents override it (app.css).
+    if (!s.accent || s.accent === "blue") delete document.documentElement.dataset.accent;
+    else document.documentElement.dataset.accent = s.accent;
   });
 
   function onKey(e: KeyboardEvent) {

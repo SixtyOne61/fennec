@@ -1,6 +1,6 @@
 # Rework the color palette
 
-Status: ready-for-human
+Status: done
 Type: prototype
 
 ## Problem
@@ -40,3 +40,5 @@ Prototype 2-3 palettes on the real Workspace (console fed with a real Unreal log
 - Status bar: crash segment instead of the whole bar; it opens Problems filtered on crashes.
 - `lib/contrast.test.ts` checks AA contrast from `app.css` for every text token on its surfaces, both themes.
 - Remaining (author): pick the accent among blue / teal / indigo in the prototype branch `proto/palette`.
+
+2026-12-02: decided with the author: no single winner, the accent is a setting (Settings > Accent color: blue, teal, indigo; blue by default). Variants live in `app.css` as `[data-accent]` blocks and are checked by the contrast test. The prototype branch is no longer needed.

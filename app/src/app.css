@@ -52,6 +52,19 @@
   --shadow: 0 8px 28px var(--shadow-color), 0 1px 3px var(--shadow-color);
 }
 
+/* Accent variants (Settings > Accent color); blue is the base above. */
+:root[data-accent="teal"] {
+  --accent: light-dark(#0b7477, #3cbfbf);
+  --accent-strong: light-dark(#085d60, #62d0d0);
+  --accent-soft: light-dark(#dff3f2, #15302f);
+}
+
+:root[data-accent="indigo"] {
+  --accent: light-dark(#4a4fc4, #9a9ef5);
+  --accent-strong: light-dark(#3a3fa6, #b4b7f8);
+  --accent-soft: light-dark(#e8e9fb, #24264a);
+}
+
 :root[data-theme="light"] {
   color-scheme: light;
 }

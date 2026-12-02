@@ -98,6 +98,14 @@
             </select>
           </label>
           <label class="field">
+            <span>{t("settings.accent")}</span>
+            <select bind:value={s.general.accent} onchange={save}>
+              <option value="blue">{t("settings.accent.blue")}</option>
+              <option value="teal">{t("settings.accent.teal")}</option>
+              <option value="indigo">{t("settings.accent.indigo")}</option>
+            </select>
+          </label>
+          <label class="field">
             <span>{t("settings.externalEditor")}</span>
             <select bind:value={s.general.external_editor.preset} onchange={save}>
               {#each presets as p (p)}<option value={p}>{presetLabel[p]}</option>{/each}

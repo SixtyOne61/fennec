@@ -3,9 +3,11 @@
 import { describe, expect, it } from "vitest";
 import css from "../app.css?raw";
 
-function tokens(): Record<string, [string, string]> {
-  const out: Record<string, [string, string]> = {};
-  for (const m of css.matchAll(/--([\w-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) {
+type Tokens = Record<string, [string, string]>;
+
+function tokens(text: string): Tokens {
+  const out: Tokens = {};
+  for (const m of text.matchAll(/--([\w-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) {
     out[m[1]] = [m[2], m[3]];
   }
   return out;
@@ -48,8 +50,22 @@ const RULES: [string, string[]][] = [
   ["cm-meta", ["bg-elev"]],
 ];
 
+/** The base `:root` block, then each `[data-accent]` block applied over it. */
+const base = tokens(css.slice(0, css.indexOf(":root[data-accent")));
+const accents: [string, Tokens][] = [["blue", base]];
+for (const m of css.matchAll(/:root\[data-accent="(\w+)"\]\s*\{([^}]*)\}/g)) {
+  accents.push([m[1], { ...base, ...tokens(m[2]) }]);
+}
+
+/** Accent pairs checked for every variant. */
+const ACCENT_RULES: [string, string[]][] = [
+  ["accent", MAIN_SURFACES],
+  ["on-accent", ["accent"]],
+  ["text", ["accent-soft"]],
+];
+
 describe("palette contrast", () => {
-  const t = tokens();
+  const t = base;
 
   it("reads the tokens", () => {
     expect(Object.keys(t).length).toBeGreaterThan(20);
@@ -63,6 +79,24 @@ describe("palette contrast", () => {
           expect(t[bg], bg).toBeDefined();
           expect(contrast(t[fg][i], t[bg][i])).toBeGreaterThanOrEqual(4.5);
         });
+      }
+    }
+  }
+});
+
+describe("accent variants", () => {
+  it("finds the variants", () => {
+    expect(accents.map(([n]) => n)).toEqual(["blue", "teal", "indigo"]);
+  });
+
+  for (const [name, t] of accents) {
+    for (const [scheme, i] of [["light", 0], ["dark", 1]] as const) {
+      for (const [fg, bgs] of ACCENT_RULES) {
+        for (const bg of bgs) {
+          it(`${name} ${scheme}: --${fg} on --${bg}`, () => {
+            expect(contrast(t[fg][i], t[bg][i])).toBeGreaterThanOrEqual(4.5);
+          });
+        }
       }
     }
   }
