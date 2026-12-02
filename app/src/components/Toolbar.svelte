@@ -41,7 +41,11 @@
           </div>
         {/if}
       </div>
-      {#if app.build.running || app.run.running}
+      {#if app.launching}
+        <button class="btn primary" disabled>
+          <span class="spinner" aria-hidden="true"></span>{t("toolbar.launching")}
+        </button>
+      {:else if app.build.running || app.run.running}
         <!-- Stop takes Play's place while something Fennec started runs. -->
         <button class="btn primary stop" onclick={stop} title={t("toolbar.stop") + key("stop")}>
           <Icon name="stop" />{app.build.running ? t("toolbar.stopBuild") : t("toolbar.stop")}
@@ -175,6 +179,19 @@
   }
   .menu button:hover {
     background: var(--bg-hover);
+  }
+  .spinner {
+    width: 10px;
+    height: 10px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .stop:not(:disabled) {
     color: var(--err);

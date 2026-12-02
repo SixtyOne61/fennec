@@ -63,6 +63,8 @@ export const app = $state({
 
   build: { running: false, label: "" },
   run: { running: false },
+  /** Play was clicked and its command has not answered yet. */
+  launching: false,
   editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
 
   tab: "build" as Tab,

@@ -92,11 +92,15 @@ export async function build(action: Action) {
 }
 
 export async function play(buildFirst: boolean) {
-  if (!app.project) return;
+  // A second click while the first one is still being handled would start twice.
+  if (!app.project || app.launching) return;
+  app.launching = true;
   try {
     await api.play(buildFirst);
   } catch (e) {
     showError(e);
+  } finally {
+    app.launching = false;
   }
 }
 

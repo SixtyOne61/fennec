@@ -432,6 +432,9 @@ impl Session {
                         if ok { 'i' } else { 'e' },
                     )],
                 );
+                // Start a pending Play first: the UI then never sees a moment
+                // where nothing runs, so Play cannot be clicked again.
+                me.after_build(ok);
                 me.bus.send(UiEvent::Process {
                     pane: Pane::Build,
                     running: false,
@@ -439,7 +442,6 @@ impl Session {
                     killed,
                     label: label_owned.clone(),
                 });
-                me.after_build(ok);
             }
         })
         .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
@@ -473,6 +475,10 @@ impl Session {
     pub fn play(self: &Arc<Self>, build_first: bool) -> Result<Outcome, String> {
         let project = self.project().ok_or("no project")?;
         let mode = self.st().run_mode.ok_or("this project cannot be run")?;
+        if self.st().pending_play.is_some() {
+            // Already building before a launch: a second Play changes nothing.
+            return Ok(Outcome::Started);
+        }
         if self
             .st()
             .run

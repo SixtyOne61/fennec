@@ -25,14 +25,23 @@
     return c;
   });
 
+  /** The editor Fennec started is still loading: its session is not seen yet. */
+  const editorLoading = $derived(isUnreal && app.runMode === "editor" && app.run.running && !app.editor.running);
+
   const stateLabel = $derived(
-    app.build.running ? t("status.building") : app.run.running ? t("status.running") : t("status.idle"),
+    app.build.running
+      ? t("status.building")
+      : editorLoading
+        ? t("status.editorLaunching")
+        : app.run.running
+          ? t("status.running")
+          : t("status.idle"),
   );
 </script>
 
-<footer class="status" class:busy={app.build.running}>
+<footer class="status" class:busy={app.build.running || editorLoading}>
   <span class="item">
-    {#if app.build.running}<span class="spinner" aria-hidden="true"></span>{/if}
+    {#if app.build.running || editorLoading}<span class="spinner" aria-hidden="true"></span>{/if}
     {stateLabel}
   </span>
 
