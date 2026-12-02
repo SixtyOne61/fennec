@@ -1,0 +1,28 @@
+// When the bottom panel may switch tab by itself. The user's reading wins:
+// a process start never takes them away from Problems.
+import type { Pane } from "./ipc";
+
+export type Tab = Pane | "problems";
+
+const CONSOLE_TABS: readonly Tab[] = ["build", "run", "editor"];
+
+/**
+ * Tab to show when a process starts writing to `target`, or `null` to stay
+ * (the target then gets an activity badge). Switches only from a console tab,
+ * or from an empty Problems panel.
+ */
+export function tabOnStart(current: Tab, target: Tab, problemCount: number): Tab | null {
+  if (current === target) return target;
+  if (CONSOLE_TABS.includes(current) || problemCount === 0) return target;
+  return null;
+}
+
+/**
+ * Tab to show when a build ends, or `null` to stay. A failed build shows
+ * Problems, unless the user changed tab while it ran (`shownAtStart` is the
+ * tab shown right after the build started).
+ */
+export function tabOnBuildEnd(current: Tab, shownAtStart: Tab, failed: boolean): Tab | null {
+  if (!failed || current !== shownAtStart) return null;
+  return "problems";
+}

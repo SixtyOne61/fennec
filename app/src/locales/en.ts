@@ -31,6 +31,7 @@ export const en = {
   "pane.run": "Run output",
   "pane.editor": "Editor log",
   "pane.problems": "Problems",
+  "pane.newActivity": "New activity",
   "console.empty": "Nothing yet.",
   "console.editorIdle": "The editor is not running. Press Play ({key}) or open it anywhere else: Fennec follows its session automatically.",
   "console.filter": "Filter…",

@@ -33,6 +33,7 @@ export const fr: Record<Key, string> = {
   "pane.run": "Sortie d'exécution",
   "pane.editor": "Logs éditeur",
   "pane.problems": "Problèmes",
+  "pane.newActivity": "Nouvelle activité",
   "console.empty": "Rien pour l'instant.",
   "console.editorIdle": "L'éditeur n'est pas lancé. Lancez-le ({key}) ou ouvrez-le ailleurs : Fennec suit sa session automatiquement.",
   "console.filter": "Filtrer…",

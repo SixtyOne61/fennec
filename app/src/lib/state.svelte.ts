@@ -3,6 +3,7 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
+import { tabOnBuildEnd, tabOnStart, type Tab } from "./tabs";
 import {
   api,
   type Bootstrap,
@@ -19,7 +20,7 @@ import {
   type UiEvent,
 } from "./ipc";
 
-export type Tab = Pane | "problems";
+export type { Tab };
 
 export interface Toast {
   id: number;
@@ -59,6 +60,8 @@ export const app = $state({
   editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
 
   tab: "build" as Tab,
+  /** Tabs with activity the user has not seen (a process started there). */
+  activity: {} as Partial<Record<Tab, boolean>>,
   /** Bumped to make the Problems panel reveal a problem. */
   reveal: { id: 0, nonce: 0 },
   viewer: null as ViewerTarget | null,
@@ -101,6 +104,28 @@ export function dismissToast(id: number) {
 
 export function showError(e: unknown) {
   toast({ severity: "error", title: t("error.generic"), message: String(e) });
+}
+
+/** Tab shown right after the current build started (see `tabOnBuildEnd`). */
+let tabAtBuildStart: Tab | null = null;
+
+function onProcess(e: Extract<UiEvent, { type: "process" }>) {
+  if (e.pane === "build") app.build = { running: e.running, label: e.label };
+  else app.run = { running: e.running };
+  if (e.running) {
+    // The Unreal editor talks through its log, not its stdout.
+    const editorRun = e.pane === "run" && app.project?.info.provider === "unreal" && app.runMode === "editor";
+    const target: Tab = editorRun ? "editor" : e.pane;
+    const next = tabOnStart(app.tab, target, problems.size);
+    if (next) app.tab = next;
+    else app.activity[target] = true;
+    if (e.pane === "build") tabAtBuildStart = app.tab;
+  } else if (e.pane === "build" && tabAtBuildStart) {
+    const failed = !e.killed && e.code !== null && e.code !== 0;
+    const next = tabOnBuildEnd(app.tab, tabAtBuildStart, failed);
+    if (next) app.tab = next;
+    tabAtBuildStart = null;
+  }
 }
 
 export function revealProblem(id: number) {
@@ -187,13 +212,7 @@ export function handleBatch(events: UiEvent[]) {
         for (const [id, p] of problems) if (p.source === e.source) problems.delete(id);
         break;
       case "process":
-        if (e.pane === "build") app.build = { running: e.running, label: e.label };
-        else app.run = { running: e.running };
-        if (e.running) {
-          // The Unreal editor talks through its log, not its stdout.
-          const editorRun = e.pane === "run" && app.project?.info.provider === "unreal" && app.runMode === "editor";
-          app.tab = editorRun ? "editor" : e.pane;
-        }
+        onProcess(e);
         break;
       case "editorSession":
         app.editor = { running: e.running, external: e.external, connected: e.connected, discoveryError: e.discoveryError };
@@ -230,6 +249,7 @@ export function applyOpened(o: OpenedProject) {
   app.mutedCategories = o.mutedCategories;
   app.remoteEnabledInProject = o.remoteEnabledInProject;
   app.tab = o.info.provider === "unreal" ? "editor" : "build";
+  app.activity = {};
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
   for (const p of ["build", "run", "editor"] as Pane[]) app.consoleVersion[p] = consoles[p].version;
