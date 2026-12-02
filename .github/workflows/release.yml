@@ -1,60 +1,62 @@
 name: Release
 
-# release-please keeps a release PR up to date from Conventional Commits on
-# main. Merging it creates the tag and the GitHub release; the jobs below then
-# build the installers into that release. Tags pushed by hand (vX.Y.Z) build
-# the same way.
+# Publishing a version: push a tag vX.Y.Z equal to the version in Cargo.toml
+# ([workspace.package]), after committing the notes in docs/releases/vX.Y.Z.md.
+# The workflow builds the NSIS installer, signs it for the updater and creates a
+# DRAFT GitHub release with the installer, its signature, latest.json and
+# SHA256SUMS.txt. Users only see the update once the draft is published.
+# See CONTRIBUTING.md, or the /release skill (.claude/skills/release/).
+#
+# workflow_dispatch rebuilds an existing tag into its release.
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to (re)build, e.g. v0.1.0
+        description: Existing tag to (re)build, e.g. v0.2.0
         required: true
 
 permissions:
   contents: write
-  pull-requests: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  release-please:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    outputs:
-      created: ${{ steps.rp.outputs.release_created }}
-      tag: ${{ steps.rp.outputs.tag_name }}
-    steps:
-      - id: rp
-        uses: googleapis/release-please-action@v4
-        with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  tag:
-    # Which tag to build, whatever started the workflow.
-    needs: release-please
-    if: always() && (needs.release-please.outputs.created == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    outputs:
-      name: ${{ steps.t.outputs.name }}
-    steps:
-      - id: t
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT";
-          elif [ "${{ needs.release-please.outputs.created }}" = "true" ]; then echo "name=${{ needs.release-please.outputs.tag }}" >> "$GITHUB_OUTPUT";
-          else echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"; fi
-
   build:
-    needs: tag
-    if: always() && needs.tag.result == 'success'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.tag.outputs.name }}
+          ref: ${{ env.TAG }}
+
+      - name: Check that the tag matches the version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:TAG) {
+            Write-Error "Tag $env:TAG does not match version v$version in Cargo.toml"
+            exit 1
+          }
+
+      # Release notes: docs/releases/<tag>.md, committed before the tag. They become
+      # the release text and the `notes` field of latest.json, shown as plain text in
+      # the app's "update available" dialog.
+      - name: Read the release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $file = "docs/releases/$env:TAG.md"
+          if (-not (Test-Path $file)) {
+            Write-Error "Missing release notes: $file"
+            exit 1
+          }
+          $body = (Get-Content $file -Raw -Encoding utf8).Trim()
+          $delim = "NOTES_$([guid]::NewGuid().ToString('N'))"
+          "body<<$delim`n$body`n$delim" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
@@ -71,12 +73,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
-          tagName: ${{ needs.tag.outputs.name }}
-          releaseName: Fennec ${{ needs.tag.outputs.name }}
-          releaseBody: See the CHANGELOG for details.
-          releaseDraft: false
+          tagName: ${{ env.TAG }}
+          releaseName: Fennec ${{ env.TAG }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+
       - name: Measure startup and idle memory
         shell: pwsh
         env:
@@ -85,17 +88,15 @@ jobs:
           $out = Join-Path $env:GITHUB_WORKSPACE 'perf.txt'
           ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Json (Join-Path $env:GITHUB_WORKSPACE 'perf.json') -Runs 3 *>&1 | Tee-Object -FilePath $out
           $row = (Get-Content $out | Select-String '^\|').Line
-          $notes = gh release view "${{ needs.tag.outputs.name }}" --json body --jq .body
+          $notes = gh release view $env:TAG --json body --jq .body
           $notes += "`n`n### Performance (GitHub Windows runner)`n`n| Version | Date | Startup | Idle RAM | Processes | Binary |`n| --- | --- | --- | --- | --- | --- |`n$row`n"
-          gh release edit "${{ needs.tag.outputs.name }}" --notes "$notes"
+          gh release edit $env:TAG --notes "$notes"
 
   checksums:
-    needs: [tag, build]
-    if: always() && needs.build.result == 'success'
+    needs: build
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ needs.tag.outputs.name }}
     steps:
       - name: SHA256SUMS.txt for every release asset
         run: |

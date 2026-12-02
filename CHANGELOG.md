@@ -1,5 +1,7 @@
 # Changelog
 
+From 0.2.0 on, the notes of each version are in [docs/releases](docs/releases) and on the [GitHub releases](https://github.com/SixtyOne61/fennec/releases).
+
 ## 0.1.0 (2026-12-01)
 
 First release: the launcher MVP (Phase 1).

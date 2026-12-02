@@ -39,7 +39,19 @@ cd app && npm run check && npm test && npm run build
 
 Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `feat(unreal): ...`, `fix(diagnostics): ...`, `docs: ...`, `chore(ci): ...`. Scopes are the crate or area names (`core`, `diagnostics`, `runner`, `settings`, `unreal`, `dotnet`, `app`, `ci`).
 
-[release-please](https://github.com/googleapis/release-please) reads them to open a release PR with the changelog and version bump (SemVer). Merging that PR tags the release and the release workflow builds and publishes the installers.
+### Publishing a version
+
+The Claude Code skill `/release` (`.claude/skills/release/`) does all of these steps, notes included.
+
+1. Set the version (SemVer) in `Cargo.toml` under `[workspace.package]`: it is the only source, `tauri.conf.json` has none. Set `app/package.json` to the same value for consistency (`npm version <version> --no-git-tag-version` in `app/`), then `cargo check` to update `Cargo.lock`.
+2. Write the release notes in `docs/releases/vX.Y.Z.md`. They become the release text and are shown, as plain text, in the app's "update available" dialog: no Markdown (`**`, `#`, links), only group titles on their own line and `- ` bullets.
+3. Commit (`chore(release): vX.Y.Z`), push, then create and push the matching tag:
+
+   ```powershell
+   git tag v0.2.0; git push origin v0.2.0
+   ```
+
+4. `.github/workflows/release.yml` checks that the tag matches `Cargo.toml`, builds and signs the installer and creates a **draft** release with the notes, `latest.json` and `SHA256SUMS.txt`. Review it, then publish it: users see the update at their next check.
 
 ## License
 
