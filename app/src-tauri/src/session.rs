@@ -714,22 +714,29 @@ impl Session {
         let flag = Arc::new(AtomicBool::new(true));
         self.st().monitor = Some(flag.clone());
         let me = Arc::downgrade(self);
-        let remote = self.core.remote();
         std::thread::spawn(move || {
-            let mut last: Option<(bool, bool, bool)> = None;
+            let mut last = None;
             while flag.load(Ordering::Relaxed) {
                 let Some(me) = me.upgrade() else { return };
+                // Retried here behind the core's back-off if discovery failed.
+                let remote = me.core.remote();
                 let connected = remote
                     .as_ref()
                     .is_some_and(|r| r.node_for_project(&root).is_some());
+                let discovery_error = if remote.is_none() {
+                    me.core.discovery_error()
+                } else {
+                    None
+                };
                 let running = log_in_use(&log).unwrap_or(connected);
                 let ours = me.st().run.as_ref().is_some_and(ProcessHandle::is_running);
-                let now = (running, running && !ours, connected);
-                if last != Some(now) {
+                let now = (running, running && !ours, connected, discovery_error);
+                if last.as_ref() != Some(&now) {
                     me.bus.send(UiEvent::EditorSession {
                         running: now.0,
                         external: now.1,
                         connected: now.2,
+                        discovery_error: now.3.clone(),
                     });
                     last = Some(now);
                 }

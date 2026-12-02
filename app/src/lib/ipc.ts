@@ -134,7 +134,7 @@ export type UiEvent =
   | { type: "problem"; problem: Problem }
   | { type: "problemsCleared"; source: ProblemSource }
   | { type: "process"; pane: Pane; running: boolean; code: number | null; killed: boolean; label: string }
-  | { type: "editorSession"; running: boolean; external: boolean; connected: boolean }
+  | { type: "editorSession"; running: boolean; external: boolean; connected: boolean; discoveryError: string | null }
   | { type: "alert"; severity: Severity; problemId: number | null; message: string; firstInSession: boolean }
   | { type: "notice"; key: string; detail: string | null; action: string | null };
 

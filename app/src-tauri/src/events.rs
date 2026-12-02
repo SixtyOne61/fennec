@@ -73,6 +73,8 @@ pub enum UiEvent {
         running: bool,
         external: bool,
         connected: bool,
+        /// Why editor discovery is unavailable (e.g. UDP port in use).
+        discovery_error: Option<String>,
     },
     /// A new problem worth an alert (toast / OS notification).
     #[serde(rename_all = "camelCase")]

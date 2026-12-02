@@ -9,13 +9,17 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Delay before discovery is tried again after a failure.
+const DISCOVERY_RETRY: Duration = Duration::from_secs(30);
 
 pub struct AppCore {
     pub store: Store,
     pub settings: Mutex<Settings>,
     pub registry: Mutex<ModuleRegistry>,
     pub unreal_options: Arc<LaunchOptions>,
-    remote: Mutex<Option<Arc<RemoteExecution>>>,
+    remote: Mutex<Discovery>,
     /// Path a new window must open, by window label.
     pub pending_open: Mutex<HashMap<String, PathBuf>>,
 }
@@ -37,7 +41,7 @@ impl AppCore {
             settings: Mutex::new(settings),
             registry: Mutex::new(registry),
             unreal_options,
-            remote: Mutex::new(None),
+            remote: Mutex::new(Discovery::default()),
             pending_open: Mutex::new(HashMap::new()),
         };
         core.sync_unreal_options();
@@ -67,16 +71,18 @@ impl AppCore {
             .store(on, Ordering::Relaxed);
     }
 
-    /// Starts editor discovery on first use. `None` if the port is unavailable.
+    /// Starts editor discovery on first use. `None` if the port is unavailable;
+    /// after a failure, discovery is tried again at most every 30 s.
     pub fn remote(&self) -> Option<Arc<RemoteExecution>> {
-        let mut r = self.remote.lock().expect("remote");
-        if r.is_none() {
-            match RemoteExecution::start() {
-                Ok(x) => *r = Some(Arc::new(x)),
-                Err(e) => eprintln!("remote execution discovery unavailable: {e}"),
-            }
-        }
-        r.clone()
+        self.remote
+            .lock()
+            .expect("remote")
+            .get(Instant::now(), RemoteExecution::start)
+    }
+
+    /// Why discovery is unavailable, while it is.
+    pub fn discovery_error(&self) -> Option<String> {
+        self.remote.lock().expect("remote").error.clone()
     }
 
     /// Writes module state back into `settings.toml`.
@@ -98,5 +104,86 @@ impl AppCore {
         let modules = std::mem::take(&mut s.modules);
         *s = Settings { modules, ..new };
         self.store.save_settings(&s).map_err(|e| e.to_string())
+    }
+}
+
+/// Editor discovery, started lazily, with a back-off after a failure.
+struct Discovery<T = RemoteExecution> {
+    remote: Option<Arc<T>>,
+    failed_at: Option<Instant>,
+    error: Option<String>,
+}
+
+impl<T> Default for Discovery<T> {
+    fn default() -> Self {
+        Self {
+            remote: None,
+            failed_at: None,
+            error: None,
+        }
+    }
+}
+
+impl<T> Discovery<T> {
+    fn get<E: std::fmt::Display>(
+        &mut self,
+        now: Instant,
+        start: impl FnOnce() -> Result<T, E>,
+    ) -> Option<Arc<T>> {
+        let due = self.failed_at.is_none_or(|t| now >= t + DISCOVERY_RETRY);
+        if self.remote.is_none() && due {
+            match start() {
+                Ok(x) => {
+                    self.remote = Some(Arc::new(x));
+                    self.failed_at = None;
+                    self.error = None;
+                }
+                Err(e) => {
+                    let e = e.to_string();
+                    // Log once per distinct error, not at every retry.
+                    if self.error.as_deref() != Some(e.as_str()) {
+                        eprintln!("remote execution discovery unavailable: {e}");
+                    }
+                    self.failed_at = Some(now);
+                    self.error = Some(e);
+                }
+            }
+        }
+        self.remote.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovery_backs_off_after_a_failure() {
+        let mut d = Discovery::<u32>::default();
+        let t0 = Instant::now();
+        let mut calls = 0;
+        let fail = |calls: &mut u32| -> Result<u32, String> {
+            *calls += 1;
+            Err("port 6766 in use".into())
+        };
+        assert!(d.get(t0, || fail(&mut calls)).is_none());
+        assert_eq!(d.error.as_deref(), Some("port 6766 in use"));
+        // Within the back-off: no new attempt.
+        assert!(
+            d.get(t0 + Duration::from_secs(2), || fail(&mut calls))
+                .is_none()
+        );
+        assert!(
+            d.get(t0 + Duration::from_secs(29), || fail(&mut calls))
+                .is_none()
+        );
+        assert_eq!(calls, 1);
+        // After it: tried again, and success clears the error.
+        let r = d.get(t0 + DISCOVERY_RETRY, || Ok::<_, String>(7));
+        assert_eq!(r.as_deref(), Some(&7));
+        assert!(d.error.is_none());
+        // Started: never restarted.
+        let r = d.get(t0 + DISCOVERY_RETRY * 3, || Ok::<_, String>(8));
+        assert_eq!(r.as_deref(), Some(&7));
     }
 }

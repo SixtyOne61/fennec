@@ -1,6 +1,6 @@
 # Remote execution discovery retries on every call
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 ## Problem
@@ -12,3 +12,7 @@ Type: task
 - Back off after a failure (retry at most every 30 s) instead of on every call.
 - Surface "discovery unavailable" once (status bar tooltip or a single notice), not repeatedly.
 - Test the back-off (injectable clock or small helper).
+
+## Comments
+
+2026-12-02: the monitor actually called `remote()` once at start, so a failed discovery was never retried there (connected stayed false for the window's life), while user actions (Live Coding, open asset) retried on every call. Fixed both: one 30 s back-off in `AppCore`, the monitor asks every tick through it, and the error is shown as a status bar item with a tooltip.

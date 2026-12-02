@@ -56,7 +56,7 @@ export const app = $state({
 
   build: { running: false, label: "" },
   run: { running: false },
-  editor: { running: false, external: false, connected: false },
+  editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
 
   tab: "build" as Tab,
   /** Bumped to make the Problems panel reveal a problem. */
@@ -196,7 +196,7 @@ export function handleBatch(events: UiEvent[]) {
         }
         break;
       case "editorSession":
-        app.editor = { running: e.running, external: e.external, connected: e.connected };
+        app.editor = { running: e.running, external: e.external, connected: e.connected, discoveryError: e.discoveryError };
         break;
       case "alert":
         onAlert(e);
@@ -240,7 +240,7 @@ export function resetProject() {
   app.plainRoot = null;
   app.selection = null;
   app.viewer = null;
-  app.editor = { running: false, external: false, connected: false };
+  app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };
   for (const c of Object.values(consoles)) c.clear();

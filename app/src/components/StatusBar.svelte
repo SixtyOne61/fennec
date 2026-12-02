@@ -34,6 +34,10 @@
     {#if app.editor.running}
       {#if app.editor.connected}
         <span class="item ok" title={t("status.editorConnected")}><Icon name="plug" size={13} />{t("status.editorConnected")}</span>
+      {:else if app.editor.discoveryError}
+        <span class="item faint" title={t("status.discoveryUnavailableHint", { error: app.editor.discoveryError })}>
+          <Icon name="plug" size={13} />{t("status.discoveryUnavailable")}
+        </span>
       {:else if app.editor.external && !app.remoteEnabledInProject}
         <button class="item link" onclick={enableRemoteInProject} title={t("status.editorNotConnected")}>
           <Icon name="plug" size={13} />{t("status.enableRemote")}
