@@ -515,6 +515,26 @@ pub async fn files_list_folder(
         .collect())
 }
 
+/// Starts text search `id` in the open project, cancelling the previous
+/// one. Fails at once on an invalid pattern or glob; results come as
+/// `searchResults` events, then `searchDone`.
+#[tauri::command]
+pub fn files_search(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    id: u64,
+    query: crate::search::QueryArgs,
+) -> Result<(), String> {
+    crate::search::start(&session(&window, &core, &sessions), id, query.into())
+}
+
+/// Stops the running text search, if any.
+#[tauri::command]
+pub fn files_search_cancel(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    session(&window, &core, &sessions).searches.cancel();
+}
+
 /// Shows a file or folder selected in Windows Explorer.
 #[tauri::command]
 pub fn reveal_in_explorer(path: PathBuf) -> Result<(), String> {

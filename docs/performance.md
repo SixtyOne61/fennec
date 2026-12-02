@@ -35,3 +35,16 @@ The same run then opens the Ctrl+P picker (`FuzzyPicker`: one `nucleo` item per 
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-03 | 30,002 (generated) | 1.5 ms | 2.0 ms | +3.4 MB | -0.2 MB | Windows 11, author's workstation |
 | 2026-12-03 | 10,127 (Powerz) | 1.0 ms | 1.6 ms | +1.7 MB | +0.1 MB | Windows 11, author's workstation |
+
+## Text search (phase 2)
+
+Measured with the `text_search` example of `fennec-files` (`cargo run --release -p fennec-files --example text_search -- <root> <pattern>`) on Powerz (291,857 files, default exclusions, no user globs), warm file cache. Each search walks the disk again; files with a binary extension (`.uasset`...) are not read. "First result" is the time until the first file with matches.
+
+| Date | Query | Files read | Matches | First result | Total | Machine |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | `UFUNCTION` | 9,869 | 7,996 | 2–10 ms | 1.6–2.7 s | Windows 11, author's workstation |
+| 2026-12-03 | `GetOwner`, case, whole word | 9,869 | 1,095 | 15 ms | 2.7 s | idem |
+| 2026-12-03 | `U(CLASS\|STRUCT)\(`, regex | 9,869 | 4,286 | 15 ms | 2.6 s | idem |
+| 2026-12-03 | no match | 9,869 | 0 | – | 2.7 s | idem |
+
+About 2.2 s of the total is the walk itself (290k entries, measured with an include glob matching nothing).

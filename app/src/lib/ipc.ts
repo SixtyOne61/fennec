@@ -152,6 +152,40 @@ export interface Line {
   p?: number;
 }
 
+/** Text search query (`search.rs`). Globs: `.gitignore` syntax, comma-separated. */
+export interface SearchQuery {
+  pattern: string;
+  regex: boolean;
+  matchCase: boolean;
+  wholeWord: boolean;
+  include: string;
+  exclude: string;
+}
+
+/** One line with matches; `ranges` are `[start, end)` indices into `text` (UTF-16, i.e. JS string indices). */
+export interface LineMatch {
+  line: number;
+  column: number;
+  text: string;
+  ranges: [number, number][];
+  matches: number;
+}
+
+/** Matches of one file; `path` is relative to the project root, `/`-separated. */
+export interface FileMatches {
+  path: string;
+  lines: LineMatch[];
+}
+
+export interface SearchSummary {
+  files: number;
+  searched: number;
+  matches: number;
+  limitReached: boolean;
+  cancelled: boolean;
+  durationMs: number;
+}
+
 export type UiEvent =
   | { type: "lines"; pane: Pane; lines: Line[] }
   | { type: "clearPane"; pane: Pane }
@@ -162,7 +196,10 @@ export type UiEvent =
   | { type: "alert"; severity: Severity; problemId: number | null; message: string; firstInSession: boolean }
   | { type: "notice"; key: string; detail: string | null; action: string | null }
   /** Project files changed on disk; `rescan`: re-read everything cached. */
-  | { type: "filesChanged"; changes: FileChange[]; rescan: boolean };
+  | { type: "filesChanged"; changes: FileChange[]; rescan: boolean }
+  /** Text search `id` (chosen by `api.search`'s caller) found matches / ended. */
+  | { type: "searchResults"; id: number; files: FileMatches[] }
+  | { type: "searchDone"; id: number; summary: SearchSummary };
 
 /** A Ctrl+P result (`fuzzy_query`). */
 export interface FuzzyResult {
@@ -218,6 +255,9 @@ export const api = {
   fuzzyQuery: (query: string) => invoke<FuzzyResult[]>("fuzzy_query", { query }),
   fuzzyClose: () => invoke<void>("fuzzy_close"),
   recordRecentFile: (path: string) => invoke<void>("record_recent_file", { path }),
+  /** Starts text search `id`, cancelling the previous one; rejects on an invalid pattern or glob. */
+  search: (id: number, query: SearchQuery) => invoke<void>("files_search", { id, query }),
+  cancelSearch: () => invoke<void>("files_search_cancel"),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   setModuleEnabled: (id: string, enabled: boolean) => invoke<ModuleView[]>("set_module_enabled", { id, enabled }),
   setModuleSetting: (id: string, key: string, value: unknown) =>

@@ -2,6 +2,7 @@
 //! build printing thousands of lines per second does not flood the IPC.
 
 use fennec_diagnostics::{Problem, ProblemSource, Severity};
+use fennec_files::{FileMatches, SearchSummary};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -90,6 +91,16 @@ pub enum UiEvent {
     FilesChanged {
         changes: Vec<FileChange>,
         rescan: bool,
+    },
+    /// Files with matches of text search `id` (see `search::start`).
+    SearchResults {
+        id: u64,
+        files: Vec<FileMatches>,
+    },
+    /// Text search `id` ended (finished, cancelled or at the match limit).
+    SearchDone {
+        id: u64,
+        summary: SearchSummary,
     },
     /// Something the user should know or act on (`key` is an i18n key).
     Notice {
@@ -182,6 +193,18 @@ fn coalesce(batch: Vec<UiEvent>) -> Vec<UiEvent> {
                     out.push(UiEvent::Problem { problem });
                 }
             }
+            UiEvent::SearchResults { id, files } => {
+                if let Some(UiEvent::SearchResults {
+                    id: last,
+                    files: acc,
+                }) = out.last_mut()
+                    && *last == id
+                {
+                    acc.extend(files);
+                    continue;
+                }
+                out.push(UiEvent::SearchResults { id, files });
+            }
             UiEvent::ProblemsCleared { .. } => {
                 problem_slot.clear();
                 out.push(e);
@@ -266,5 +289,23 @@ mod tests {
             panic!()
         };
         assert_eq!(problem.count, 5);
+    }
+
+    #[test]
+    fn coalesces_search_results_of_the_same_search() {
+        let file = |path: &str| FileMatches {
+            path: path.into(),
+            lines: Vec::new(),
+        };
+        let results = |id, path| UiEvent::SearchResults {
+            id,
+            files: vec![file(path)],
+        };
+        let out = coalesce(vec![results(1, "a"), results(1, "b"), results(2, "c")]);
+        assert_eq!(out.len(), 2);
+        let UiEvent::SearchResults { id: 1, files } = &out[0] else {
+            panic!()
+        };
+        assert_eq!(files.len(), 2);
     }
 }

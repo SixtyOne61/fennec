@@ -137,6 +137,14 @@ export function toggleSidebar() {
   app.layout.sidebarVisible = !app.layout.sidebarVisible;
 }
 
+/** Shows the Search view and focuses its query. */
+export async function findInFiles() {
+  app.layout.sidebarVisible = true;
+  app.layout.sidebarView = "search";
+  const m = await import("./search.svelte");
+  m.focusSearch();
+}
+
 /** Loads the tree code on first use, like the sidebar. */
 async function revealActiveFile() {
   const m = await import("./files.svelte");
@@ -197,6 +205,7 @@ export function commands(): Command[] {
     { id: "navigate_forward", label: t("action.navigate_forward"), run: navigateForward, enabled: canNavigateForward },
     { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder },
     { id: "quick_open", label: t("action.quick_open"), run: () => (app.quickOpen = true), enabled: hasFolder },
+    { id: "find_in_files", label: t("action.find_in_files"), run: findInFiles, enabled: hasFolder },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },

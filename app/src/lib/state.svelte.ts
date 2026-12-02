@@ -378,6 +378,15 @@ export function onFilesChanged(f: (e: FilesChanged) => void): () => void {
   return () => filesListeners.delete(f);
 }
 
+export type SearchEvent = Extract<UiEvent, { type: "searchResults" | "searchDone" }>;
+const searchListeners = new Set<(e: SearchEvent) => void>();
+
+/** Calls `f` with every text search event (see `search.svelte.ts`). Returns the unsubscribe function. */
+export function onSearchEvent(f: (e: SearchEvent) => void): () => void {
+  searchListeners.add(f);
+  return () => searchListeners.delete(f);
+}
+
 let projectGeneration = 0;
 
 /** Changes each time a project or folder opens or closes: per-project caches compare it. */
@@ -422,6 +431,10 @@ export function handleBatch(events: UiEvent[]) {
         break;
       case "filesChanged":
         for (const f of filesListeners) f(e);
+        break;
+      case "searchResults":
+      case "searchDone":
+        for (const f of searchListeners) f(e);
         break;
     }
   }

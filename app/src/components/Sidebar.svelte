@@ -28,7 +28,9 @@
   {#if app.layout.sidebarView === "files"}
     <FileTree />
   {:else}
-    <p class="soon faint">{t("sidebar.searchSoon")}</p>
+    {#await import("./SearchView.svelte") then m}
+      <m.default />
+    {/await}
   {/if}
 </aside>
 
@@ -76,9 +78,5 @@
     background: var(--accent-soft);
     color: var(--text);
     font-weight: 600;
-  }
-  .soon {
-    margin: 0;
-    padding: 12px;
   }
 </style>

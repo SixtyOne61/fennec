@@ -153,6 +153,7 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("navigate_forward", "Alt+Right"),
         ("toggle_sidebar", "Ctrl+B"),
         ("quick_open", "Ctrl+P"),
+        ("find_in_files", "Ctrl+Shift+F"),
         // No default key: bound in Settings by those who want one.
         ("reveal_active_file", ""),
     ]

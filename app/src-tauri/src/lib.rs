@@ -4,6 +4,7 @@ mod commands;
 mod context_menu;
 mod core;
 mod events;
+mod search;
 mod session;
 
 use crate::core::AppCore;
@@ -132,6 +133,8 @@ pub fn run() {
             commands::fuzzy_query,
             commands::fuzzy_close,
             commands::record_recent_file,
+            commands::files_search,
+            commands::files_search_cancel,
             commands::reveal_in_explorer,
             commands::open_external,
             commands::set_module_enabled,

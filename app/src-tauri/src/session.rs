@@ -84,6 +84,8 @@ pub struct Session {
     core: Arc<AppCore>,
     state: Mutex<State>,
     problems: Mutex<ProblemStore>,
+    /// Text search (see `search::start`).
+    pub searches: crate::search::Searches,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,6 +157,7 @@ impl Session {
             core,
             state: Mutex::default(),
             problems: Mutex::default(),
+            searches: Default::default(),
         })
     }
 
@@ -252,6 +255,7 @@ impl Session {
     /// Stops background work tied to the project. A running editor or game
     /// is left alone; builds are stopped.
     pub fn shutdown(&self) {
+        self.searches.cancel();
         let mut s = self.st();
         for flag in [s.editor_tail.take(), s.run_tail.take(), s.monitor.take()]
             .into_iter()
