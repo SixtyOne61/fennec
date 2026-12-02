@@ -2,13 +2,13 @@
 
 Status: ready-for-agent
 
-Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wide text search, then a tree-sitter symbol index. Decisions were settled in a grilling session on 2026-12-01. The MVP had not been tested in daily use yet; the author chose not to block Phase 2 on it. MVP fixes go in separate tickets under `.scratch/mvp/` and do not block this work.
+Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wide text search, then a tree-sitter symbol index. Decisions were settled in a grilling session on 2026-12-01 and completed on 2026-12-02 before implementation (versions, layout, memory use, crates, `.p4ignore`). The MVP had not been tested in daily use yet; the author chose not to block Phase 2 on it. MVP fixes go in separate tickets under `.scratch/mvp/` and do not block this work.
 
 ## Deliveries
 
-- **2a (v0.2)**: left sidebar, file tree, fuzzy file search, text search, viewer tabs and history. No symbol index.
-- **2b (v0.3)**: C++ symbol index (module `index`), go to definition, who includes this file, header/source toggle, go to symbol, file outline.
-- **2c**: C# symbols. Started only once 2b is in daily use.
+- **2a (v0.4)**: left sidebar, file tree, fuzzy file search, text search, viewer tabs and history. No symbol index.
+- **2b (v0.5)**: C++ symbol index (module `index`), go to definition, who includes this file, header/source toggle, go to symbol, file outline.
+- **2c (v0.6)**: C# symbols. Started only once 2b is in daily use.
 
 ## Goals
 
@@ -23,6 +23,11 @@ Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wi
 - No file operations in the tree (create, rename, delete).
 - No preview tab.
 
+## Code layout
+
+- Core file features (exclusions, tree listing, watcher, fuzzy file list, text search) live in a new crate **`fennec-files`**, not in `fennec-core`.
+- The 2b index lives in its own crate **`fennec-index`**, which uses the `fennec-files` watcher.
+
 ## Modules
 
 - File tree, fuzzy file search and text search are in the **core**, loaded on first use (no cost until opened).
@@ -32,16 +37,35 @@ Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wi
 
 ### Sidebar
 
-- Left sidebar with two views: **Files** and **Search**. Ctrl+B toggles it. Width and visibility remembered per project. Hidden on the welcome screen, shown once a project is open.
+- Left sidebar with two views: **Files** and **Search**. Ctrl+B toggles it. Hidden on the welcome screen, shown once a project is open.
+- Full height between the toolbar and the status bar. The right column holds the viewer above the bottom panel.
+- Remembered per project, in the existing workspace layout: sidebar width and visibility, active view, expanded tree folders. Folders that no longer exist are dropped silently.
 
 ### Exclusions
 
 Apply to the tree, fuzzy file search, text search and the index:
 
-- `.gitignore` / `.ignore` honored (crate `ignore`).
+- `.gitignore`, `.ignore` and `.p4ignore` honored (crate `ignore`). Only `.p4ignore` files found in the project or its parents; the `P4IGNORE` variable and P4 config are not read.
 - Default excludes: Unreal `Binaries/`, `Intermediate/`, `DerivedDataCache/`, `Saved/`, `.vs/`; .NET `bin/`, `obj/`.
 - Extra exclude globs in Settings.
 - In the tree only, excluded folders are shown dimmed and collapsed, and can still be opened (e.g. `Saved/Logs`). They never appear in any search.
+
+### Unreal assets
+
+- `Content/` is shown normally in the tree.
+- Ctrl+P skips `*.uasset` and `*.umap` by default, through a setting of its own ("fuzzy search exclude globs"), separate from the global exclusions.
+- Text search skips them as binary files.
+- Clicking a binary file in the tree does not open the viewer: it shows "Binary file" with "Reveal in Explorer". Opening an asset in the Unreal editor from the tree is out of scope.
+
+### Memory use
+
+Unreal projects reach ~300,000 files (Powerz: 291,857 files, 12,513 searchable after exclusions and assets). Nothing is kept per file unless needed:
+
+- **Tree**: no full walk. A folder is listed when expanded; only expanded folders are kept and updated by the watcher. Large folders are virtualized.
+- **Fuzzy file list**: full walk on first use of Ctrl+P or the Search view, keeping only searchable files, stored compactly (each folder name once, files point to their parent). Kept up to date by the watcher. `nucleo` items are built when the picker opens and freed when it closes.
+- **Text search**: keeps nothing; each search walks the disk in parallel (crate `ignore`).
+- **Watcher**: started on first use of the tree, Ctrl+P or search (in 2b, on project open when `index` is on). One recursive handle, fixed buffer; events in excluded folders are dropped at once (`Intermediate/` churns during builds).
+- **Target**: on a generated 300,000-file project (250,000 `.uasset`, 30,000 code files), RAM after Ctrl+P is < 20 MB above the idle baseline. Measured by `scripts/measure-perf.ps1`.
 
 ### File watching
 
@@ -66,14 +90,15 @@ Apply to the tree, fuzzy file search, text search and the index:
 
 - Click opens the file in the viewer.
 - Context menu: copy path (absolute / relative), reveal in Explorer, open in external editor.
-- "Reveal active file" command.
+- "Reveal active file" command. The tree does not follow the active tab otherwise.
 
 ### Viewer tabs and history
 
+- Tab bar above the viewer. When the last tab closes, the viewer disappears and the bottom panel takes the whole column, as in the MVP.
 - Opening a file already open switches to its tab (no duplicates).
 - Max 15 tabs; beyond that, the least recently used unpinned tab is closed. Tabs can be pinned.
 - Ctrl+W closes the tab; Ctrl+Tab switches to the previous tab in MRU order.
-- Open tabs are restored when the project is reopened (per-project state).
+- Open tabs are restored when the project is reopened (per-project state). Tabs whose file no longer exists are dropped silently.
 - Back/Forward (Alt+← / Alt+→): one history per window, across tabs, storing file and line.
 
 ## 2b: C++ symbol index (module `index`)
@@ -135,6 +160,10 @@ Added to `scripts/measure-perf.ps1` and `docs/performance.md`:
 - Idle RAM, Unreal project open and indexed < 250 MB.
 - Engine headers index: measured and reported, no threshold.
 
+## 2a delivery
+
+Tickets in `.scratch/phase-2/issues/` (01 to 06), one commit each on `main`, validated by the author in daily use on Bastion, Sandbox, SpaceL and Powerz. v0.4 is released once all six are validated. 2b tickets are written after 2a ships.
+
 ## 2c: C# symbols
 
 Same `index` module, tree-sitter C# grammar. Classes, structs, interfaces, enums, methods, properties, fields, namespaces. Go to definition and file outline, Ctrl+T. No "who includes" (C# has no includes). Covers .NET projects and Unreal `*.Build.cs` / `*.Target.cs`.
@@ -142,3 +171,5 @@ Same `index` module, tree-sitter C# grammar. Classes, structs, interfaces, enums
 ## Test projects (author's machine)
 
 `Bastion` (~456 C++ files), `Sandbox` (~191), `SpaceL` (~555) in `C:\Users\olivi\OneDrive\Desktop\Projects`, engine `Powerz_UE5.7`. The projects live under OneDrive, which is the case to test the watcher and placeholder handling against.
+
+Large project: `Powerz` at `C:\Users\olivi\Desktop\Powerz\P4V\Branch\Powerz` (Perforce, 291,857 files, 12,513 searchable, 9,006 `.h`/`.cpp`/`.cs`), for manual validation of Ctrl+P, the tree and the watcher.
