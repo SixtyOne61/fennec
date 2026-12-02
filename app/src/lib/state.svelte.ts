@@ -6,6 +6,7 @@ import { t } from "./i18n.svelte";
 import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
+import { stepProblem, visibleOrder } from "./problems";
 import {
   api,
   type Bootstrap,
@@ -14,6 +15,7 @@ import {
   type OpenedProject,
   type Pane,
   type Problem,
+  type ProblemSource,
   type RecentProject,
   type RunMode,
   type Selection,
@@ -72,6 +74,10 @@ export const app = $state({
   },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,
+  /** Problems panel filter; shared with the F8 / Shift+F8 actions. */
+  problemsFilter: { source: "all" as ProblemSource | "all", hidden: [] as Severity[], text: "" },
+  /** Selected problem in the Problems panel. */
+  selectedProblem: null as number | null,
   /** Bumped to make the Problems panel reveal a problem. */
   reveal: { id: 0, nonce: 0 },
   viewer: null as ViewerTarget | null,
@@ -167,6 +173,28 @@ function onProcess(e: Extract<UiEvent, { type: "process" }>) {
     if (next) app.tab = next;
     tabAtBuildStart = null;
   }
+}
+
+/** Problems in the order the panel shows them. */
+export function problemOrder(): Problem[] {
+  const f = app.problemsFilter;
+  return visibleOrder(problems.values(), { source: f.source, hidden: new Set(f.hidden), text: f.text }, app.layout.groupProblemsByFile);
+}
+
+/** Selects a problem and shows its location in the viewer, if it has one. */
+export function selectProblem(p: Problem) {
+  app.selectedProblem = p.id;
+  const loc = p.diagnostic.location;
+  if (loc) app.viewer = { path: loc.file, line: loc.line, column: loc.column };
+}
+
+/** F8 / Shift+F8: next or previous problem, from anywhere in the workspace. */
+export function stepSelectedProblem(dir: 1 | -1) {
+  const p = stepProblem(problemOrder(), app.selectedProblem, dir);
+  if (!p) return;
+  selectProblem(p);
+  // Without a location there is nothing to show in the viewer: show the row.
+  if (!p.diagnostic.location) app.tab = "problems";
 }
 
 export function revealProblem(id: number) {
@@ -293,6 +321,8 @@ export function applyOpened(o: OpenedProject) {
   app.tab = layout.tab;
   app.layout = { viewerSplit: layout.viewerSplit, hiddenLevels: layout.hiddenLevels, groupProblemsByFile: layout.groupProblemsByFile };
   app.activity = {};
+  app.selectedProblem = null;
+  app.problemsFilter = { source: "all", hidden: [], text: "" };
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
   for (const p of ["build", "run", "editor"] as Pane[]) app.consoleVersion[p] = consoles[p].version;

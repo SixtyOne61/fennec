@@ -1,6 +1,6 @@
 # Problems panel: click, keyboard, filter, grouping
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 From 03. Decided 2026-12-02.

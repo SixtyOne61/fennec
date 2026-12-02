@@ -1,22 +1,22 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import { api, type Problem, type ProblemSource, type Severity } from "../lib/ipc";
-  import { app, problems, showError, toast } from "../lib/state.svelte";
+  import { groupByFile, matchesProblem, sortProblems, type ProblemGroup } from "../lib/problems";
+  import { app, problems, selectProblem, showError, toast } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
-  let source = $state<ProblemSource | "all">("all");
-  let hidden = $state(new Set<Severity>());
   let expanded = $state(new Set<number>());
   let list: HTMLDivElement | undefined = $state();
 
-  const rank: Record<Severity, number> = { crash: 3, error: 2, warning: 1, info: 0 };
   const icon: Record<Severity, string> = { crash: "crash", error: "error", warning: "warning", info: "info" };
 
-  const sorted = $derived(
-    [...problems.values()]
-      .filter((p) => (source === "all" || p.source === source) && !hidden.has(p.diagnostic.severity))
-      .sort((a, b) => rank[b.diagnostic.severity] - rank[a.diagnostic.severity] || b.last_seen - a.last_seen),
-  );
+  const f = $derived(app.problemsFilter);
+  const hidden = $derived(new Set(f.hidden));
+  const grouped = $derived(app.layout.groupProblemsByFile);
+  const sorted = $derived(sortProblems([...problems.values()].filter((p) => matchesProblem(p, { source: f.source, hidden, text: f.text }))));
+  const groups = $derived<ProblemGroup[]>(grouped ? groupByFile(sorted) : [{ file: null, problems: sorted }]);
+  // The order of the rows on screen, for the arrow keys.
+  const order = $derived(groups.flatMap((g) => g.problems));
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
   const sources = $derived<ProblemSource[]>(isUnreal ? ["build", "editor", "run"] : ["build", "run"]);
@@ -25,30 +25,70 @@
   $effect(() => {
     const { id, nonce } = app.reveal;
     if (!nonce) return;
-    source = "all";
-    hidden = new Set();
+    app.problemsFilter = { source: "all", hidden: [], text: "" };
+    app.selectedProblem = id;
     expanded = new Set([...expanded, id]);
     queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "center" }));
   });
 
-  function open(p: Problem) {
-    const loc = p.diagnostic.location;
-    if (loc) app.viewer = { path: loc.file, line: loc.line, column: loc.column };
-    else toggle(p.id);
+  // Keep the selected row (moved by the keys or F8) in view.
+  $effect(() => {
+    const id = app.selectedProblem;
+    if (id == null) return;
+    queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" }));
+  });
+
+  function setExpanded(id: number, open: boolean) {
+    const s = new Set(expanded);
+    if (open) s.add(id);
+    else s.delete(id);
+    expanded = s;
   }
 
   function toggle(id: number) {
-    const s = new Set(expanded);
-    if (s.has(id)) s.delete(id);
-    else s.add(id);
-    expanded = s;
+    setExpanded(id, !expanded.has(id));
+  }
+
+  const hasDetails = (p: Problem) => p.diagnostic.details.length > 0 || p.diagnostic.assets.length > 0 || p.diagnostic.location != null;
+
+  function onKey(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).closest("input, .details")) return;
+    const i = order.findIndex((p) => p.id === app.selectedProblem);
+    const current = i >= 0 ? order[i] : null;
+    switch (e.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        const next = order[i < 0 ? 0 : Math.min(order.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
+        if (next) selectProblem(next);
+        break;
+      }
+      case "ArrowRight":
+        if (current && hasDetails(current)) setExpanded(current.id, true);
+        break;
+      case "ArrowLeft":
+        if (current) setExpanded(current.id, false);
+        break;
+      case "Enter":
+        if (!current) return;
+        selectProblem(current);
+        // The viewer loads lazily: focus it once it is there.
+        setTimeout(() => document.querySelector<HTMLElement>(".cm-content")?.focus(), 50);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  function setSource(source: ProblemSource | "all") {
+    app.problemsFilter.source = source;
   }
 
   function toggleSeverity(s: Severity) {
     const h = new Set(hidden);
     if (h.has(s)) h.delete(s);
     else h.add(s);
-    hidden = h;
+    app.problemsFilter.hidden = [...h];
   }
 
   async function copy(text: string) {
@@ -70,8 +110,13 @@
     return path.replace(/\\/g, "/").split("/").pop();
   }
 
+  function dirName(path: string) {
+    const parts = path.replace(/\\/g, "/").split("/");
+    return parts.slice(0, -1).join("/");
+  }
+
   function clear() {
-    for (const s of source === "all" ? sources : [source]) void api.clearProblems(s);
+    for (const s of f.source === "all" ? sources : [f.source]) void api.clearProblems(s);
   }
 
   function time(ms: number) {
@@ -82,9 +127,9 @@
 <div class="problems">
   <div class="bar">
     <div class="seg" role="group">
-      <button class="chip" aria-pressed={source === "all"} onclick={() => (source = "all")}>{t("problems.all")}</button>
+      <button class="chip" aria-pressed={f.source === "all"} onclick={() => setSource("all")}>{t("problems.all")}</button>
       {#each sources as s (s)}
-        <button class="chip" aria-pressed={source === s} onclick={() => (source = s)}>{t(`source.${s}`)}</button>
+        <button class="chip" aria-pressed={f.source === s} onclick={() => setSource(s)}>{t(`source.${s}`)}</button>
       {/each}
     </div>
     <div class="seg" role="group">
@@ -94,59 +139,92 @@
         </button>
       {/each}
     </div>
+    <div class="search">
+      <Icon name="search" size={14} />
+      <input type="search" placeholder={t("problems.filter")} aria-label={t("problems.filter")} bind:value={app.problemsFilter.text} />
+    </div>
+    <button class="chip" aria-pressed={grouped} onclick={() => (app.layout.groupProblemsByFile = !grouped)}>
+      <Icon name="file" size={13} />{t("problems.groupByFile")}
+    </button>
     <div class="spacer"></div>
     <button class="btn ghost" onclick={clear}>{t("problems.clear")}</button>
   </div>
 
-  <div class="list" bind:this={list}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
+    class="list"
+    bind:this={list}
+    role="listbox"
+    tabindex="0"
+    aria-label={t("pane.problems")}
+    aria-activedescendant={app.selectedProblem != null ? `problem-${app.selectedProblem}` : undefined}
+    onkeydown={onKey}
+  >
     {#if sorted.length === 0}
       <p class="empty faint">{t("problems.empty")}</p>
     {/if}
-    {#each sorted as p (p.id)}
-      {@const d = p.diagnostic}
-      <div class="item sev-bg-{d.severity}" data-id={p.id} class:open={expanded.has(p.id)}>
-        <button class="head" onclick={() => open(p)} ondblclick={() => toggle(p.id)}>
-          <span class="sev-{d.severity} ic"><Icon name={icon[d.severity]} /></span>
-          <span class="msg">
-            {#if d.code}<span class="code mono">{d.code}</span>{/if}
-            {d.message}
-          </span>
-          {#if p.count > 1}<span class="count" title={time(p.last_seen)}>×{p.count.toLocaleString()}</span>{/if}
-          <span class="where faint mono">
-            {#if d.location}{fileName(d.location.file)}:{d.location.line}{:else if d.category}{d.category}{/if}
-          </span>
-          <span class="src faint">{t(`source.${p.source}`)}</span>
-        </button>
-        {#if d.details.length || d.assets.length}
-          <button class="btn ghost icon more" aria-label="details" aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
-            <Icon name="chevron" size={14} />
+    {#each groups as g (g.file)}
+      {#if grouped}
+        <div class="group mono" title={g.file ?? ""}>
+          <Icon name="file" size={13} />{g.file ? fileName(g.file) : t("problems.noFile")}
+          <span class="faint">{g.file ? dirName(g.file) : ""}</span>
+          <span class="count">{g.problems.length}</span>
+        </div>
+      {/if}
+      {#each g.problems as p (p.id)}
+        {@const d = p.diagnostic}
+        <div
+          class="item sev-bg-{d.severity}"
+          id="problem-{p.id}"
+          data-id={p.id}
+          role="option"
+          aria-selected={app.selectedProblem === p.id}
+          class:open={expanded.has(p.id)}
+          class:selected={app.selectedProblem === p.id}
+        >
+          <button class="head" tabindex="-1" onclick={() => selectProblem(p)}>
+            <span class="sev-{d.severity} ic"><Icon name={icon[d.severity]} /></span>
+            <span class="msg">
+              {#if d.code}<span class="code mono">{d.code}</span>{/if}
+              {d.message}
+            </span>
+            {#if p.count > 1}<span class="count" title={time(p.last_seen)}>×{p.count.toLocaleString()}</span>{/if}
+            <span class="where faint mono">
+              {#if d.location}{fileName(d.location.file)}:{d.location.line}{:else if d.category}{d.category}{/if}
+            </span>
+            <span class="src faint">{t(`source.${p.source}`)}</span>
           </button>
-        {/if}
-        {#if expanded.has(p.id)}
-          <div class="details">
-            {#each d.assets as a (a)}
-              <div class="asset">
-                <span class="mono">{a}</span>
-                {#if isUnreal}
-                  <button class="btn" onclick={() => openAsset(a)}><Icon name="external" size={14} />{t("problems.openAsset")}</button>
-                {/if}
-                <button class="btn ghost" onclick={() => copy(a)}><Icon name="copy" size={14} />{t("problems.copyAsset")}</button>
-              </div>
-            {/each}
-            {#if d.location}
-              <div class="asset">
-                <span class="mono faint">{d.location.file}:{d.location.line}</span>
-                <button class="btn ghost" onclick={() => api.openExternal(d.location!.file, d.location!.line, d.location!.column).catch(showError)}>
-                  <Icon name="external" size={14} />{t("problems.openExternal")}
-                </button>
-              </div>
-            {/if}
-            {#if d.details.length}
-              <pre class="mono">{d.details.join("\n")}</pre>
-            {/if}
-          </div>
-        {/if}
-      </div>
+          {#if d.details.length || d.assets.length}
+            <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
+              <Icon name="chevron" size={14} />
+            </button>
+          {/if}
+          {#if expanded.has(p.id)}
+            <div class="details">
+              {#each d.assets as a (a)}
+                <div class="asset">
+                  <span class="mono">{a}</span>
+                  {#if isUnreal}
+                    <button class="btn" onclick={() => openAsset(a)}><Icon name="external" size={14} />{t("problems.openAsset")}</button>
+                  {/if}
+                  <button class="btn ghost" onclick={() => copy(a)}><Icon name="copy" size={14} />{t("problems.copyAsset")}</button>
+                </div>
+              {/each}
+              {#if d.location}
+                <div class="asset">
+                  <span class="mono faint">{d.location.file}:{d.location.line}</span>
+                  <button class="btn ghost" onclick={() => api.openExternal(d.location!.file, d.location!.line, d.location!.column).catch(showError)}>
+                    <Icon name="external" size={14} />{t("problems.openExternal")}
+                  </button>
+                </div>
+              {/if}
+              {#if d.details.length}
+                <pre class="mono">{d.details.join("\n")}</pre>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
     {/each}
   </div>
 </div>
@@ -197,6 +275,44 @@
   .list {
     overflow: auto;
     min-height: 0;
+  }
+  .list:focus-visible {
+    outline: none;
+  }
+  .list:focus-visible .item.selected {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .item.selected {
+    background: var(--bg-active);
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-faint);
+  }
+  .search input {
+    height: 22px;
+    width: 180px;
+  }
+  .group {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .group .faint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
   }
   .empty {
     padding: 12px;

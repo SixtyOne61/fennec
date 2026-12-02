@@ -117,6 +117,8 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("command_palette", "Ctrl+Shift+P"),
         ("open_project", "Ctrl+O"),
         ("toggle_problems", "Ctrl+Shift+M"),
+        ("next_problem", "F8"),
+        ("previous_problem", "Shift+F8"),
         ("settings", "Ctrl+,"),
     ]
     .into_iter()
