@@ -110,6 +110,9 @@ impl LogTail {
             self.offset = 0;
             self.partial.clear();
             self.created = created;
+            // Forget the old file's head, or every later poll would see a
+            // "different" head and start a new session again (endless loop).
+            self.head.clear();
         }
         if len == self.offset {
             return events;
@@ -264,8 +267,9 @@ mod tests {
         let p = t.path().join("Game.log");
         append(
             &p,
+            // Real logs are longer than the head (64 bytes).
             "Log file open, 12/01/26 16:00:00
-first
+first session, a line long enough to fill the head
 ",
         );
         let mut tail = LogTail::new(&p);
@@ -276,7 +280,7 @@ first
         append(
             &p,
             "Log file open, 12/01/26 16:05:00
-second session, a longer first line
+second session, a longer first line, longer than the old one
 ",
         );
         let ev = tail.poll();
@@ -285,9 +289,13 @@ second session, a longer first line
             ev[1],
             TailEvent::Lines(vec![
                 "Log file open, 12/01/26 16:05:00".into(),
-                "second session, a longer first line".into()
+                "second session, a longer first line, longer than the old one".into()
             ])
         );
+        // The new session is detected once, not on every poll.
+        assert!(tail.poll().is_empty());
+        append(&p, "more\n");
+        assert_eq!(tail.poll(), vec![TailEvent::Lines(vec!["more".into()])]);
     }
 
     #[test]

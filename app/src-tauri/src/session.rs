@@ -243,7 +243,19 @@ impl Session {
     }
 
     /// Records a problem and raises alerts for new ones. Returns its id.
-    fn add_problem(&self, source: ProblemSource, mut d: Diagnostic, cwd: Option<&Path>) -> u64 {
+    fn add_problem(&self, source: ProblemSource, d: Diagnostic, cwd: Option<&Path>) -> u64 {
+        self.record_problem(source, d, cwd, true)
+    }
+
+    /// Like [`Self::add_problem`]; `alert = false` records silently (history
+    /// replayed when the project opens must not raise toasts or notifications).
+    fn record_problem(
+        &self,
+        source: ProblemSource,
+        mut d: Diagnostic,
+        cwd: Option<&Path>,
+        alert: bool,
+    ) -> u64 {
         if let (Some(loc), Some(cwd)) = (d.location.as_mut(), cwd)
             && loc.file.is_relative()
         {
@@ -258,6 +270,9 @@ impl Session {
         };
         if let Some(problem) = problem {
             self.bus.send(UiEvent::Problem { problem });
+        }
+        if !alert {
+            return out.id;
         }
         if out.is_new && severity >= Severity::Warning {
             let first = severity >= Severity::Error && self.st().alerted.insert(source);
@@ -521,7 +536,7 @@ impl Session {
             } else {
                 // Our own -abslog file: start fresh.
                 let _ = std::fs::remove_file(&log);
-                let flag = self.start_log_tail(log, Pane::Run, ProblemSource::Run, true);
+                let flag = self.start_log_tail(log, Pane::Run, ProblemSource::Run, true, false);
                 if let Some(old) = self.st().run_tail.replace(flag) {
                     old.store(false, Ordering::Relaxed);
                 }
@@ -620,7 +635,14 @@ impl Session {
         // Replay only if a session is running (or unknown): only the current
         // session is shown.
         let from_start = log_in_use(&log) != Some(false);
-        let flag = self.start_log_tail(log, Pane::Editor, ProblemSource::Editor, from_start);
+        // A replayed backlog belongs to a session that was already running.
+        let flag = self.start_log_tail(
+            log,
+            Pane::Editor,
+            ProblemSource::Editor,
+            from_start,
+            from_start,
+        );
         if let Some(old) = self.st().editor_tail.replace(flag) {
             old.store(false, Ordering::Relaxed);
         }
@@ -632,10 +654,15 @@ impl Session {
         pane: Pane,
         source: ProblemSource,
         from_start: bool,
+        silent_backlog: bool,
     ) -> Arc<AtomicBool> {
         let me = Arc::downgrade(self);
         let parser = Mutex::new(UnrealLogParser::new());
         let last_problem: Mutex<Option<u64>> = Mutex::new(None);
+        // With `silent_backlog`, the first batch is the history of a session
+        // that was already running: shown, but without alerts. Any later
+        // session (log recreated) alerts normally.
+        let replaying = AtomicBool::new(silent_backlog);
         let root = self.project_root();
         spawn_tail(log, from_start, Duration::from_millis(250), move |event| {
             let Some(me) = me.upgrade() else { return };
@@ -644,10 +671,14 @@ impl Session {
                     *parser.lock().expect("parser") = UnrealLogParser::new();
                     me.clear_problems(source);
                     if !replay {
+                        replaying.store(false, Ordering::Relaxed);
+                    }
+                    if !replay {
                         me.bus.send(UiEvent::ClearPane { pane });
                     }
                 }
                 TailEvent::Lines(lines) => {
+                    let alert = !replaying.swap(false, Ordering::Relaxed);
                     let mut out = Vec::with_capacity(lines.len());
                     let mut p = parser.lock().expect("parser");
                     for raw in lines {
@@ -657,7 +688,7 @@ impl Session {
                         match ev.problem {
                             Some(BuildEvent::New(d)) => {
                                 line.l = level_of_severity(d.severity);
-                                let id = me.add_problem(source, d, root.as_deref());
+                                let id = me.record_problem(source, d, root.as_deref(), alert);
                                 *last_problem.lock().expect("last") = Some(id);
                                 line.p = Some(id);
                             }

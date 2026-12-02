@@ -6,7 +6,10 @@
   import Toolbar from "./Toolbar.svelte";
 
   // The viewer (CodeMirror) is loaded only when a file is opened.
-  const FileViewer = $derived(app.viewer ? import("./FileViewer.svelte") : null);
+  // Depend on "is a file open", not on the target: a new promise per click
+  // re-ran the {#await} and blanked the viewer (flicker).
+  const hasViewer = $derived(app.viewer != null);
+  const FileViewer = $derived(hasViewer ? import("./FileViewer.svelte") : null);
   const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
 
   let split = $state(55); // % of height for the viewer

@@ -81,14 +81,21 @@ export const consoles: Record<Pane, LineBuffer> = {
 export const problems = new SvelteMap<number, Problem>();
 
 let toastSeq = 0;
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export function toast(x: Omit<Toast, "id">) {
+  // An identical toast already on screen is replaced (moved to the bottom,
+  // timer restarted) instead of stacking copies of the same message.
+  const same = app.toasts.find((o) => o.severity === x.severity && o.title === x.title && o.message === x.message);
+  if (same) dismissToast(same.id);
   const id = ++toastSeq;
   app.toasts = [...app.toasts.slice(-4), { ...x, id }];
-  if (!x.sticky) setTimeout(() => dismissToast(id), 8000);
+  if (!x.sticky) toastTimers.set(id, setTimeout(() => dismissToast(id), 8000));
 }
 
 export function dismissToast(id: number) {
+  clearTimeout(toastTimers.get(id));
+  toastTimers.delete(id);
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
