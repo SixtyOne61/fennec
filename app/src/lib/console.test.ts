@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FilteredView, LineBuffer, MAX_LINES, filterKey, type LineFilter } from "./console";
+import { CategoryCounts, FilteredView, LineBuffer, MAX_LINES, filterKey, type LineFilter } from "./console";
 import type { Line } from "./ipc";
 
 const line = (t: string, l: Line["l"] = "l", c?: string): Line => ({ t, l, c });
@@ -37,5 +37,46 @@ describe("FilteredView", () => {
     b.clear();
     b.push([line("c")]);
     expect(v.update(b, f, filterKey(f))).toEqual([0]);
+  });
+});
+
+describe("CategoryCounts", () => {
+  it("counts incrementally and recounts after a clear", () => {
+    const b = new LineBuffer();
+    const c = new CategoryCounts();
+    b.push([line("a", "l", "LogA"), line("b", "l", "LogB"), line("c", "l", "LogA"), line("d")]);
+    expect(c.sorted(b)).toEqual([["LogA", 2], ["LogB", 1]]);
+    b.push([line("e", "l", "LogB"), line("f", "l", "LogB")]);
+    expect(c.sorted(b)).toEqual([["LogB", 3], ["LogA", 2]]);
+    b.clear();
+    b.push([line("g", "l", "LogC")]);
+    expect(c.sorted(b)).toEqual([["LogC", 1]]);
+  });
+
+  it("only counts the lines kept after a trim", () => {
+    const b = new LineBuffer();
+    const c = new CategoryCounts();
+    b.push([line("old", "l", "LogOld")]);
+    c.update(b);
+    b.push(Array.from({ length: MAX_LINES }, (_, i) => line(String(i), "l", "LogNew")));
+    const counts = c.update(b);
+    expect(counts.has("LogOld")).toBe(false);
+    expect(counts.get("LogNew")).toBe(b.lines.length);
+  });
+});
+
+describe("FilteredView revision", () => {
+  it("changes when the visible indexes change, not otherwise", () => {
+    const b = new LineBuffer();
+    const v = new FilteredView();
+    const f: LineFilter = { text: "", hiddenLevels: new Set(["v"]), mutedCategories: new Set() };
+    v.update(b, f, filterKey(f));
+    const r0 = v.revision;
+    b.push([line("hidden", "v")]);
+    v.update(b, f, filterKey(f));
+    expect(v.revision).toBe(r0);
+    b.push([line("shown")]);
+    v.update(b, f, filterKey(f));
+    expect(v.revision).toBeGreaterThan(r0);
   });
 });

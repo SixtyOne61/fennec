@@ -53,6 +53,8 @@ export function matches(line: Line, f: LineFilter): boolean {
  */
 export class FilteredView {
   indexes: number[] = [];
+  /** Bumped whenever `indexes` changes (the array itself is reused). */
+  revision = 0;
   private scanned = 0;
   private generation = -1;
   private filterKey = "";
@@ -63,13 +65,46 @@ export class FilteredView {
       this.scanned = 0;
       this.generation = buf.generation;
       this.filterKey = key;
+      this.revision++;
     }
     const lines = buf.lines;
+    const before = this.indexes.length;
     for (let i = this.scanned; i < lines.length; i++) {
       if (matches(lines[i], f)) this.indexes.push(i);
     }
     this.scanned = lines.length;
+    if (this.indexes.length !== before) this.revision++;
     return this.indexes;
+  }
+}
+
+/**
+ * Line count per Unreal category, updated incrementally while lines are only
+ * appended, recounted when the buffer generation changes.
+ */
+export class CategoryCounts {
+  private counts = new Map<string, number>();
+  private scanned = 0;
+  private generation = -1;
+
+  update(buf: LineBuffer): Map<string, number> {
+    if (buf.generation !== this.generation) {
+      this.counts = new Map();
+      this.scanned = 0;
+      this.generation = buf.generation;
+    }
+    const lines = buf.lines;
+    for (let i = this.scanned; i < lines.length; i++) {
+      const c = lines[i].c;
+      if (c) this.counts.set(c, (this.counts.get(c) ?? 0) + 1);
+    }
+    this.scanned = lines.length;
+    return this.counts;
+  }
+
+  /** Categories by descending count. */
+  sorted(buf: LineBuffer): [string, number][] {
+    return [...this.update(buf).entries()].sort((a, b) => b[1] - a[1]);
   }
 }
 

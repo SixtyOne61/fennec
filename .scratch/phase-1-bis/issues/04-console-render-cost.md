@@ -1,6 +1,6 @@
 # Console re-render cost on every batch
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 ## Problem

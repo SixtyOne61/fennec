@@ -1,7 +1,7 @@
 <script lang="ts">
   // Virtualized console: only visible rows are in the DOM, so 50k lines cost
   // the same to render as 50.
-  import { FilteredView, filterKey, type LineFilter } from "../lib/console";
+  import { CategoryCounts, FilteredView, filterKey, type LineFilter } from "../lib/console";
   import { t } from "../lib/i18n.svelte";
   import { api, type Line, type Pane } from "../lib/ipc";
   import { app, consoles, problems, revealProblem } from "../lib/state.svelte";
@@ -22,26 +22,36 @@
   let follow = $state(true);
 
   const view = new FilteredView();
+  const categoryCounts = new CategoryCounts();
   const muted = $derived(new Set(app.mutedCategories));
   const filter = $derived<LineFilter>({ text, hiddenLevels, mutedCategories: isEditor ? muted : new Set() });
 
-  // Recomputed when lines arrive (consoleVersion) or the filter changes.
-  const visible = $derived.by(() => {
+  // Updated when lines arrive (consoleVersion) or the filter changes. The
+  // index array is reused, never copied: `revision` tells when it changed.
+  const revision = $derived.by(() => {
     void app.consoleVersion[pane];
-    return view.update(consoles[pane], filter, filterKey(filter)).slice();
+    view.update(consoles[pane], filter, filterKey(filter));
+    return view.revision;
   });
 
-  const total = $derived(visible.length);
+  const total = $derived.by(() => {
+    void revision;
+    return view.indexes.length;
+  });
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
   const end = $derived(Math.min(total, Math.ceil((scrollTop + height) / ROW) + OVERSCAN));
-  const rows = $derived(visible.slice(start, end).map((i) => consoles[pane].lines[i]));
+  const rows = $derived.by(() => {
+    void revision;
+    const lines = consoles[pane].lines;
+    const out: Line[] = [];
+    for (let i = start; i < end; i++) out.push(lines[view.indexes[i]]);
+    return out;
+  });
 
   const categories = $derived.by(() => {
     void app.consoleVersion[pane];
     if (!isEditor || !showCategories) return [];
-    const seen = new Map<string, number>();
-    for (const l of consoles[pane].lines) if (l.c) seen.set(l.c, (seen.get(l.c) ?? 0) + 1);
-    return [...seen.entries()].sort((a, b) => b[1] - a[1]);
+    return categoryCounts.sorted(consoles[pane]);
   });
 
   $effect(() => {
@@ -87,7 +97,7 @@
   }
 
   function copyAll() {
-    const lines = visible.map((i) => consoles[pane].lines[i].t).join("\n");
+    const lines = view.indexes.map((i) => consoles[pane].lines[i].t).join("\n");
     void navigator.clipboard.writeText(lines);
   }
 
@@ -137,7 +147,8 @@
     {/if}
     <div style:height="{total * ROW}px" class="sizer">
       <div style:transform="translateY({start * ROW}px)">
-        {#each rows as l, i (start + i)}
+        <!-- Keyed by the line object: rows survive old lines being dropped. -->
+        {#each rows as l (l)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="row lvl-{l.l}" class:link={l.p != null} onclick={() => clickLine(l)}>{l.t}</div>
         {/each}
