@@ -1024,6 +1024,7 @@ dependencies = [
  "fennec-core",
  "fennec-diagnostics",
  "fennec-dotnet",
+ "fennec-files",
  "fennec-runner",
  "fennec-settings",
  "fennec-unreal",

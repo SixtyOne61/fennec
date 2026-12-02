@@ -127,6 +127,8 @@ pub fn run() {
             commands::set_layout,
             commands::set_launch_args,
             commands::read_text_file,
+            commands::files_list_folder,
+            commands::reveal_in_explorer,
             commands::open_external,
             commands::set_module_enabled,
             commands::set_module_setting,

@@ -1,5 +1,6 @@
 // Workspace layout remembered per project: checked on restore, so a
 // hand-edited or outdated state file never breaks the workspace.
+import { sanitizeExpandedFolders } from "./fileTree";
 import type { Layout, Pane } from "./ipc";
 import type { Tab } from "./tabs";
 
@@ -9,6 +10,11 @@ export const DEFAULT_SPLIT = 55;
 export const DEFAULT_HIDDEN_LEVELS: readonly string[] = ["v"];
 const LEVELS = new Set(["v", "l", "d", "w", "e"]);
 const PANES: readonly Pane[] = ["build", "run", "editor"];
+export const SIDEBAR_MIN = 160;
+export const SIDEBAR_MAX = 800;
+export const DEFAULT_SIDEBAR_WIDTH = 280;
+export type SidebarView = "files" | "search";
+export const SIDEBAR_VIEWS: readonly SidebarView[] = ["files", "search"];
 
 /** The layout as the UI uses it: every value present and valid. */
 export interface WorkspaceLayout {
@@ -16,10 +22,20 @@ export interface WorkspaceLayout {
   tab: Tab;
   hiddenLevels: Record<Pane, string[]>;
   groupProblemsByFile: boolean;
+  sidebarVisible: boolean;
+  /** Pixels. */
+  sidebarWidth: number;
+  sidebarView: SidebarView;
+  /** Expanded folders of the file tree, relative, parents first. */
+  expandedFolders: string[];
 }
 
 export function clampSplit(n: number): number {
   return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, n));
+}
+
+export function clampSidebarWidth(n: number): number {
+  return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, n)));
 }
 
 export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: readonly Tab[], defaultTab: Tab): WorkspaceLayout {
@@ -30,7 +46,18 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
     const saved = l?.hiddenLevels?.[p];
     hiddenLevels[p] = Array.isArray(saved) ? [...new Set(saved.filter((x) => LEVELS.has(x)))] : [...DEFAULT_HIDDEN_LEVELS];
   }
-  return { viewerSplit: split, tab, hiddenLevels, groupProblemsByFile: l?.groupProblemsByFile === true };
+  const width = l?.sidebarWidth;
+  return {
+    viewerSplit: split,
+    tab,
+    hiddenLevels,
+    groupProblemsByFile: l?.groupProblemsByFile === true,
+    // Old state files have no sidebar fields: shown, default width, Files.
+    sidebarVisible: l?.sidebarVisible !== false,
+    sidebarWidth: typeof width === "number" && Number.isFinite(width) ? clampSidebarWidth(width) : DEFAULT_SIDEBAR_WIDTH,
+    sidebarView: SIDEBAR_VIEWS.find((v) => v === l?.sidebarView) ?? "files",
+    expandedFolders: sanitizeExpandedFolders(l?.expandedFolders),
+  };
 }
 
 /** What is saved. Search text and scroll position are not. */
@@ -40,5 +67,9 @@ export function toSaved(l: WorkspaceLayout): Layout {
     tab: l.tab,
     hiddenLevels: { ...l.hiddenLevels },
     groupProblemsByFile: l.groupProblemsByFile,
+    sidebarVisible: l.sidebarVisible,
+    sidebarWidth: Math.round(l.sidebarWidth),
+    sidebarView: l.sidebarView,
+    expandedFolders: [...l.expandedFolders],
   };
 }

@@ -25,6 +25,7 @@ fennec-runner.workspace = true
 fennec-settings.workspace = true
 fennec-unreal.workspace = true
 fennec-dotnet.workspace = true
+fennec-files.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

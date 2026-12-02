@@ -6,6 +6,7 @@ import { checkForUpdates } from "./update.svelte";
 import {
   app,
   applyOpened,
+  applyPlainFolder,
   canNavigateBack,
   canNavigateForward,
   closeViewerTab,
@@ -36,8 +37,7 @@ export async function openPath(path: string) {
     } else if (r.kind === "choose") {
       app.picker = { candidates: r.candidates, folder: path };
     } else {
-      await api.openPlainFolder(r.root);
-      app.plainRoot = r.root;
+      applyPlainFolder(r.root, await api.openPlainFolder(r.root));
     }
   } catch (e) {
     showError(e);
@@ -131,6 +131,18 @@ export function canStop() {
   return app.build.running || app.run.running;
 }
 
+// ------------------------------------------------------------- sidebar
+
+export function toggleSidebar() {
+  app.layout.sidebarVisible = !app.layout.sidebarVisible;
+}
+
+/** Loads the tree code on first use, like the sidebar. */
+async function revealActiveFile() {
+  const m = await import("./files.svelte");
+  await m.revealActiveFile();
+}
+
 // ------------------------------------------------------------- unreal
 
 /** Live Coding needs a running editor; its shortcut says so instead of doing nothing. */
@@ -166,6 +178,7 @@ export function commands(): Command[] {
   const hasProject = () => !!app.project;
   const unreal = () => app.project?.info.provider === "unreal";
   const hasTab = () => app.viewerTabs.active != null;
+  const hasFolder = () => !!app.project || !!app.plainRoot;
   return [
     { id: "play", label: t("action.play"), run: () => play(true), enabled: canRun },
     { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false), enabled: canRun },
@@ -182,6 +195,8 @@ export function commands(): Command[] {
     { id: "previous_tab", label: t("action.previous_tab"), run: previousViewerTab, enabled: () => app.viewerTabs.tabs.length > 1 },
     { id: "navigate_back", label: t("action.navigate_back"), run: navigateBack, enabled: canNavigateBack },
     { id: "navigate_forward", label: t("action.navigate_forward"), run: navigateForward, enabled: canNavigateForward },
+    { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder },
+    { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },

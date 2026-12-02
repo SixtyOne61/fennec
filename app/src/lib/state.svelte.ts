@@ -3,7 +3,7 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
-import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
+import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
@@ -25,6 +25,7 @@ import {
   api,
   type Bootstrap,
   type Candidate,
+  type Layout,
   type ModuleView,
   type OpenedProject,
   type Pane,
@@ -82,6 +83,11 @@ export const app = $state({
     viewerSplit: DEFAULT_SPLIT,
     hiddenLevels: { build: [...DEFAULT_HIDDEN_LEVELS], run: [...DEFAULT_HIDDEN_LEVELS], editor: [...DEFAULT_HIDDEN_LEVELS] } as Record<Pane, string[]>,
     groupProblemsByFile: false,
+    sidebarVisible: true,
+    sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+    sidebarView: "files" as SidebarView,
+    /** Expanded tree folders as saved; kept in sync by `files.svelte.ts`. */
+    expandedFolders: [] as string[],
   },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,
@@ -355,6 +361,31 @@ function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
 
 // ------------------------------------------------------------- events
 
+export type FilesChanged = Extract<UiEvent, { type: "filesChanged" }>;
+const filesListeners = new Set<(e: FilesChanged) => void>();
+
+/**
+ * Calls `f` with every `filesChanged` event of the open project (tree,
+ * fuzzy search, text search...). Events flow once a feature listed files
+ * (`api.listFolder`). Returns the unsubscribe function.
+ */
+export function onFilesChanged(f: (e: FilesChanged) => void): () => void {
+  filesListeners.add(f);
+  return () => filesListeners.delete(f);
+}
+
+let projectGeneration = 0;
+
+/** Changes each time a project or folder opens or closes: per-project caches compare it. */
+export function currentProjectGeneration(): number {
+  return projectGeneration;
+}
+
+/** Root folder of the open project or plain folder. */
+export function projectRoot(): string | null {
+  return app.project?.info.root ?? app.plainRoot;
+}
+
 export function handleBatch(events: UiEvent[]) {
   const touched = new Set<Pane>();
   for (const e of events) {
@@ -385,6 +416,9 @@ export function handleBatch(events: UiEvent[]) {
       case "notice":
         onNotice(e);
         break;
+      case "filesChanged":
+        for (const f of filesListeners) f(e);
+        break;
     }
   }
   for (const p of touched) app.consoleVersion[p] = consoles[p].version;
@@ -411,10 +445,27 @@ export function applyOpened(o: OpenedProject) {
   app.launchArgs = o.launchArgs;
   app.mutedCategories = o.mutedCategories;
   app.remoteEnabledInProject = o.remoteEnabledInProject;
-  const layout = sanitizeLayout(o.layout, tabsFor(o.info.provider), defaultTab(o.info.provider));
-  app.tab = layout.tab;
-  app.layout = { viewerSplit: layout.viewerSplit, hiddenLevels: layout.hiddenLevels, groupProblemsByFile: layout.groupProblemsByFile };
-  app.viewerTabs = restoreTabs(o.layout.viewerTabs, o.layout.activeViewerTab);
+  applyLayout(o.layout, o.info.provider);
+}
+
+/** Plain folder mode: no build actions, but tree, viewer tabs and layout. */
+export function applyPlainFolder(root: string, layout: Layout) {
+  app.project = null;
+  app.plainRoot = root;
+  app.selection = null;
+  app.runMode = null;
+  app.launchArgs = "";
+  app.mutedCategories = [];
+  app.remoteEnabledInProject = false;
+  applyLayout(layout, undefined);
+}
+
+function applyLayout(saved: Layout, provider: string | undefined) {
+  projectGeneration++;
+  const { tab, ...layout } = sanitizeLayout(saved, tabsFor(provider), defaultTab(provider));
+  app.tab = tab;
+  app.layout = layout;
+  app.viewerTabs = restoreTabs(saved.viewerTabs, saved.activeViewerTab);
   app.navHistory = EMPTY_HISTORY;
   lastSavedLayout = "";
   app.activity = {};
@@ -426,6 +477,7 @@ export function applyOpened(o: OpenedProject) {
 }
 
 export function resetProject() {
+  projectGeneration++;
   app.project = null;
   app.plainRoot = null;
   app.selection = null;
@@ -443,7 +495,7 @@ let lastSavedLayout = "";
 
 /** Saves the layout and viewer tabs of the open project, debounced (a split drag fires often). */
 export function persistLayout() {
-  if (!app.project) return;
+  if (!app.project && !app.plainRoot) return;
   const saved = { ...toSaved({ ...$state.snapshot(app.layout), tab: app.tab }), ...toSavedTabs(app.viewerTabs) };
   // Recording a tab's scroll changes nothing saved: no write.
   const json = JSON.stringify(saved);

@@ -151,6 +151,9 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("previous_tab", "Ctrl+Tab"),
         ("navigate_back", "Alt+Left"),
         ("navigate_forward", "Alt+Right"),
+        ("toggle_sidebar", "Ctrl+B"),
+        // No default key: bound in Settings by those who want one.
+        ("reveal_active_file", ""),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))
@@ -242,6 +245,15 @@ pub struct Layout {
     pub viewer_tabs: Vec<ViewerTab>,
     /// Path of the active viewer tab.
     pub active_viewer_tab: Option<PathBuf>,
+    /// Sidebar width in pixels.
+    pub sidebar_width: Option<f32>,
+    /// Sidebar shown; `None` (old state files) means shown.
+    pub sidebar_visible: Option<bool>,
+    /// Active sidebar view (`files`, `search`).
+    pub sidebar_view: Option<String>,
+    /// Expanded folders of the file tree, `/`-separated, relative to the
+    /// project root.
+    pub expanded_folders: Vec<String>,
 }
 
 /// One file viewer tab remembered per project.
@@ -255,6 +267,20 @@ pub struct ViewerTab {
 }
 
 impl Layout {
+    /// Drops what no longer exists on disk (silently, on restore): viewer
+    /// tabs whose file is gone and expanded folders that are gone.
+    pub fn drop_missing(&mut self, project_root: &Path) {
+        self.drop_missing_tabs();
+        self.expanded_folders.retain(|rel| {
+            let rel = Path::new(rel);
+            rel.is_relative()
+                && rel
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
+                && project_root.join(rel).is_dir()
+        });
+    }
+
     /// Drops viewer tabs whose file no longer exists (silently, on restore).
     pub fn drop_missing_tabs(&mut self) {
         self.viewer_tabs.retain(|t| t.path.is_file());
@@ -586,6 +612,49 @@ mod tests {
         assert_eq!(layout.viewer_tabs.len(), 1);
         assert_eq!(layout.viewer_tabs[0].path, kept);
         assert_eq!(layout.active_viewer_tab, None);
+    }
+
+    #[test]
+    fn sidebar_roundtrip_and_old_layouts_still_load() {
+        let (t, s) = store();
+        let root = t.path().join("Game");
+        std::fs::create_dir_all(root.join("Source/Game")).unwrap();
+        let st = ProjectState {
+            layout: Layout {
+                sidebar_width: Some(312.0),
+                sidebar_visible: Some(false),
+                sidebar_view: Some("search".into()),
+                expanded_folders: vec!["Source".into(), "Source/Game".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        s.save_project_state(&root, &st).unwrap();
+        assert_eq!(s.project_state(&root), st);
+
+        // A layout written before the sidebar existed.
+        let old: ProjectState = serde_json::from_str(
+            r#"{"layout":{"viewerSplit":40.0,"tab":"build","hiddenLevels":{},"groupProblemsByFile":false,"viewerTabs":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(old.layout.sidebar_width, None);
+        assert_eq!(old.layout.sidebar_visible, None);
+        assert_eq!(old.layout.sidebar_view, None);
+        assert!(old.layout.expanded_folders.is_empty());
+
+        // Folders that are gone, or that point outside the project, are dropped.
+        let mut layout = Layout {
+            expanded_folders: vec![
+                "Source".into(),
+                "Gone".into(),
+                "Source/Game".into(),
+                "../Game".into(),
+                root.to_string_lossy().into_owned(),
+            ],
+            ..Default::default()
+        };
+        layout.drop_missing(&root);
+        assert_eq!(layout.expanded_folders, vec!["Source", "Source/Game"]);
     }
 
     #[cfg(windows)]

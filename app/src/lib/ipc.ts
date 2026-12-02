@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands in `src-tauri/src/commands.rs`.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { FileChange, TreeEntry } from "./fileTree";
 
 export type Severity = "info" | "warning" | "error" | "crash";
 export type ProblemSource = "build" | "editor" | "run";
@@ -75,6 +76,12 @@ export interface Layout {
   /** Viewer tabs, checked by `restoreTabs` (absent in old state files). */
   viewerTabs?: { path: string; line: number | null; pinned: boolean }[];
   activeViewerTab?: string | null;
+  /** Sidebar (absent in old state files). */
+  sidebarVisible?: boolean | null;
+  sidebarWidth?: number | null;
+  sidebarView?: string | null;
+  /** Expanded tree folders, relative to the project root, `/`-separated. */
+  expandedFolders?: string[];
 }
 
 export interface Candidate {
@@ -112,6 +119,8 @@ export interface Settings {
     context_menu: boolean;
   };
   notifications: { toast: boolean; os: boolean; os_min_severity: "error" | "warning" };
+  /** Exclusions (`.gitignore` syntax, relative to the project root). */
+  files: { exclude: string[]; fuzzy_exclude: string[] };
   keybindings: Record<string, string>;
   modules: Record<string, Record<string, unknown>>;
 }
@@ -151,7 +160,9 @@ export type UiEvent =
   | { type: "process"; pane: Pane; running: boolean; code: number | null; killed: boolean; label: string }
   | { type: "editorSession"; running: boolean; external: boolean; connected: boolean; discoveryError: string | null }
   | { type: "alert"; severity: Severity; problemId: number | null; message: string; firstInSession: boolean }
-  | { type: "notice"; key: string; detail: string | null; action: string | null };
+  | { type: "notice"; key: string; detail: string | null; action: string | null }
+  /** Project files changed on disk; `rescan`: re-read everything cached. */
+  | { type: "filesChanged"; changes: FileChange[]; rescan: boolean };
 
 export type Action = { kind: "build" } | { kind: "rebuild" } | { kind: "clean" };
 export type Outcome = "started" | "liveCoding" | "askLiveCoding" | "blocked" | "focusedEditor";
@@ -173,7 +184,8 @@ export const api = {
   resolvePath: (path: string) => invoke<Resolution>("resolve_path", { path }),
   openProject: (file: string, provider: string, folder: string | null) =>
     invoke<OpenedProject>("open_project", { file, provider, folder }),
-  openPlainFolder: (root: string) => invoke<void>("open_plain_folder", { root }),
+  /** Returns the layout saved for the folder. */
+  openPlainFolder: (root: string) => invoke<Layout>("open_plain_folder", { root }),
   openInNewWindow: (path: string) => invoke<void>("open_in_new_window", { path }),
   closeProject: () => invoke<void>("close_project"),
   setSelection: (selection: Selection, runMode: RunMode | null) =>
@@ -189,6 +201,9 @@ export const api = {
   readTextFile: (path: string) => invoke<{ content: string; truncated: boolean }>("read_text_file", { path }),
   openExternal: (path: string, line: number | null, column: number | null) =>
     invoke<void>("open_external", { path, line, column }),
+  /** Lists a folder of the open project (relative, "" = root); starts `filesChanged` events. */
+  listFolder: (path: string) => invoke<TreeEntry[]>("files_list_folder", { path }),
+  revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   setModuleEnabled: (id: string, enabled: boolean) => invoke<ModuleView[]>("set_module_enabled", { id, enabled }),
   setModuleSetting: (id: string, key: string, value: unknown) =>
     invoke<unknown>("set_module_setting", { id, key, value }),

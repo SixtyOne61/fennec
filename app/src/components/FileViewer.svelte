@@ -138,7 +138,13 @@
     <span class="spacer"></span>
     <button class="btn ghost" onclick={external}><Icon name="external" size={14} />{t("viewer.openExternal")}</button>
   </div>
-  {#if error}<p class="sev-error err">{error}</p>{/if}
+  {#if error === "binary file" && target}
+    <!-- Caught when reading (NUL bytes): extensions the tree knows never get here. -->
+    <div class="binary">
+      <p class="muted">{t("files.binary")}</p>
+      <button class="btn" onclick={() => api.revealInExplorer(target.path).catch(showError)}>{t("files.revealInExplorer")}</button>
+    </div>
+  {:else if error}<p class="sev-error err">{error}</p>{/if}
   <div class="host" class:hidden={!!error} bind:this={host}></div>
 </section>
 
@@ -255,5 +261,14 @@
   }
   .err {
     margin: 8px 12px;
+  }
+  .binary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+  }
+  .binary p {
+    margin: 0;
   }
 </style>

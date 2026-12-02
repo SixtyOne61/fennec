@@ -84,12 +84,27 @@ pub enum UiEvent {
         message: String,
         first_in_session: bool,
     },
+    /// Files of the open project changed on disk (see `Session::watch_files`).
+    /// `rescan`: events were lost or exclusions changed, anything cached
+    /// (tree listings...) must be read again; `changes` is then empty.
+    FilesChanged {
+        changes: Vec<FileChange>,
+        rescan: bool,
+    },
     /// Something the user should know or act on (`key` is an i18n key).
     Notice {
         key: String,
         detail: Option<String>,
         action: Option<String>,
     },
+}
+
+/// One changed path, relative to the project root with `/` separators.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FileChange {
+    pub path: String,
+    /// `created`, `modified` or `removed`.
+    pub kind: &'static str,
 }
 
 const FLUSH_EVERY: Duration = Duration::from_millis(50);

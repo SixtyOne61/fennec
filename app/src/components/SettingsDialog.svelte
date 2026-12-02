@@ -4,7 +4,7 @@
   import { comboFromEvent } from "../lib/keys";
   import { app, showError } from "../lib/state.svelte";
 
-  type Section = "general" | "notifications" | "modules" | "keybindings";
+  type Section = "general" | "files" | "notifications" | "modules" | "keybindings";
   let section = $state<Section>("general");
   let capturing = $state<string | null>(null);
 
@@ -67,7 +67,15 @@
     void save();
   }
 
-  const sections: Section[] = ["general", "notifications", "modules", "keybindings"];
+  const sections: Section[] = ["general", "files", "notifications", "modules", "keybindings"];
+
+  // Exclusion globs, one per line. Saving applies them to every open window.
+  function setGlobs(key: "exclude" | "fuzzy_exclude", text: string) {
+    const globs = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (globs.join("\n") === s.files[key].join("\n")) return;
+    s.files[key] = globs;
+    void save();
+  }
 </script>
 
 <div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
@@ -124,6 +132,19 @@
               {t("settings.contextMenu")}
             </label>
           {/if}
+        {:else if section === "files"}
+          <label class="stack">
+            <span>{t("settings.files.exclude")}</span>
+            <textarea class="mono" rows="6" spellcheck="false" value={s.files.exclude.join("\n")}
+              onchange={(e) => setGlobs("exclude", e.currentTarget.value)}></textarea>
+            <small class="muted">{t("settings.files.excludeHint")}</small>
+          </label>
+          <label class="stack">
+            <span>{t("settings.files.fuzzyExclude")}</span>
+            <textarea class="mono" rows="3" spellcheck="false" value={s.files.fuzzy_exclude.join("\n")}
+              onchange={(e) => setGlobs("fuzzy_exclude", e.currentTarget.value)}></textarea>
+            <small class="muted">{t("settings.files.fuzzyExcludeHint")}</small>
+          </label>
         {:else if section === "notifications"}
           <label class="check"><input type="checkbox" bind:checked={s.notifications.toast} onchange={save} />{t("settings.toast")}</label>
           <label class="check"><input type="checkbox" bind:checked={s.notifications.os} onchange={save} />{t("settings.os")}</label>
@@ -180,7 +201,7 @@
                     <button class="kbd" data-capture-keys class:capturing={capturing === action}
                       onclick={() => (capturing = action)} onkeydown={(e) => capturing === action && capture(e, action)}
                       onblur={() => capturing === action && (capturing = null)}>
-                      {capturing === action ? t("settings.pressKeys") : combo}
+                      {capturing === action ? t("settings.pressKeys") : combo || t("settings.unbound")}
                     </button>
                   </td>
                 </tr>
@@ -237,6 +258,22 @@
     grid-template-columns: 220px 1fr;
     align-items: center;
     gap: 12px;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .stack small {
+    font-size: 12px;
+  }
+  textarea {
+    resize: vertical;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    user-select: text;
   }
   .check {
     display: flex;

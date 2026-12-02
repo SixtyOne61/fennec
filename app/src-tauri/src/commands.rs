@@ -35,6 +35,10 @@ impl Sessions {
         }
     }
 
+    pub fn all(&self) -> Vec<Arc<Session>> {
+        self.0.lock().expect("sessions").values().cloned().collect()
+    }
+
     /// Window already showing the project at `root`, if any.
     pub fn window_for_root(&self, root: &Path) -> Option<String> {
         let norm = |p: &Path| {
@@ -171,19 +175,20 @@ pub fn open_project(
     Ok(opened)
 }
 
+/// Opens a folder with no project file. Returns its saved layout.
 #[tauri::command]
 pub fn open_plain_folder(
     window: WebviewWindow,
     core: Core,
     sessions: State<Sessions>,
     root: PathBuf,
-) {
+) -> Layout {
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let _ = window.set_title(&format!("{name} — Fennec"));
-    session(&window, &core, &sessions).open_plain(root);
+    session(&window, &core, &sessions).open_plain(root)
 }
 
 #[tauri::command]
@@ -374,8 +379,21 @@ pub fn set_module_setting(
 }
 
 #[tauri::command]
-pub fn save_settings(core: Core, settings: Settings) -> Result<(), String> {
-    core.save_settings(settings)
+pub fn save_settings(
+    core: Core,
+    sessions: State<Sessions>,
+    settings: Settings,
+) -> Result<(), String> {
+    let old_files = core.settings.lock().expect("settings").files.clone();
+    let new_files = settings.files.clone();
+    core.save_settings(settings)?;
+    // Exclusions apply to every open window at once.
+    if new_files != old_files {
+        for s in sessions.all() {
+            s.set_file_exclusions(&new_files.exclude, &new_files.fuzzy_exclude);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -390,6 +408,78 @@ pub fn set_context_menu(core: Core, enabled: bool, label: String) -> Result<bool
     s.general.context_menu = enabled;
     core.save_settings(s)?;
     Ok(crate::context_menu::is_registered())
+}
+
+// --------------------------------------------------------------- files
+
+/// One entry of a folder listed for the tree.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeEntry {
+    name: String,
+    is_dir: bool,
+    /// Shown dimmed; never searched.
+    excluded: bool,
+    /// OneDrive placeholder not stored locally: never read it implicitly.
+    cloud_only: bool,
+}
+
+/// Lists one folder of the open project for the tree (`path` relative to
+/// the root, `/`-separated, empty for the root). Starts forwarding watch
+/// events (`filesChanged`). Runs off the main thread: a big folder on a
+/// slow disk must not freeze the window.
+#[tauri::command]
+pub async fn files_list_folder(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+    path: String,
+) -> Result<Vec<TreeEntry>, String> {
+    let s = session(&window, &core, &sessions);
+    let entries = tauri::async_runtime::spawn_blocking(move || s.list_folder(&path))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(entries
+        .into_iter()
+        .map(|e| TreeEntry {
+            name: e.name,
+            is_dir: e.is_dir,
+            excluded: e.excluded,
+            cloud_only: e.cloud_only,
+        })
+        .collect())
+}
+
+/// Shows a file or folder selected in Windows Explorer.
+#[tauri::command]
+pub fn reveal_in_explorer(path: PathBuf) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("{}: not found", path.display()));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // `/select,"<path>"` must reach Explorer unquoted as a whole; Windows
+        // paths cannot contain `"`.
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("cannot start Explorer: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = if path.is_dir() {
+            path.as_path()
+        } else {
+            path.parent().unwrap_or(&path)
+        };
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }
 
 // ------------------------------------------------------------ unreal module

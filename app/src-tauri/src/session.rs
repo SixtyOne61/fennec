@@ -1,12 +1,13 @@
 //! One window = one project: build / run / stop, editor log, problems.
 
 use crate::core::AppCore;
-use crate::events::{EventBus, Line, Pane, UiEvent};
+use crate::events::{EventBus, FileChange, Line, Pane, UiEvent};
 use fennec_core::{Action, CommandSpec, Project, ProjectInfo, RunMode, Selection, split_args};
 use fennec_diagnostics::{
     BuildEvent, BuildLineParser, Diagnostic, DiagnosticFormat, LogVerbosity, ProblemSource,
     ProblemStore, Severity, UnrealLogParser, is_live_coding_block,
 };
+use fennec_files::{ChangeKind, FolderEntry, ProjectFiles, WatchEvent};
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_settings::{Layout, ProjectState};
 use fennec_unreal::editor_process::editor_running;
@@ -59,6 +60,11 @@ struct State {
     pending_play: Option<RunMode>,
     /// Sources that already raised their first-error toast this session.
     alerted: HashSet<ProblemSource>,
+    /// Files of the open project (tree, fuzzy search, text search). Created
+    /// with the project, nothing read until used; closed with it.
+    files: Option<Arc<ProjectFiles>>,
+    /// Watch events are forwarded to the window (see `watch_files`).
+    files_forwarded: bool,
 }
 
 pub struct Session {
@@ -79,6 +85,35 @@ pub struct OpenedProject {
     pub muted_categories: Vec<String>,
     pub remote_enabled_in_project: bool,
     pub layout: Layout,
+}
+
+/// A watch event as sent to the window: paths relative to `root`.
+fn files_event(root: &Path, e: &WatchEvent) -> UiEvent {
+    match e {
+        WatchEvent::Rescan => UiEvent::FilesChanged {
+            changes: Vec::new(),
+            rescan: true,
+        },
+        WatchEvent::Changes(changes) => UiEvent::FilesChanged {
+            changes: changes
+                .iter()
+                .filter_map(|c| {
+                    let rel = c.path.strip_prefix(root).ok()?;
+                    let path = rel.to_str()?.replace('\\', "/");
+                    if path.is_empty() {
+                        return None;
+                    }
+                    let kind = match c.kind {
+                        ChangeKind::Created => "created",
+                        ChangeKind::Modified => "modified",
+                        ChangeKind::Removed => "removed",
+                    };
+                    Some(FileChange { path, kind })
+                })
+                .collect(),
+            rescan: false,
+        },
+    }
 }
 
 fn level_of(v: LogVerbosity) -> char {
@@ -158,6 +193,7 @@ impl Session {
             s.selection = Some(selection.clone());
             s.run_mode = run_mode;
             s.launch_args = saved.launch_args.clone();
+            s.files = Some(self.new_project_files(&info.root));
         }
         *self.problems.lock().expect("problems") = ProblemStore::new();
 
@@ -174,7 +210,7 @@ impl Session {
             self.start_monitor(ue_project, info.root.clone());
         }
         let mut layout = saved.layout;
-        layout.drop_missing_tabs();
+        layout.drop_missing(&info.root);
         OpenedProject {
             info,
             selection,
@@ -186,11 +222,17 @@ impl Session {
         }
     }
 
-    pub fn open_plain(&self, root: PathBuf) {
+    /// Plain folder mode: no build actions, but files, tree and layout.
+    /// Returns the layout saved for the folder.
+    pub fn open_plain(&self, root: PathBuf) -> Layout {
         self.shutdown();
+        let mut layout = self.core.store.project_state(&root).layout;
+        layout.drop_missing(&root);
         let mut s = self.st();
         s.project = None;
+        s.files = Some(self.new_project_files(&root));
         s.plain_root = Some(root);
+        layout
     }
 
     /// Stops background work tied to the project. A running editor or game
@@ -209,6 +251,59 @@ impl Session {
         s.run = None;
         s.pending_play = None;
         s.alerted.clear();
+        if let Some(files) = s.files.take() {
+            files.close();
+        }
+        s.files_forwarded = false;
+    }
+
+    // --------------------------------------------------------------- files
+
+    fn new_project_files(&self, root: &Path) -> Arc<ProjectFiles> {
+        let f = self.core.settings.lock().expect("settings").files.clone();
+        Arc::new(ProjectFiles::new(root, &f.exclude, &f.fuzzy_exclude))
+    }
+
+    /// Files of the open project, for the tree, fuzzy search and text
+    /// search. `None` when no project or folder is open.
+    pub fn project_files(&self) -> Option<Arc<ProjectFiles>> {
+        self.st().files.clone()
+    }
+
+    /// Starts the project watcher (if not running) and forwards its events
+    /// to the window as [`UiEvent::FilesChanged`]. Idempotent: every feature
+    /// that shows files calls it on first use. A watcher that cannot start
+    /// is logged once; features keep working without live updates.
+    pub fn watch_files(&self) {
+        let files = {
+            let mut s = self.st();
+            if s.files_forwarded {
+                return;
+            }
+            s.files_forwarded = true;
+            s.files.clone()
+        };
+        let Some(files) = files else { return };
+        let bus = self.bus.clone();
+        let root = files.root().to_path_buf();
+        if let Err(e) = files.subscribe(move |e| bus.send(files_event(&root, e))) {
+            eprintln!("{}: cannot watch files: {e}", files.root().display());
+        }
+    }
+
+    /// Lists one folder of the project (`rel` relative to the root, `/` or
+    /// `\` separated, empty for the root) and starts forwarding changes.
+    pub fn list_folder(&self, rel: &str) -> Result<Vec<FolderEntry>, String> {
+        let files = self.project_files().ok_or("no project")?;
+        self.watch_files();
+        files.list_folder(Path::new(rel)).map_err(|e| e.to_string())
+    }
+
+    /// New exclusion settings for the open project (Rescan follows).
+    pub fn set_file_exclusions(&self, exclude: &[String], fuzzy_exclude: &[String]) {
+        if let Some(files) = self.project_files() {
+            files.set_exclusions(exclude, fuzzy_exclude);
+        }
     }
 
     fn update_project_state(&self, f: impl FnOnce(&mut ProjectState)) {
@@ -853,5 +948,46 @@ impl Session {
         let project = self.unreal().ok_or("not an Unreal project")?;
         fennec_unreal::config::enable_remote_execution(&project.info().file)
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use fennec_files::Change;
+
+    #[test]
+    fn watch_events_are_sent_relative_to_the_root() {
+        let root = Path::new(r"C:\P");
+        let e = WatchEvent::Changes(vec![
+            Change {
+                path: PathBuf::from(r"C:\P\Source\A.h"),
+                kind: ChangeKind::Created,
+            },
+            Change {
+                path: PathBuf::from(r"C:\P"),
+                kind: ChangeKind::Modified,
+            },
+            Change {
+                path: PathBuf::from(r"C:\Other\B.h"),
+                kind: ChangeKind::Removed,
+            },
+        ]);
+        let UiEvent::FilesChanged { changes, rescan } = files_event(root, &e) else {
+            panic!()
+        };
+        assert!(!rescan);
+        assert_eq!(
+            changes,
+            vec![FileChange {
+                path: "Source/A.h".into(),
+                kind: "created"
+            }]
+        );
+        let UiEvent::FilesChanged { changes, rescan } = files_event(root, &WatchEvent::Rescan)
+        else {
+            panic!()
+        };
+        assert!(rescan && changes.is_empty());
     }
 }
