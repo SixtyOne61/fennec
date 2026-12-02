@@ -1,6 +1,6 @@
 # Editor detection can block Unreal's log rotation
 
-Status: ready-for-agent
+Status: ready-for-human
 Type: task
 
 ## Problem
@@ -24,3 +24,12 @@ Needs a quick experiment: start a real editor while the monitor polls fast.
 
 - Unit tests for the command-line matching (path case and quoting).
 - Manual check by the author (ready-for-human part): start a real editor while the monitor polls fast; the log rotates and the editor writes to the new log.
+
+## Comments
+
+2026-12-02, implemented (`crates/fennec-unreal/src/editor_process.rs`):
+
+- Process list (Toolhelp snapshot) + command line (`NtQueryInformationProcess`) of each `UnrealEditor.exe` / `UE4Editor.exe`. No editor running: `false` without touching the log. An editor naming this `.uproject`: `true`. The log probe runs only when an editor runs whose project cannot be told (unreadable command line, or opened from the project browser).
+- The remote-execution pid is not used: it needs a Python round trip every 2 s, and the process list already covers editors launched by Fennec or by hand.
+- Probe opened with `FILE_SHARE_READ | FILE_SHARE_DELETE`.
+- Remaining: the author's manual check (start a real editor while Fennec polls; the log rotates and the editor writes to the new one).

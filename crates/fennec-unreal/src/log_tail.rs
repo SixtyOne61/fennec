@@ -180,18 +180,24 @@ where
 
 /// Whether a process holds the log open for writing (the editor is running).
 /// Windows only; elsewhere returns `None` (unknown).
+///
+/// Prefer [`crate::editor_process::editor_running`], which only falls back to
+/// this. The probe handle shares read and delete, so an editor starting up can
+/// still rename the previous log to its backup; it cannot open the log for
+/// writing during the instant the handle is open.
 pub fn log_in_use(path: &Path) -> Option<bool> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_DELETE: u32 = 0x4;
         const ERROR_SHARING_VIOLATION: i32 = 32;
         if !path.exists() {
             return Some(false);
         }
         match std::fs::OpenOptions::new()
             .read(true)
-            .share_mode(FILE_SHARE_READ)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
             .open(path)
         {
             Ok(_) => Some(false),

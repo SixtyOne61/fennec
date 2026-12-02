@@ -177,6 +177,11 @@ impl UnrealProject {
             .join(format!("{}.log", self.info.name))
     }
 
+    /// Whether this project's editor runs (`None`: cannot be told).
+    pub fn editor_running(&self) -> Option<bool> {
+        crate::editor_process::editor_running(&self.info.file, &self.log_file())
+    }
+
     pub fn game_log_file(&self) -> PathBuf {
         self.info
             .root

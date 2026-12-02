@@ -2,6 +2,7 @@
 
 pub mod clean;
 pub mod config;
+pub mod editor_process;
 pub mod engine;
 pub mod log_tail;
 pub mod project;

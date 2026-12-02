@@ -9,7 +9,8 @@ use fennec_diagnostics::{
 };
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_settings::ProjectState;
-use fennec_unreal::log_tail::{TailEvent, log_in_use, spawn_tail};
+use fennec_unreal::editor_process::editor_running;
+use fennec_unreal::log_tail::{TailEvent, spawn_tail};
 use fennec_unreal::{UnrealProject, settings as ue};
 use serde::Serialize;
 use serde_json::Value;
@@ -163,9 +164,9 @@ impl Session {
                 .module_value(fennec_unreal::MODULE_ID, ue::FOLLOW_EXTERNAL_SESSIONS)
                 == Value::Bool(true);
             if follow {
-                self.start_editor_tail(ue_project.log_file());
+                self.start_editor_tail(ue_project);
             }
-            self.start_monitor(ue_project.log_file(), info.root.clone());
+            self.start_monitor(ue_project, info.root.clone());
         }
         OpenedProject {
             info,
@@ -308,9 +309,9 @@ impl Session {
             .and_then(|p| {
                 p.as_any()
                     .downcast_ref::<UnrealProject>()
-                    .map(UnrealProject::log_file)
+                    .and_then(UnrealProject::editor_running)
             })
-            .is_some_and(|log| log_in_use(&log) == Some(true))
+            .unwrap_or(false)
     }
 
     /// Build, Rebuild or Clean. `strategy` answers a previous `AskLiveCoding`.
@@ -519,19 +520,17 @@ impl Session {
             vec![Line::new(format!("> {}", spec.display()), 'c')],
         );
 
-        let is_editor_log = self
-            .unreal()
-            .and_then(|p| {
-                p.as_any()
-                    .downcast_ref::<UnrealProject>()
-                    .map(UnrealProject::log_file)
-            })
-            .is_some_and(|l| spec.log_file.as_ref() == Some(&l));
+        let unreal = self.unreal();
+        let ue_project = unreal
+            .as_ref()
+            .and_then(|p| p.as_any().downcast_ref::<UnrealProject>());
+        let is_editor_log =
+            ue_project.is_some_and(|p| spec.log_file.as_ref() == Some(&p.log_file()));
         if let Some(log) = spec.log_file.clone() {
-            if is_editor_log {
+            if let (true, Some(ue_project)) = (is_editor_log, ue_project) {
                 // Followed by the editor tail; make sure it runs.
                 if self.st().editor_tail.is_none() {
-                    self.start_editor_tail(log);
+                    self.start_editor_tail(ue_project);
                 }
             } else {
                 // Our own -abslog file: start fresh.
@@ -631,10 +630,11 @@ impl Session {
 
     // ---------------------------------------------------------- editor log
 
-    fn start_editor_tail(self: &Arc<Self>, log: PathBuf) {
+    fn start_editor_tail(self: &Arc<Self>, project: &UnrealProject) {
+        let log = project.log_file();
         // Replay only if a session is running (or unknown): only the current
         // session is shown.
-        let from_start = log_in_use(&log) != Some(false);
+        let from_start = project.editor_running() != Some(false);
         // A replayed backlog belongs to a session that was already running.
         let flag = self.start_log_tail(
             log,
@@ -710,7 +710,8 @@ impl Session {
     }
 
     /// Watches whether the project's editor runs and is reachable.
-    fn start_monitor(self: &Arc<Self>, log: PathBuf, root: PathBuf) {
+    fn start_monitor(self: &Arc<Self>, project: &UnrealProject, root: PathBuf) {
+        let (uproject, log) = (project.info().file.clone(), project.log_file());
         let flag = Arc::new(AtomicBool::new(true));
         self.st().monitor = Some(flag.clone());
         let me = Arc::downgrade(self);
@@ -728,7 +729,7 @@ impl Session {
                 } else {
                     None
                 };
-                let running = log_in_use(&log).unwrap_or(connected);
+                let running = editor_running(&uproject, &log).unwrap_or(connected);
                 let ours = me.st().run.as_ref().is_some_and(ProcessHandle::is_running);
                 let now = (running, running && !ours, connected, discovery_error);
                 if last.as_ref() != Some(&now) {
