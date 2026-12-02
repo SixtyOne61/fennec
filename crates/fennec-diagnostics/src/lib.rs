@@ -19,7 +19,7 @@ pub enum Severity {
     Info,
     Warning,
     Error,
-    /// Crashes, fatal errors, failed asserts and ensures.
+    /// Crashes, fatal errors and failed asserts (handled ensures are errors).
     Crash,
 }
 

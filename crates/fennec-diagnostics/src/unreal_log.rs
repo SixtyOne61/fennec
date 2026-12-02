@@ -2,6 +2,8 @@
 //!
 //! Ensures and critical errors span many lines (a marker, the message, then the
 //! call stack); they are folded into a single [`Diagnostic`] with details.
+//! A handled ensure does not stop the editor: it is an [`Severity::Error`] in
+//! the [`ENSURE_CATEGORY`] category, not a crash.
 
 use crate::{BuildEvent, Diagnostic, Location, Severity};
 use regex::Regex;
@@ -70,10 +72,22 @@ fn patterns() -> &'static Patterns {
     })
 }
 
+/// Problem category given to handled ensures, so they can be filtered.
+pub const ENSURE_CATEGORY: &str = "Ensure";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Block {
+    Ensure,
+    Crash,
+}
+
 #[derive(Debug)]
 enum Group {
     /// Marker seen, waiting for the first message line.
-    Pending { category: Option<String> },
+    Pending {
+        category: Option<String>,
+        block: Block,
+    },
     /// Diagnostic emitted; following lines are details.
     Open { category: Option<String> },
 }
@@ -126,11 +140,15 @@ impl UnrealLogParser {
         message: &str,
     ) -> Option<BuildEvent> {
         let trimmed = message.trim();
-        let is_marker =
-            trimmed == "=== Handled ensure: ===" || trimmed == "=== Critical error: ===";
-        if is_marker {
+        let marker = match trimmed {
+            "=== Handled ensure: ===" => Some(Block::Ensure),
+            "=== Critical error: ===" => Some(Block::Crash),
+            _ => None,
+        };
+        if let Some(block) = marker {
             self.group = Some(Group::Pending {
                 category: category.clone(),
+                block,
             });
             return None;
         }
@@ -139,15 +157,15 @@ impl UnrealLogParser {
         // bare lines (raw call stack lines without a category).
         if let Some(group) = &self.group {
             let group_cat = match group {
-                Group::Pending { category } | Group::Open { category } => category,
+                Group::Pending { category, .. } | Group::Open { category } => category,
             };
             let continues = (category == group_cat && verbosity == Some(LogVerbosity::Error))
                 || (category.is_none() && !trimmed.is_empty() && !is_ordinary_start(trimmed));
             if continues {
                 return match group {
                     Group::Pending { .. } if trimmed.is_empty() => None,
-                    Group::Pending { category } => {
-                        let d = crash_diagnostic(trimmed, category.clone());
+                    Group::Pending { category, block } => {
+                        let d = block_diagnostic(*block, trimmed, category.clone());
                         self.group = Some(Group::Open {
                             category: category.clone(),
                         });
@@ -160,9 +178,9 @@ impl UnrealLogParser {
             self.group = None;
         }
 
-        // A crash line printed without a marker (e.g. plain `Assertion failed:`).
-        if is_crash_text(trimmed) {
-            let d = crash_diagnostic(trimmed, category.clone());
+        // A crash or ensure line printed without a marker (e.g. plain `Assertion failed:`).
+        if let Some(block) = block_text(trimmed) {
+            let d = block_diagnostic(block, trimmed, category.clone());
             self.group = Some(Group::Open {
                 category: category.clone(),
             });
@@ -182,11 +200,17 @@ impl UnrealLogParser {
     }
 }
 
-fn is_crash_text(s: &str) -> bool {
-    s.starts_with("Assertion failed:")
+fn block_text(s: &str) -> Option<Block> {
+    if s.starts_with("Ensure condition failed:") {
+        Some(Block::Ensure)
+    } else if s.starts_with("Assertion failed:")
         || s.starts_with("Fatal error:")
-        || s.starts_with("Ensure condition failed:")
         || s.starts_with("Unhandled Exception:")
+    {
+        Some(Block::Crash)
+    } else {
+        None
+    }
 }
 
 /// Lines without a category that clearly start something new.
@@ -194,8 +218,12 @@ fn is_ordinary_start(s: &str) -> bool {
     s.starts_with("Log file")
 }
 
-fn crash_diagnostic(message: &str, category: Option<String>) -> Diagnostic {
-    let mut d = Diagnostic::new(Severity::Crash, message);
+fn block_diagnostic(block: Block, message: &str, category: Option<String>) -> Diagnostic {
+    let (severity, category) = match block {
+        Block::Ensure => (Severity::Error, Some(ENSURE_CATEGORY.to_string())),
+        Block::Crash => (Severity::Crash, category),
+    };
+    let mut d = Diagnostic::new(severity, message);
     d.category = category;
     extract_location(&mut d);
     d
@@ -289,12 +317,14 @@ mod tests {
 [2026.11.07-22.10.01:150][512]LogStats:             SubmitErrorReport -  0.000 s
 [2026.11.07-22.10.01:200][513]LogTemp: Display: after";
         let (_, problems) = feed_all(log);
-        let crash: Vec<_> = problems
+        assert!(problems.iter().all(|d| d.severity != Severity::Crash));
+        let ensures: Vec<_> = problems
             .iter()
-            .filter(|d| d.severity == Severity::Crash)
+            .filter(|d| d.category.as_deref() == Some(ENSURE_CATEGORY))
             .collect();
-        assert_eq!(crash.len(), 1, "{problems:#?}");
-        let d = crash[0];
+        assert_eq!(ensures.len(), 1, "{problems:#?}");
+        let d = ensures[0];
+        assert_eq!(d.severity, Severity::Error);
         assert_eq!(d.message, "Ensure condition failed: Health > 0");
         let loc = d.location.as_ref().unwrap();
         assert_eq!(
@@ -325,6 +355,16 @@ mod tests {
         assert_eq!(d.message, "Assertion failed: Index >= 0");
         assert_eq!(d.category.as_deref(), Some("LogWindows"));
         assert_eq!(d.details.len(), 2);
+    }
+
+    #[test]
+    fn bare_ensure_line_is_an_error() {
+        let (_, problems) = feed_all(
+            r"[2026.11.07-22.12.00:000][700]LogOutputDevice: Warning: Ensure condition failed: Ok [File:C:\A.cpp] [Line: 3]",
+        );
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].severity, Severity::Error);
+        assert_eq!(problems[0].category.as_deref(), Some(ENSURE_CATEGORY));
     }
 
     #[test]

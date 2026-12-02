@@ -1,6 +1,6 @@
 # Handled ensures are reported as crashes
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 ## Problem
