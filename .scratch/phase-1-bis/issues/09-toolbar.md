@@ -1,6 +1,6 @@
 # Toolbar
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 02, 06
 
@@ -16,3 +16,5 @@ From 03. Decided 2026-12-02. Mocked first in the palette prototype (02).
 ## Comments
 
 2026-12-02: implemented on `phase-1-bis` directly rather than as a throwaway mock (the code is the same either way); the author reviews it in the prototype build together with the palette, and changes go into this ticket.
+
+2026-12-02: validated by the author.
