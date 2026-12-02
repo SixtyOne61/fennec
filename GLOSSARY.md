@@ -10,4 +10,7 @@
 - **Symbol**: a named C++ (later C#) entity recorded in the index: class, struct, enum, function, method, member, typedef, macro, namespace. Has declarations and definitions.
 - **Engine headers**: the `Public/` and `Classes/` headers of the engine, indexed optionally into one database per engine build, shared by projects.
 - **Macro masking**: replacing Unreal macros with spaces before tree-sitter parsing (ADR-0007).
-- **Exclusions**: paths left out of the tree searches and the index: `.gitignore`, default build output folders, user globs.
+- **Exclusions**: paths left out of the tree searches and the index: `.gitignore`, `.ignore`, `.p4ignore`, default build output folders, user globs (`files.exclude`). The tree shows them dimmed.
+- **Fuzzy exclude globs**: setting `files.fuzzy_exclude` (default `*.uasset`, `*.umap`), applied to fuzzy file search only, on top of the exclusions.
+- **Fuzzy file list**: the searchable files of a project kept in memory for Ctrl+P, built on first use and updated by the watcher.
+- **Cloud-only file**: a OneDrive placeholder whose content is not on disk; Fennec never opens it (reading would download it).

@@ -18,3 +18,13 @@ JS work per 50-line batch with 50k lines in the Editor pane and the category lis
 | Phase 1 bis | 0.036 ms | index array reused (revision counter), only the visible window read, categories counted incrementally |
 
 Rows are also keyed by line object instead of absolute index, so dropping old lines (every 5k past 50k) no longer re-creates every visible row.
+
+## Fuzzy file list (phase 2)
+
+Target (spec phase 2, "Memory use"): on a generated 300,000-file project (250,000 `.uasset`, 30,000 code files, 20,000 files under `Intermediate/`), RAM after the first Ctrl+P is **< 20 MB above idle**.
+
+Measured with `scripts/measure-perf.ps1 -FuzzyList`: the `fuzzy_memory` example of `fennec-files` walks the generated project (default exclusions, `*.uasset` / `*.umap` left out) with the watcher running, and reports how much its own memory grew once the walker threads are done (median of 3 runs, warm file cache). This is the backend list only; `nucleo` items (ticket 03) come on top while the picker is open. Generating the project takes about a minute the first time; it is kept in `%TEMP%\fennec-perf-300k`.
+
+| Date | Files kept | Walk | Private bytes above idle | Working set above idle | Machine |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | 30,002 | 158 ms | 5.8 MB | 5.4 MB | Windows 11, author's workstation |

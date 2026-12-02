@@ -7,7 +7,7 @@ version = "0.3.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/SixtyOne61/fennec"
-rust-version = "1.88"
+rust-version = "1.91"
 
 [workspace.dependencies]
 fennec-core = { path = "crates/fennec-core" }
@@ -27,7 +27,10 @@ tempfile = "3"
 winreg = "0.55"
 libc = "0.2"
 windows-sys = "0.61"
-socket2 = { version = "0.6", features = ["all"] }
+ignore = "0.4.35"
+# 9.x reports ReadDirectoryChangesW buffer overflows as a rescan (8.x did not).
+notify = { version = "9", default-features = false }
+socket2 ={ version = "0.6", features = ["all"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

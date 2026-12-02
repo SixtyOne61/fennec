@@ -87,12 +87,35 @@ impl Default for Notifications {
     }
 }
 
+/// `[files]`: exclusions for the tree, fuzzy file search and text search.
+/// Globs use `.gitignore` syntax relative to the project root.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// Extra excludes on top of ignore files and the default folders:
+    /// dimmed in the tree, left out of every search.
+    pub exclude: Vec<String>,
+    /// Left out of fuzzy file search (Ctrl+P) only.
+    pub fuzzy_exclude: Vec<String>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            exclude: Vec::new(),
+            // Same as `fennec_files::DEFAULT_FUZZY_EXCLUDES`.
+            fuzzy_exclude: vec!["*.uasset".into(), "*.umap".into()],
+        }
+    }
+}
+
 /// Everything in `settings.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub general: General,
     pub notifications: Notifications,
+    pub files: Files,
     /// Action id -> key combo, e.g. `build = "Ctrl+Shift+B"`.
     pub keybindings: BTreeMap<String, String>,
     /// `[modules.<id>]`: `enabled` plus the module's own settings.
@@ -104,6 +127,7 @@ impl Default for Settings {
         Self {
             general: General::default(),
             notifications: Notifications::default(),
+            files: Files::default(),
             keybindings: default_keybindings(),
             modules: BTreeMap::new(),
         }
@@ -410,6 +434,33 @@ mod tests {
         std::fs::write(s.settings_path(), "this is = = not toml").unwrap();
         assert_eq!(s.load_settings(), Settings::default());
         assert!(s.settings_path().with_extension("toml.bak").exists());
+    }
+
+    #[test]
+    fn files_section_defaults_and_old_files_still_load() {
+        let (_t, s) = store();
+        std::fs::create_dir_all(s.settings_path().parent().unwrap()).unwrap();
+        // A file written before `[files]` existed.
+        std::fs::write(s.settings_path(), "[general]\nlanguage = \"fr\"\n").unwrap();
+        let loaded = s.load_settings();
+        assert_eq!(loaded.general.language, "fr");
+        assert_eq!(loaded.files, Files::default());
+        assert_eq!(loaded.files.fuzzy_exclude, vec!["*.uasset", "*.umap"]);
+        assert!(loaded.files.exclude.is_empty());
+
+        // Only `exclude` set: the fuzzy defaults stay; an explicit empty
+        // list is kept as the user's choice.
+        std::fs::write(s.settings_path(), "[files]\nexclude = [\"*.pdb\"]\n").unwrap();
+        let f = s.load_settings().files;
+        assert_eq!(f.exclude, vec!["*.pdb"]);
+        assert_eq!(f.fuzzy_exclude, Files::default().fuzzy_exclude);
+        std::fs::write(s.settings_path(), "[files]\nfuzzy_exclude = []\n").unwrap();
+        assert!(s.load_settings().files.fuzzy_exclude.is_empty());
+
+        let mut settings = Settings::default();
+        settings.files.exclude.push("Content/Movies/".into());
+        s.save_settings(&settings).unwrap();
+        assert_eq!(s.load_settings(), settings);
     }
 
     #[test]
