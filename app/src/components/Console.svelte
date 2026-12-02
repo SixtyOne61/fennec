@@ -14,7 +14,8 @@
   const isEditor = $derived(pane === "editor");
 
   let text = $state("");
-  let hiddenLevels = $state(new Set<string>(["v"]));
+  // Level toggles are part of the per-project layout.
+  const hiddenLevels = $derived(new Set(app.layout.hiddenLevels[pane]));
   let showCategories = $state(false);
   let viewport: HTMLDivElement | undefined = $state();
   let scrollTop = $state(0);
@@ -77,7 +78,7 @@
     const s = new Set(hiddenLevels);
     if (s.has(l)) s.delete(l);
     else s.add(l);
-    hiddenLevels = s;
+    app.layout.hiddenLevels[pane] = [...s];
   }
 
   function toggleCategory(c: string) {

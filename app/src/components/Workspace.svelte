@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
-  import { app } from "../lib/state.svelte";
+  import { clampSplit } from "../lib/layout";
+  import { app, persistLayout } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import StatusBar from "./StatusBar.svelte";
   import Toolbar from "./Toolbar.svelte";
@@ -12,8 +13,14 @@
   const FileViewer = $derived(hasViewer ? import("./FileViewer.svelte") : null);
   const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
 
-  let split = $state(55); // % of height for the viewer
   let dragging = false;
+
+  // Remember the layout per project whenever it changes.
+  $effect(() => {
+    void app.tab;
+    void $state.snapshot(app.layout);
+    persistLayout();
+  });
 
   function startDrag(e: PointerEvent) {
     dragging = true;
@@ -22,13 +29,13 @@
   function onDrag(e: PointerEvent) {
     if (!dragging) return;
     const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    split = Math.min(85, Math.max(15, ((e.clientY - box.top) / box.height) * 100));
+    app.layout.viewerSplit = clampSplit(((e.clientY - box.top) / box.height) * 100);
   }
 </script>
 
 <div class="workspace">
   <Toolbar />
-  <div class="main" style:grid-template-rows={app.viewer ? `${split}% 5px 1fr` : "1fr"}>
+  <div class="main" style:grid-template-rows={app.viewer ? `${app.layout.viewerSplit}% 5px 1fr` : "1fr"}>
     {#if app.viewer && FileViewer}
       {#await FileViewer then m}
         <m.default />

@@ -8,7 +8,7 @@ use fennec_diagnostics::{
     ProblemStore, Severity, UnrealLogParser, is_live_coding_block,
 };
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
-use fennec_settings::ProjectState;
+use fennec_settings::{Layout, ProjectState};
 use fennec_unreal::editor_process::editor_running;
 use fennec_unreal::log_tail::{TailEvent, spawn_tail};
 use fennec_unreal::{UnrealProject, settings as ue};
@@ -75,6 +75,7 @@ pub struct OpenedProject {
     pub run_mode: Option<RunMode>,
     pub muted_categories: Vec<String>,
     pub remote_enabled_in_project: bool,
+    pub layout: Layout,
 }
 
 fn level_of(v: LogVerbosity) -> char {
@@ -174,6 +175,7 @@ impl Session {
             run_mode,
             muted_categories: saved.muted_categories,
             remote_enabled_in_project: remote_enabled,
+            layout: saved.layout,
         }
     }
 
@@ -221,6 +223,10 @@ impl Session {
             st.selection = Some(selection);
             st.run_mode = run_mode;
         });
+    }
+
+    pub fn set_layout(&self, layout: Layout) {
+        self.update_project_state(|st| st.layout = layout);
     }
 
     pub fn set_muted_categories(&self, categories: Vec<String>) {

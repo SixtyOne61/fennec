@@ -2,11 +2,11 @@
   import { t } from "../lib/i18n.svelte";
   import type { Pane } from "../lib/ipc";
   import { app, problems, type Tab } from "../lib/state.svelte";
+  import { tabsFor } from "../lib/tabs";
   import Console from "./Console.svelte";
   import Problems from "./Problems.svelte";
 
-  const isUnreal = $derived(app.project?.info.provider === "unreal");
-  const tabs = $derived<Tab[]>(isUnreal ? ["editor", "build", "run", "problems"] : ["build", "run", "problems"]);
+  const tabs = $derived<Tab[]>(tabsFor(app.project?.info.provider));
 
   const counts = $derived.by(() => {
     let crash = 0, error = 0, warning = 0;

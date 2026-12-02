@@ -6,6 +6,16 @@ export type Tab = Pane | "problems";
 
 const CONSOLE_TABS: readonly Tab[] = ["build", "run", "editor"];
 
+/** Bottom tabs, in display order. */
+export function tabsFor(provider: string | undefined): Tab[] {
+  return provider === "unreal" ? ["editor", "build", "run", "problems"] : ["build", "run", "problems"];
+}
+
+/** Tab shown when a project opens with no saved layout. */
+export function defaultTab(provider: string | undefined): Tab {
+  return provider === "unreal" ? "editor" : "build";
+}
+
 /**
  * Tab to show when a process starts writing to `target`, or `null` to stay
  * (the target then gets an activity badge). Switches only from a console tab,

@@ -7,7 +7,7 @@ use fennec_core::{
     Action, ModuleManifest, Resolution, RunMode, Selection, SettingField, resolve_open_path,
 };
 use fennec_diagnostics::{Problem, ProblemSource};
-use fennec_settings::{RecentProject, Settings, external_editor_command};
+use fennec_settings::{Layout, RecentProject, Settings, external_editor_command};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -248,6 +248,11 @@ pub fn clear_problems(
     source: ProblemSource,
 ) {
     session(&window, &core, &sessions).clear_problems_cmd(source);
+}
+
+#[tauri::command]
+pub fn set_layout(window: WebviewWindow, core: Core, sessions: State<Sessions>, layout: Layout) {
+    session(&window, &core, &sessions).set_layout(layout);
 }
 
 #[tauri::command]

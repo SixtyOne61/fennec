@@ -61,6 +61,15 @@ export interface OpenedProject {
   runMode: RunMode | null;
   mutedCategories: string[];
   remoteEnabledInProject: boolean;
+  layout: Layout;
+}
+
+/** Workspace layout remembered per project (checked by `sanitizeLayout`). */
+export interface Layout {
+  viewerSplit: number | null;
+  tab: string | null;
+  hiddenLevels: Record<string, string[]>;
+  groupProblemsByFile: boolean;
 }
 
 export interface Candidate {
@@ -169,6 +178,7 @@ export const api = {
   problems: () => invoke<Problem[]>("problems"),
   clearProblems: (source: ProblemSource) => invoke<void>("clear_problems", { source }),
   setMutedCategories: (categories: string[]) => invoke<void>("set_muted_categories", { categories }),
+  setLayout: (layout: Layout) => invoke<void>("set_layout", { layout }),
   readTextFile: (path: string) => invoke<{ content: string; truncated: boolean }>("read_text_file", { path }),
   openExternal: (path: string, line: number | null, column: number | null) =>
     invoke<void>("open_external", { path, line, column }),

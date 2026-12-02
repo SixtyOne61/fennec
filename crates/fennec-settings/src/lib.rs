@@ -187,6 +187,22 @@ pub struct ProjectState {
     pub chosen_file: Option<PathBuf>,
     /// Startup project for a .NET solution.
     pub startup_project: Option<PathBuf>,
+    pub layout: Layout,
+}
+
+/// Workspace layout remembered per project. Values are checked by the UI;
+/// anything missing or invalid falls back to its default there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Layout {
+    /// Height of the file viewer, in % of the main area.
+    pub viewer_split: Option<f32>,
+    /// Active bottom tab (`editor`, `build`, `run`, `problems`).
+    pub tab: Option<String>,
+    /// Hidden console levels per pane (`v`, `l`, `d`, `w`, `e`).
+    pub hidden_levels: BTreeMap<String, Vec<String>>,
+    /// Problems grouped by file.
+    pub group_problems_by_file: bool,
 }
 
 impl Store {
@@ -397,6 +413,29 @@ mod tests {
         };
         s.save_project_state(root, &st).unwrap();
         assert_eq!(s.project_state(root), st);
+    }
+
+    #[test]
+    fn layout_roundtrip_and_old_state_files_still_load() {
+        let (_t, s) = store();
+        let root = Path::new("C:/Projects/Bastion");
+        let st = ProjectState {
+            layout: Layout {
+                viewer_split: Some(40.0),
+                tab: Some("problems".into()),
+                hidden_levels: BTreeMap::from([("editor".into(), vec!["v".into(), "l".into()])]),
+                group_problems_by_file: true,
+            },
+            ..Default::default()
+        };
+        s.save_project_state(root, &st).unwrap();
+        assert_eq!(s.project_state(root), st);
+
+        // A state file written before the layout existed.
+        let old: ProjectState =
+            serde_json::from_str(r#"{"muted_categories":["LogStreaming"]}"#).unwrap();
+        assert_eq!(old.layout, Layout::default());
+        assert_eq!(old.muted_categories, vec!["LogStreaming"]);
     }
 
     #[cfg(windows)]

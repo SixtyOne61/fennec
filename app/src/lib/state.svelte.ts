@@ -3,7 +3,8 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
-import { tabOnBuildEnd, tabOnStart, type Tab } from "./tabs";
+import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
+import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import {
   api,
   type Bootstrap,
@@ -60,6 +61,12 @@ export const app = $state({
   editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
 
   tab: "build" as Tab,
+  /** Layout remembered per project (with `tab`), see `persistLayout`. */
+  layout: {
+    viewerSplit: DEFAULT_SPLIT,
+    hiddenLevels: { build: [...DEFAULT_HIDDEN_LEVELS], run: [...DEFAULT_HIDDEN_LEVELS], editor: [...DEFAULT_HIDDEN_LEVELS] } as Record<Pane, string[]>,
+    groupProblemsByFile: false,
+  },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,
   /** Bumped to make the Problems panel reveal a problem. */
@@ -248,7 +255,9 @@ export function applyOpened(o: OpenedProject) {
   app.runMode = o.runMode;
   app.mutedCategories = o.mutedCategories;
   app.remoteEnabledInProject = o.remoteEnabledInProject;
-  app.tab = o.info.provider === "unreal" ? "editor" : "build";
+  const layout = sanitizeLayout(o.layout, tabsFor(o.info.provider), defaultTab(o.info.provider));
+  app.tab = layout.tab;
+  app.layout = { viewerSplit: layout.viewerSplit, hiddenLevels: layout.hiddenLevels, groupProblemsByFile: layout.groupProblemsByFile };
   app.activity = {};
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
@@ -265,6 +274,16 @@ export function resetProject() {
   app.run = { running: false };
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
+}
+
+let layoutTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Saves the layout of the open project, debounced (a split drag fires often). */
+export function persistLayout() {
+  if (!app.project) return;
+  const saved = toSaved({ ...$state.snapshot(app.layout), tab: app.tab });
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => void api.setLayout(saved).catch(() => {}), 400);
 }
 
 export function moduleEnabled(id: string): boolean {
