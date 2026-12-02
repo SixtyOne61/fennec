@@ -1,4 +1,9 @@
-/* Fennec: sober, dense, warm. Tokens first; components use only tokens. */
+/* Fennec: sober, dense, neutral. Tokens first; components use only tokens.
+ *
+ * One source per token: light-dark(light, dark), resolved by color-scheme
+ * (system by default, forced by data-theme). Orange belongs to the logo only;
+ * the accent stays clear of the warning and error hues. Text tokens meet WCAG
+ * AA on the surfaces they are used on (checked by lib/contrast.test.ts). */
 :root {
   --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Inter", sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", Consolas, ui-monospace, monospace;
@@ -6,86 +11,52 @@
   --radius-sm: 4px;
   --row: 20px;
 
-  --bg: #f7f5f2;
-  --bg-elev: #ffffff;
-  --bg-sunken: #efece7;
-  --bg-hover: #e8e4de;
-  --bg-active: #e0dad2;
-  --border: #ddd7cf;
-  --border-strong: #c9c1b6;
-  --text: #1f1b17;
-  --text-muted: #6b625a;
-  --text-faint: #9a9087;
-  --accent: #c9672a;
-  --accent-strong: #b0561d;
-  --accent-soft: #f6e3d4;
-  --on-accent: #ffffff;
-  --ok: #2f8a4c;
-  --warn: #a36a00;
-  --warn-soft: #fbf0d9;
-  --err: #c62f2f;
-  --err-soft: #fbe3e1;
-  --crash: #a3155b;
-  --crash-soft: #f8dfeb;
-  --info: #2c6fb7;
+  color-scheme: light dark;
+
+  --bg: light-dark(#f5f6f8, #17191d);
+  --bg-elev: light-dark(#ffffff, #1f2227);
+  --bg-sunken: light-dark(#eceef2, #121418);
+  --bg-hover: light-dark(#e2e5ea, #282c32);
+  --bg-active: light-dark(#d7dbe2, #31363d);
+  --border: light-dark(#d3d7de, #2e3238);
+  --border-strong: light-dark(#b4bac4, #454b54);
+  --text: light-dark(#1a1d22, #e6e8eb);
+  --text-muted: light-dark(#4f5661, #a6acb5);
+  --text-faint: light-dark(#626a76, #8a919c);
+  --accent: light-dark(#0f62c9, #5ea3f7);
+  --accent-strong: light-dark(#0b4fa6, #7fb6fa);
+  --accent-soft: light-dark(#e3eefc, #1c2b40);
+  --on-accent: light-dark(#ffffff, #0b1220);
+  /* Text on a solid severity color (badges). */
+  --on-strong: light-dark(#ffffff, #121418);
+  --ok: light-dark(#24773f, #5cbf7c);
+  --warn: light-dark(#8a5300, #e0a63e);
+  --warn-soft: light-dark(#fbf0dc, #33280f);
+  --err: light-dark(#c0262d, #f0706a);
+  --err-soft: light-dark(#fbe4e3, #3d1a18);
+  --crash: light-dark(#a3155b, #ec6aa9);
+  --crash-soft: light-dark(#fae3ee, #3a1627);
+  --info: light-dark(#33669e, #82aee0);
+
+  /* Syntax colors of the file viewer. */
+  --cm-keyword: light-dark(#a3407a, #e48ac1);
+  --cm-string: light-dark(#2f6e22, #9fd38a);
+  --cm-number: light-dark(#9c4f0f, #f3a96b);
+  --cm-comment: var(--text-faint);
+  --cm-type: light-dark(#2c62a8, #79b4f2);
+  --cm-function: light-dark(#6d45a3, #c3a2f0);
+  --cm-meta: light-dark(#7a5f14, #e0c36e);
+
   --focus: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
-  --shadow: 0 8px 28px rgba(31, 27, 23, 0.16), 0 1px 3px rgba(31, 27, 23, 0.1);
+  --shadow-color: light-dark(rgb(20 24 30 / 0.16), rgb(0 0 0 / 0.5));
+  --shadow: 0 8px 28px var(--shadow-color), 0 1px 3px var(--shadow-color);
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #171412;
-    --bg-elev: #201c19;
-    --bg-sunken: #12100e;
-    --bg-hover: #2a2522;
-    --bg-active: #342e2a;
-    --border: #2f2925;
-    --border-strong: #433b35;
-    --text: #ece6df;
-    --text-muted: #a89d93;
-    --text-faint: #75695f;
-    --accent: #f0914e;
-    --accent-strong: #ffa466;
-    --accent-soft: #3a2619;
-    --on-accent: #1a1410;
-    --ok: #5cc27e;
-    --warn: #e7b04a;
-    --warn-soft: #33280f;
-    --err: #f2665f;
-    --err-soft: #3d1a18;
-    --crash: #f062a8;
-    --crash-soft: #3d1529;
-    --info: #6aa7ec;
-    --shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
-    color-scheme: dark;
-  }
-}
-
 :root[data-theme="dark"] {
-  --bg: #171412;
-  --bg-elev: #201c19;
-  --bg-sunken: #12100e;
-  --bg-hover: #2a2522;
-  --bg-active: #342e2a;
-  --border: #2f2925;
-  --border-strong: #433b35;
-  --text: #ece6df;
-  --text-muted: #a89d93;
-  --text-faint: #75695f;
-  --accent: #f0914e;
-  --accent-strong: #ffa466;
-  --accent-soft: #3a2619;
-  --on-accent: #1a1410;
-  --ok: #5cc27e;
-  --warn: #e7b04a;
-  --warn-soft: #33280f;
-  --err: #f2665f;
-  --err-soft: #3d1a18;
-  --crash: #f062a8;
-  --crash-soft: #3d1529;
-  --info: #6aa7ec;
-  --shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
 }
 
@@ -227,11 +198,11 @@ select {
 }
 .badge.crash {
   background: var(--crash);
-  color: #fff;
+  color: var(--on-strong);
 }
 .badge.error {
   background: var(--err);
-  color: #fff;
+  color: var(--on-strong);
 }
 .badge.warning {
   background: var(--warn-soft);

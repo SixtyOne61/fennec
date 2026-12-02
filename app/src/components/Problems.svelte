@@ -292,7 +292,7 @@
     outline-offset: -1px;
   }
   .item.selected {
-    background: var(--bg-active);
+    background: var(--accent-soft);
   }
   .search {
     display: flex;

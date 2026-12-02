@@ -29,3 +29,14 @@ Prototype 2-3 palettes on the real Workspace (console fed with a real Unreal log
 - Status bar: the whole bar no longer changes color. A colored "N crash" segment appears instead, clickable, opening Problems filtered on Crash.
 - Prototype on a throwaway branch: a temporary toolbar switch between 3 palettes (blue, teal, indigo) on the real Workspace, with a real Unreal log replayed in the console. The same prototype mocks the new toolbar (ticket 09). The author picks; the winner is rewritten cleanly in `app.css` and the branch dropped.
 - Needs a large real editor log (warnings, ensures, a crash) from the author: the fixture `editor-session.log` is too small (178 lines, no ensure, no crash).
+
+## Comments
+
+2026-12-02, on `phase-1-bis`: everything that does not depend on the accent hue is done.
+
+- Gray base, blue accent as the default; tokens written once with `light-dark()`, `data-theme` only sets `color-scheme` (one source for the dark palette).
+- Console: severity on text and left border; only crash rows keep a background; the command echo is neutral, not the accent.
+- Syntax colors are theme tokens in `app.css`; badges use `--on-strong` (white text on the dark-theme error badge was unreadable).
+- Status bar: crash segment instead of the whole bar; it opens Problems filtered on crashes.
+- `lib/contrast.test.ts` checks AA contrast from `app.css` for every text token on its surfaces, both themes.
+- Remaining (author): pick the accent among blue / teal / indigo in the prototype branch `proto/palette`.

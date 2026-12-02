@@ -11,5 +11,6 @@ export default defineConfig({
     // CodeMirror goes in its own chunk, loaded only when a file is opened.
     chunkSizeWarningLimit: 600,
   },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  // app.css is processed so the contrast test can import it with ?raw.
+  test: { environment: "node", include: ["src/**/*.test.ts"], css: { include: [/app\.css/] } },
 });

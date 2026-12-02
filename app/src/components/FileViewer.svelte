@@ -62,31 +62,6 @@
     grid-template-rows: auto auto 1fr;
     min-height: 0;
     background: var(--bg-elev);
-    --cm-keyword: #a3407a;
-    --cm-string: #3a7a2c;
-    --cm-number: #b05a12;
-    --cm-comment: var(--text-faint);
-    --cm-type: #2c6fb7;
-    --cm-function: #7a4fb0;
-    --cm-meta: #8a6d1f;
-  }
-  :global(:root[data-theme="dark"]) .viewer {
-    --cm-keyword: #e48ac1;
-    --cm-string: #9fd38a;
-    --cm-number: #f3a96b;
-    --cm-type: #79b4f2;
-    --cm-function: #c3a2f0;
-    --cm-meta: #e0c36e;
-  }
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme="light"])) .viewer {
-      --cm-keyword: #e48ac1;
-      --cm-string: #9fd38a;
-      --cm-number: #f3a96b;
-      --cm-type: #79b4f2;
-      --cm-function: #c3a2f0;
-      --cm-meta: #e0c36e;
-    }
   }
   .bar {
     display: flex;

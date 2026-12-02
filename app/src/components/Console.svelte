@@ -251,23 +251,29 @@
   .row.lvl-d {
     color: var(--text-muted);
   }
+  /* Severity on the text and a left border; only crashes get a background,
+     so a log full of warnings does not turn into a wall of colored bands. */
+  .row {
+    border-left: 3px solid transparent;
+  }
   .row.lvl-w {
     color: var(--warn);
-    background: color-mix(in srgb, var(--warn-soft) 55%, transparent);
+    border-left-color: color-mix(in srgb, var(--warn) 45%, transparent);
   }
   .row.lvl-e {
     color: var(--err);
-    background: var(--err-soft);
-    font-weight: 600;
+    border-left-color: var(--err);
   }
   .row.lvl-f {
     color: var(--crash);
     background: var(--crash-soft);
-    font-weight: 700;
-    border-left: 3px solid var(--crash);
+    font-weight: 600;
+    border-left-color: var(--crash);
   }
+  /* Command echo: neutral, not the accent (it is not an action). */
   .row.lvl-c {
-    color: var(--accent);
+    color: var(--text-muted);
+    font-style: italic;
   }
   .row.lvl-i {
     color: var(--info);

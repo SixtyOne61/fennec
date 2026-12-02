@@ -70,6 +70,8 @@ export const fr: Record<Key, string> = {
   "status.editorRunning": "Éditeur ouvert",
   "status.editorExternal": "Session éditeur détectée (lancée hors de Fennec)",
   "status.editorConnected": "Connecté à l'éditeur",
+  "status.crashCount": "{count} crash",
+  "status.showCrashes": "Afficher les crashs dans Problèmes",
   "status.discoveryUnavailable": "Découverte indisponible",
   "status.discoveryUnavailableHint": "La découverte de l'éditeur est indisponible ({error}). Un autre outil utilise peut-être le port UDP 6766. Fennec réessaie toutes les 30 s.",
   "status.editorNotConnected": "Non connecté : l'exécution à distance est désactivée dans ce projet",

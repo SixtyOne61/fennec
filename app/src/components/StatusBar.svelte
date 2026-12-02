@@ -7,6 +7,12 @@
 
   let historyOpen = $state(false);
 
+  /** Problems, filtered on crashes. */
+  function showCrashes() {
+    app.problemsFilter = { source: "all", hidden: ["error", "warning", "info"], text: "" };
+    app.tab = "problems";
+  }
+
   const isUnreal = $derived(app.project?.info.provider === "unreal");
 
   const counts = $derived.by(() => {
@@ -23,7 +29,7 @@
   );
 </script>
 
-<footer class="status" class:busy={app.build.running} class:alarm={counts.crash > 0}>
+<footer class="status" class:busy={app.build.running}>
   <span class="item">
     {#if app.build.running}<span class="spinner" aria-hidden="true"></span>{/if}
     {stateLabel}
@@ -51,8 +57,12 @@
 
   <span class="spacer"></span>
 
+  {#if counts.crash}
+    <button class="item crash-segment" onclick={showCrashes} title={t("status.showCrashes")}>
+      <Icon name="crash" size={12} />{t("status.crashCount", { count: counts.crash })}
+    </button>
+  {/if}
   <button class="item counts" onclick={() => (app.tab = "problems")} aria-label={t("pane.problems")}>
-    {#if counts.crash}<span class="badge crash"><Icon name="crash" size={11} />{counts.crash}</span>{/if}
     <span class="sev-error"><Icon name="error" size={13} /> {counts.error}</span>
     <span class="sev-warning"><Icon name="warning" size={13} /> {counts.warning}</span>
   </button>
@@ -88,8 +98,12 @@
   .status.busy {
     box-shadow: inset 0 2px 0 var(--accent);
   }
-  .status.alarm {
-    background: var(--crash-soft);
+  .crash-segment {
+    align-self: stretch;
+    padding: 0 8px !important;
+    background: var(--crash-soft) !important;
+    color: var(--crash) !important;
+    font-weight: 600;
   }
   .item {
     display: inline-flex;

@@ -68,6 +68,8 @@ export const en = {
   "status.editorRunning": "Editor running",
   "status.editorExternal": "Editor session detected (started outside Fennec)",
   "status.editorConnected": "Connected to the editor",
+  "status.crashCount": "{count} crash",
+  "status.showCrashes": "Show crashes in Problems",
   "status.discoveryUnavailable": "Discovery unavailable",
   "status.discoveryUnavailableHint": "Editor discovery is unavailable ({error}). Another tool may use UDP port 6766. Fennec retries every 30 s.",
   "status.editorNotConnected": "Not connected: remote execution is off in this project",
