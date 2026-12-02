@@ -64,7 +64,10 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
 
 ## Roadmap
 
-- **Phase 2, navigation**: file tree, fuzzy file search, project-wide text search, symbol index with tree-sitter (go to definition, who includes this file), incremental background indexing.
+- **Phase 2, navigation**, in three steps:
+  - **2a**: sidebar with file tree, fuzzy file search, project-wide text search, viewer tabs and back/forward history.
+  - **2b**: C++ symbol index with tree-sitter (go to definition, who includes this file, header/source toggle, go to symbol, file outline), incremental background indexing, optional engine headers.
+  - **2c**: C# symbols.
 - **Phase 3, optional local AI**: semantic code search and "explain this file" with a small local model, loaded on demand and unloaded when idle. Nothing leaves your machine.
 
 ## Contributing
