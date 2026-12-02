@@ -18,9 +18,11 @@
 </script>
 
 <div class="unreal">
-  <button class="btn" disabled={!app.editor.running} title={t("unreal.liveCoding")} onclick={() => run(api.unreal.liveCoding)}>
-    <Icon name="refresh" />Live Coding
-  </button>
+  {#if app.editor.running}
+    <button class="btn" title={t("unreal.liveCoding")} onclick={() => run(api.unreal.liveCoding)}>
+      <Icon name="refresh" />Live Coding
+    </button>
+  {/if}
   <div class="wrap">
     <button class="btn ghost icon" aria-label={t("toolbar.more")} aria-expanded={open} onclick={() => (open = !open)}><Icon name="dots" /></button>
     {#if open}

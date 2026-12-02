@@ -2,7 +2,7 @@
 import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type Outcome } from "./ipc";
-import { app, applyOpened, resetProject, showError, stepSelectedProblem } from "./state.svelte";
+import { app, applyOpened, resetProject, showError, stepSelectedProblem, toast } from "./state.svelte";
 
 const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
 
@@ -114,6 +114,15 @@ export function canStop() {
 
 // ------------------------------------------------------------- unreal
 
+/** Live Coding needs a running editor; its shortcut says so instead of doing nothing. */
+export function liveCoding() {
+  if (!app.editor.running) {
+    toast({ severity: "info", title: t("unreal.liveCodingNoEditor"), message: "" });
+    return;
+  }
+  void api.unreal.liveCoding().catch(showError);
+}
+
 export async function enableRemoteInProject() {
   const yes = await ask(t("unreal.enableRemote.body"), { title: t("unreal.enableRemote.title") });
   if (!yes) return;
@@ -151,7 +160,8 @@ export function commands(): Command[] {
     { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
     { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },
-    { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: () => api.unreal.liveCoding(), enabled: unreal },
+    { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },
+    { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding, enabled: unreal },
     { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor(), enabled: unreal },
     { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError), enabled: unreal },
     { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => (app.cleanOpen = true), enabled: unreal },

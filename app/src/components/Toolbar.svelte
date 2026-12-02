@@ -1,23 +1,15 @@
 <script lang="ts">
-  import { build, canRun, canStop, closeProject, play, stop } from "../lib/actions.svelte";
+  import { build, canRun, closeProject, play, stop } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { api, type RunMode } from "../lib/ipc";
-  import { app, showError } from "../lib/state.svelte";
+  import { app } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
+  import SelectionPicker from "./SelectionPicker.svelte";
 
   const info = $derived(app.project?.info);
   const isUnreal = $derived(info?.provider === "unreal");
   const UnrealMenu = $derived(isUnreal ? import("../modules/unreal/UnrealMenu.svelte") : null);
   let buildMenu = $state(false);
-
-  async function persist() {
-    if (!app.selection) return;
-    try {
-      await api.setSelection($state.snapshot(app.selection), app.runMode);
-    } catch (e) {
-      showError(e);
-    }
-  }
+  let playMenu = $state(false);
 
   function key(action: string) {
     const k = app.keybindings[action];
@@ -32,31 +24,10 @@
       {#if info.engine}<span class="engine faint">{info.engine}</span>{/if}
     </div>
 
-    {#if app.selection}
-      <div class="group">
-        <select aria-label={t("toolbar.configuration")} title={t("toolbar.configuration")} bind:value={app.selection.configuration} onchange={persist}>
-          {#each info.configurations as c (c)}<option value={c}>{c}</option>{/each}
-        </select>
-        {#if info.platforms.length > 1}
-          <select aria-label={t("toolbar.platform")} bind:value={app.selection.platform} onchange={persist}>
-            {#each info.platforms as p (p)}<option value={p}>{p}</option>{/each}
-          </select>
-        {/if}
-        {#if info.targets.length > 0}
-          <select aria-label={t("toolbar.target")} title={t("toolbar.target")} bind:value={app.selection.target} onchange={persist}>
-            {#each info.targets as tg (tg.name)}<option value={tg.name}>{tg.name}</option>{/each}
-          </select>
-        {/if}
-        {#if info.run_modes.length > 1}
-          <select aria-label={t("toolbar.mode")} title={t("toolbar.mode")} bind:value={app.runMode} onchange={persist}>
-            {#each info.run_modes as m (m)}<option value={m as RunMode}>{t(`mode.${m}`)}</option>{/each}
-          </select>
-        {/if}
-      </div>
-    {/if}
+    <SelectionPicker />
 
     <div class="group">
-      <div class="split">
+      <div class="split build">
         <button class="btn" disabled={app.build.running} onclick={() => build({ kind: "build" })} title={t("toolbar.build") + key("build")}>
           <Icon name="hammer" />{t("toolbar.build")}
         </button>
@@ -70,16 +41,28 @@
           </div>
         {/if}
       </div>
-      <button class="btn primary" disabled={!canRun()} onclick={() => play(true)} title={t("toolbar.play") + key("play")}>
-        <Icon name="play" />{t("toolbar.play")}
-      </button>
-      <button class="btn icon" disabled={!canRun()} onclick={() => play(false)} title={t("toolbar.runNoBuild") + key("run_without_build")} aria-label={t("toolbar.runNoBuild")}>
-        <Icon name="bolt" />
-      </button>
-      <button class="btn icon stop" disabled={!canStop()} onclick={stop}
-        title={canStop() ? t("toolbar.stop") + key("stop") : t("toolbar.stopDisabled")} aria-label={t("toolbar.stop")}>
-        <Icon name="stop" />
-      </button>
+      {#if app.build.running || app.run.running}
+        <!-- Stop takes Play's place while something Fennec started runs. -->
+        <button class="btn primary stop" onclick={stop} title={t("toolbar.stop") + key("stop")}>
+          <Icon name="stop" />{app.build.running ? t("toolbar.stopBuild") : t("toolbar.stop")}
+        </button>
+      {:else}
+        <div class="split play">
+          <button class="btn primary" disabled={!canRun()} onclick={() => play(true)} title={t("toolbar.play") + key("play")}>
+            <Icon name="play" />{t("toolbar.play")}
+          </button>
+          <button class="btn primary icon caret" disabled={!canRun()} aria-label={t("toolbar.more")} aria-expanded={playMenu} onclick={() => (playMenu = !playMenu)}>
+            <Icon name="chevron" size={14} />
+          </button>
+          {#if playMenu}
+            <div class="menu" role="menu">
+              <button role="menuitem" onclick={() => { playMenu = false; play(false); }}>
+                {t("toolbar.runNoBuild")}<span class="faint">{app.keybindings.run_without_build ?? ""}</span>
+              </button>
+            </div>
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -96,7 +79,13 @@
   </button>
 </header>
 
-<svelte:window onclick={(e) => buildMenu && !(e.target as HTMLElement).closest(".split") && (buildMenu = false)} />
+<svelte:window
+  onclick={(e) => {
+    const inside = (e.target as HTMLElement).closest(".split");
+    if (buildMenu && !inside?.classList.contains("build")) buildMenu = false;
+    if (playMenu && !inside?.classList.contains("play")) playMenu = false;
+  }}
+/>
 
 <style>
   .toolbar {
@@ -142,6 +131,19 @@
   .split > .btn:first-child {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
+  }
+  .play .caret {
+    border-left: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+  }
+  .menu button {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .btn.primary.stop {
+    background: var(--err);
+    border-color: var(--err);
+    color: var(--on-strong);
   }
   .caret {
     border-left: 0;

@@ -83,6 +83,8 @@ export const app = $state({
   viewer: null as ViewerTarget | null,
   picker: null as { candidates: Candidate[]; folder: string } | null,
   settingsOpen: false,
+  /** Build selection popover in the toolbar. */
+  selectionOpen: false,
   paletteOpen: false,
   cleanOpen: false,
   toasts: [] as Toast[],
