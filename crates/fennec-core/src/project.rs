@@ -156,6 +156,43 @@ pub trait Project: Send + Sync {
 
     /// Access to the concrete type, for module-specific features.
     fn as_any(&self) -> &dyn std::any::Any;
+
+    /// Adds the user's launch arguments to a run command. By default they
+    /// go at the end of the command line.
+    fn with_launch_args(&self, spec: CommandSpec, args: &[String]) -> CommandSpec {
+        spec.args(args.iter().cloned())
+    }
+}
+
+/// Splits a command line typed by the user into arguments: whitespace
+/// separates them, double quotes group (`-ExecCmds="a b"` stays one).
+pub fn split_args(line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_arg = false;
+    let mut quoted = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                in_arg = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if in_arg {
+                    args.push(std::mem::take(&mut cur));
+                    in_arg = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                in_arg = true;
+            }
+        }
+    }
+    if in_arg {
+        args.push(cur);
+    }
+    args
 }
 
 #[cfg(test)]
@@ -170,6 +207,19 @@ mod tests {
             c.display(),
             r#""C:\Program Files\dotnet\dotnet.exe" build "C:\My Apps\App.sln""#
         );
+    }
+
+    #[test]
+    fn split_args_handles_spaces_and_quotes() {
+        assert_eq!(
+            split_args("  -binnedmalloc3   -log "),
+            vec!["-binnedmalloc3", "-log"]
+        );
+        assert_eq!(
+            split_args(r#"-ExecCmds="stat fps" "C:\My Maps\A.umap" """#),
+            vec!["-ExecCmds=stat fps", r"C:\My Maps\A.umap", ""]
+        );
+        assert!(split_args("   ").is_empty());
     }
 
     #[test]

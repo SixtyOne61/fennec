@@ -152,6 +152,14 @@ impl Project for DotnetProject {
         self
     }
 
+    /// `dotnet run` passes what follows `--` to the program.
+    fn with_launch_args(&self, spec: CommandSpec, args: &[String]) -> CommandSpec {
+        if args.is_empty() {
+            return spec;
+        }
+        spec.arg("--").args(args.iter().cloned())
+    }
+
     fn command(&self, action: Action, sel: &Selection) -> Result<CommandSpec, ProjectError> {
         let file = self.info.file.display().to_string();
         let common = [
@@ -321,6 +329,9 @@ EndProject
         assert_eq!(r.args[0], "run");
         assert!(r.args[2].ends_with("App.csproj"));
         assert!(r.args.contains(&"--no-build".into()));
+        let with_args = p.with_launch_args(r.clone(), &["--port".into(), "80".into()]);
+        assert_eq!(with_args.args[r.args.len()..], ["--", "--port", "80"]);
+        assert_eq!(p.with_launch_args(r.clone(), &[]), r);
     }
 
     #[test]

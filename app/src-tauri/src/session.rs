@@ -2,7 +2,7 @@
 
 use crate::core::AppCore;
 use crate::events::{EventBus, Line, Pane, UiEvent};
-use fennec_core::{Action, CommandSpec, Project, ProjectInfo, RunMode, Selection};
+use fennec_core::{Action, CommandSpec, Project, ProjectInfo, RunMode, Selection, split_args};
 use fennec_diagnostics::{
     BuildEvent, BuildLineParser, Diagnostic, DiagnosticFormat, LogVerbosity, ProblemSource,
     ProblemStore, Severity, UnrealLogParser, is_live_coding_block,
@@ -48,6 +48,8 @@ struct State {
     plain_root: Option<PathBuf>,
     selection: Option<Selection>,
     run_mode: Option<RunMode>,
+    /// Extra arguments for Play / Run, as typed.
+    launch_args: String,
     build: Option<ProcessHandle>,
     run: Option<ProcessHandle>,
     run_tail: Option<Arc<AtomicBool>>,
@@ -73,6 +75,7 @@ pub struct OpenedProject {
     pub info: ProjectInfo,
     pub selection: Selection,
     pub run_mode: Option<RunMode>,
+    pub launch_args: String,
     pub muted_categories: Vec<String>,
     pub remote_enabled_in_project: bool,
     pub layout: Layout,
@@ -154,6 +157,7 @@ impl Session {
             s.plain_root = None;
             s.selection = Some(selection.clone());
             s.run_mode = run_mode;
+            s.launch_args = saved.launch_args.clone();
         }
         *self.problems.lock().expect("problems") = ProblemStore::new();
 
@@ -173,6 +177,7 @@ impl Session {
             info,
             selection,
             run_mode,
+            launch_args: saved.launch_args,
             muted_categories: saved.muted_categories,
             remote_enabled_in_project: remote_enabled,
             layout: saved.layout,
@@ -223,6 +228,11 @@ impl Session {
             st.selection = Some(selection);
             st.run_mode = run_mode;
         });
+    }
+
+    pub fn set_launch_args(&self, args: String) {
+        self.st().launch_args = args.clone();
+        self.update_project_state(|st| st.launch_args = args);
     }
 
     pub fn set_layout(&self, layout: Layout) {
@@ -525,6 +535,7 @@ impl Session {
         let spec = project
             .command(Action::Run { mode }, &selection)
             .map_err(|e| e.to_string())?;
+        let spec = project.with_launch_args(spec, &split_args(&self.st().launch_args));
         self.clear_problems(ProblemSource::Run);
         self.bus.send(UiEvent::ClearPane { pane: Pane::Run });
         self.bus.lines(

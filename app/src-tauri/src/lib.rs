@@ -125,6 +125,7 @@ pub fn run() {
             commands::clear_problems,
             commands::set_muted_categories,
             commands::set_layout,
+            commands::set_launch_args,
             commands::read_text_file,
             commands::open_external,
             commands::set_module_enabled,

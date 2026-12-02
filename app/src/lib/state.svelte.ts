@@ -58,6 +58,7 @@ export const app = $state({
   plainRoot: null as string | null,
   selection: null as Selection | null,
   runMode: null as RunMode | null,
+  launchArgs: "",
   mutedCategories: [] as string[],
   remoteEnabledInProject: false,
 
@@ -319,6 +320,7 @@ export function applyOpened(o: OpenedProject) {
   app.plainRoot = null;
   app.selection = o.selection;
   app.runMode = o.runMode;
+  app.launchArgs = o.launchArgs;
   app.mutedCategories = o.mutedCategories;
   app.remoteEnabledInProject = o.remoteEnabledInProject;
   const layout = sanitizeLayout(o.layout, tabsFor(o.info.provider), defaultTab(o.info.provider));

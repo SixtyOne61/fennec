@@ -192,6 +192,8 @@ pub struct ProjectState {
     pub chosen_file: Option<PathBuf>,
     /// Startup project for a .NET solution.
     pub startup_project: Option<PathBuf>,
+    /// Extra arguments for Play / Run, as typed (e.g. `-binnedmalloc3`).
+    pub launch_args: String,
     pub layout: Layout,
 }
 
@@ -414,6 +416,7 @@ mod tests {
         assert_eq!(s.project_state(root), ProjectState::default());
         let st = ProjectState {
             muted_categories: vec!["LogStreaming".into()],
+            launch_args: "-binnedmalloc3".into(),
             ..Default::default()
         };
         s.save_project_state(root, &st).unwrap();

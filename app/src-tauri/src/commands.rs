@@ -256,6 +256,11 @@ pub fn set_layout(window: WebviewWindow, core: Core, sessions: State<Sessions>, 
 }
 
 #[tauri::command]
+pub fn set_launch_args(window: WebviewWindow, core: Core, sessions: State<Sessions>, args: String) {
+    session(&window, &core, &sessions).set_launch_args(args);
+}
+
+#[tauri::command]
 pub fn set_muted_categories(
     window: WebviewWindow,
     core: Core,

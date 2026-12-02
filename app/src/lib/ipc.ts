@@ -59,6 +59,8 @@ export interface OpenedProject {
   info: ProjectInfo;
   selection: Selection;
   runMode: RunMode | null;
+  /** Extra arguments for Play / Run, as typed. */
+  launchArgs: string;
   mutedCategories: string[];
   remoteEnabledInProject: boolean;
   layout: Layout;
@@ -179,6 +181,7 @@ export const api = {
   problems: () => invoke<Problem[]>("problems"),
   clearProblems: (source: ProblemSource) => invoke<void>("clear_problems", { source }),
   setMutedCategories: (categories: string[]) => invoke<void>("set_muted_categories", { categories }),
+  setLaunchArgs: (args: string) => invoke<void>("set_launch_args", { args }),
   setLayout: (layout: Layout) => invoke<void>("set_layout", { layout }),
   readTextFile: (path: string) => invoke<{ content: string; truncated: boolean }>("read_text_file", { path }),
   openExternal: (path: string, line: number | null, column: number | null) =>

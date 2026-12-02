@@ -416,6 +416,8 @@ mod tests {
                 .any(|a| a == "-EnablePlugins=PythonScriptPlugin")
         );
         assert_eq!(r.format, DiagnosticFormat::UnrealLog);
+        let with_args = p.with_launch_args(r.clone(), &["-binnedmalloc3".into()]);
+        assert_eq!(with_args.args.last().unwrap(), "-binnedmalloc3");
     }
 
     #[test]

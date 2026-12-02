@@ -17,6 +17,7 @@
     if (info.platforms.length > 1) parts.push(s.platform);
     if (info.targets.length > 0 && s.target) parts.push(s.target);
     if (info.run_modes.length > 1 && app.runMode) parts.push(t(`mode.${app.runMode}`));
+    if (info.run_modes.length > 0 && app.launchArgs.trim()) parts.push(app.launchArgs.trim());
     return parts.join(" · ");
   });
 
@@ -27,6 +28,12 @@
     } catch (e) {
       showError(e);
     }
+  }
+
+  // Saved as typed: Escape or a click outside removes the field before it
+  // could fire `change`, and Play must see the latest value.
+  function persistLaunchArgs() {
+    api.setLaunchArgs(app.launchArgs).catch(showError);
   }
 
   // Opened from the button or the command palette: focus the first field.
@@ -97,6 +104,20 @@
             </select>
           </label>
         {/if}
+        {#if info.run_modes.length > 0}
+          <label>
+            <span>{t("toolbar.launchArgs")}</span>
+            <input
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder={t("toolbar.launchArgsPlaceholder")}
+              title={t("toolbar.launchArgsHint")}
+              bind:value={app.launchArgs}
+              oninput={persistLaunchArgs}
+            />
+          </label>
+        {/if}
       </div>
     {/if}
   </div>
@@ -137,7 +158,8 @@
     font-weight: 600;
     color: var(--text-muted);
   }
-  select {
+  select,
+  input {
     width: 100%;
   }
 </style>
