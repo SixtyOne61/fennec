@@ -9,18 +9,20 @@
   import Toolbar from "./Toolbar.svelte";
 
   // The viewer (CodeMirror) is loaded only when a file is opened.
+  // When the last tab closes, the bottom panel takes the whole column.
   // Depend on "is a file open", not on the target: a new promise per click
   // re-ran the {#await} and blanked the viewer (flicker).
-  const hasViewer = $derived(app.viewer != null);
+  const hasViewer = $derived(app.viewerTabs.tabs.length > 0);
   const FileViewer = $derived(hasViewer ? import("./FileViewer.svelte") : null);
   const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
 
   let dragging = false;
 
-  // Remember the layout per project whenever it changes.
+  // Remember the layout and viewer tabs per project whenever they change.
   $effect(() => {
     void app.tab;
     void $state.snapshot(app.layout);
+    void app.viewerTabs;
     persistLayout();
   });
 
@@ -37,8 +39,8 @@
 
 <div class="workspace">
   <Toolbar />
-  <div class="main" style:grid-template-rows={app.viewer ? `${app.layout.viewerSplit}% 5px 1fr` : "1fr"}>
-    {#if app.viewer && FileViewer}
+  <div class="main" style:grid-template-rows={hasViewer ? `${app.layout.viewerSplit}% 5px 1fr` : "1fr"}>
+    {#if hasViewer && FileViewer}
       {#await FileViewer then m}
         <m.default />
       {/await}

@@ -3,7 +3,17 @@ import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type Outcome } from "./ipc";
 import { checkForUpdates } from "./update.svelte";
-import { app, applyOpened, resetProject, showError, stepSelectedProblem, toast } from "./state.svelte";
+import {
+  app,
+  applyOpened,
+  closeViewerTab,
+  previousViewerTab,
+  resetProject,
+  showError,
+  stepSelectedProblem,
+  toast,
+  toggleViewerPin,
+} from "./state.svelte";
 
 const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
 
@@ -151,6 +161,7 @@ export interface Command {
 export function commands(): Command[] {
   const hasProject = () => !!app.project;
   const unreal = () => app.project?.info.provider === "unreal";
+  const hasTab = () => app.viewerTabs.active != null;
   return [
     { id: "play", label: t("action.play"), run: () => play(true), enabled: canRun },
     { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false), enabled: canRun },
@@ -163,6 +174,9 @@ export function commands(): Command[] {
     { id: "toggle_problems", label: t("action.toggle_problems"), run: () => (app.tab = "problems") },
     { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject },
     { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject },
+    { id: "close_tab", label: t("action.close_tab"), run: () => closeViewerTab(), enabled: hasTab },
+    { id: "previous_tab", label: t("action.previous_tab"), run: previousViewerTab, enabled: () => app.viewerTabs.tabs.length > 1 },
+    { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },

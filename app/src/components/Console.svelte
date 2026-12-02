@@ -4,7 +4,7 @@
   import { CategoryCounts, FilteredView, filterKey, type LineFilter } from "../lib/console";
   import { t } from "../lib/i18n.svelte";
   import { api, type Line, type Pane } from "../lib/ipc";
-  import { app, consoles, problems, revealProblem } from "../lib/state.svelte";
+  import { app, consoles, navigate, problems, revealProblem } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
   let { pane }: { pane: Pane } = $props();
@@ -93,7 +93,7 @@
     if (l.p == null) return;
     const p = problems.get(l.p);
     const loc = p?.diagnostic.location;
-    if (loc) app.viewer = { path: loc.file, line: loc.line, column: loc.column };
+    if (loc) navigate(loc.file, loc.line, loc.column);
     else revealProblem(l.p);
   }
 

@@ -6,6 +6,17 @@ import { t } from "./i18n.svelte";
 import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
+import {
+  EMPTY_TABS,
+  activateTab,
+  closeTab,
+  openTab,
+  previousTab,
+  restoreTabs,
+  togglePin,
+  toSavedTabs,
+  type ViewerTabs,
+} from "./viewerTabs";
 import { stepProblem, visibleOrder } from "./problems";
 import {
   api,
@@ -36,12 +47,6 @@ export interface Toast {
   sticky?: boolean;
   /** Milliseconds since the epoch, set by `toast()`. */
   at?: number;
-}
-
-export interface ViewerTarget {
-  path: string;
-  line: number | null;
-  column: number | null;
 }
 
 export const app = $state({
@@ -83,7 +88,10 @@ export const app = $state({
   selectedProblem: null as number | null,
   /** Bumped to make the Problems panel reveal a problem. */
   reveal: { id: 0, nonce: 0 },
-  viewer: null as ViewerTarget | null,
+  /** Files open in the viewer; no tab, no viewer. Change it through `navigate` and the helpers below. */
+  viewerTabs: EMPTY_TABS as ViewerTabs,
+  /** Bumped by `navigate`: the viewer moves to the active tab's line. */
+  viewerJump: 0,
   picker: null as { candidates: Candidate[]; folder: string } | null,
   settingsOpen: false,
   /** Build selection popover in the toolbar. */
@@ -190,7 +198,37 @@ export function problemOrder(): Problem[] {
 export function selectProblem(p: Problem) {
   app.selectedProblem = p.id;
   const loc = p.diagnostic.location;
-  if (loc) app.viewer = { path: loc.file, line: loc.line, column: loc.column };
+  if (loc) navigate(loc.file, loc.line, loc.column);
+}
+
+// ------------------------------------------------------------- viewer
+
+/**
+ * Shows a file in the viewer, at a line if given: switches to its tab or
+ * opens one. Every way of opening a file goes through here (Problems,
+ * console links...), so navigation history can hook this single entry point.
+ */
+export function navigate(path: string, line: number | null = null, column: number | null = null) {
+  app.viewerTabs = openTab(app.viewerTabs, path, line, column);
+  app.viewerJump++;
+}
+
+export function activateViewerTab(path: string) {
+  app.viewerTabs = activateTab(app.viewerTabs, path);
+}
+
+/** Closes a viewer tab, the active one by default. */
+export function closeViewerTab(path: string | null = app.viewerTabs.active) {
+  if (path != null) app.viewerTabs = closeTab(app.viewerTabs, path);
+}
+
+/** Ctrl+Tab: the previously used viewer tab. */
+export function previousViewerTab() {
+  app.viewerTabs = previousTab(app.viewerTabs);
+}
+
+export function toggleViewerPin(path: string | null = app.viewerTabs.active) {
+  if (path != null) app.viewerTabs = togglePin(app.viewerTabs, path);
 }
 
 /** F8 / Shift+F8: next or previous problem, from anywhere in the workspace. */
@@ -326,6 +364,8 @@ export function applyOpened(o: OpenedProject) {
   const layout = sanitizeLayout(o.layout, tabsFor(o.info.provider), defaultTab(o.info.provider));
   app.tab = layout.tab;
   app.layout = { viewerSplit: layout.viewerSplit, hiddenLevels: layout.hiddenLevels, groupProblemsByFile: layout.groupProblemsByFile };
+  app.viewerTabs = restoreTabs(o.layout.viewerTabs, o.layout.activeViewerTab);
+  lastSavedLayout = "";
   app.activity = {};
   app.selectedProblem = null;
   app.problemsFilter = { source: "all", hidden: [], text: "" };
@@ -338,7 +378,7 @@ export function resetProject() {
   app.project = null;
   app.plainRoot = null;
   app.selection = null;
-  app.viewer = null;
+  app.viewerTabs = EMPTY_TABS;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };
@@ -347,11 +387,16 @@ export function resetProject() {
 }
 
 let layoutTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSavedLayout = "";
 
-/** Saves the layout of the open project, debounced (a split drag fires often). */
+/** Saves the layout and viewer tabs of the open project, debounced (a split drag fires often). */
 export function persistLayout() {
   if (!app.project) return;
-  const saved = toSaved({ ...$state.snapshot(app.layout), tab: app.tab });
+  const saved = { ...toSaved({ ...$state.snapshot(app.layout), tab: app.tab }), ...toSavedTabs(app.viewerTabs) };
+  // Recording a tab's scroll changes nothing saved: no write.
+  const json = JSON.stringify(saved);
+  if (json === lastSavedLayout) return;
+  lastSavedLayout = json;
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => void api.setLayout(saved).catch(() => {}), 400);
 }

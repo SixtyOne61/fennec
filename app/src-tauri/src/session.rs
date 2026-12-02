@@ -173,6 +173,8 @@ impl Session {
             }
             self.start_monitor(ue_project, info.root.clone());
         }
+        let mut layout = saved.layout;
+        layout.drop_missing_tabs();
         OpenedProject {
             info,
             selection,
@@ -180,7 +182,7 @@ impl Session {
             launch_args: saved.launch_args,
             muted_categories: saved.muted_categories,
             remote_enabled_in_project: remote_enabled,
-            layout: saved.layout,
+            layout,
         }
     }
 

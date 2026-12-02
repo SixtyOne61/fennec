@@ -72,6 +72,9 @@ export interface Layout {
   tab: string | null;
   hiddenLevels: Record<string, string[]>;
   groupProblemsByFile: boolean;
+  /** Viewer tabs, checked by `restoreTabs` (absent in old state files). */
+  viewerTabs?: { path: string; line: number | null; pinned: boolean }[];
+  activeViewerTab?: string | null;
 }
 
 export interface Candidate {

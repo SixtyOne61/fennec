@@ -28,6 +28,8 @@
     target: "M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
     down: "M8 3v10M4 9l4 4 4-4",
     bell: "M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14h3",
+    // Push pin, head up-right, needle down-left.
+    pin: "M9.5 1.5l5 5-1.5.5-3 3 .5 3-1 1-7-7 1-1 3 .5 3-3zM5 11l-3.5 3.5",
   };
 </script>
 

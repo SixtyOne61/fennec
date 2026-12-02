@@ -123,6 +123,8 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("next_problem", "F8"),
         ("previous_problem", "Shift+F8"),
         ("settings", "Ctrl+,"),
+        ("close_tab", "Ctrl+W"),
+        ("previous_tab", "Ctrl+Tab"),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))
@@ -210,6 +212,32 @@ pub struct Layout {
     pub hidden_levels: BTreeMap<String, Vec<String>>,
     /// Problems grouped by file.
     pub group_problems_by_file: bool,
+    /// Files open in the viewer, in tab order.
+    pub viewer_tabs: Vec<ViewerTab>,
+    /// Path of the active viewer tab.
+    pub active_viewer_tab: Option<PathBuf>,
+}
+
+/// One file viewer tab remembered per project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ViewerTab {
+    pub path: PathBuf,
+    /// Line last navigated to (1-based).
+    pub line: Option<u32>,
+    pub pinned: bool,
+}
+
+impl Layout {
+    /// Drops viewer tabs whose file no longer exists (silently, on restore).
+    pub fn drop_missing_tabs(&mut self) {
+        self.viewer_tabs.retain(|t| t.path.is_file());
+        if let Some(active) = &self.active_viewer_tab
+            && !self.viewer_tabs.iter().any(|t| same_path(&t.path, active))
+        {
+            self.active_viewer_tab = None;
+        }
+    }
 }
 
 impl Store {
@@ -433,6 +461,7 @@ mod tests {
                 tab: Some("problems".into()),
                 hidden_levels: BTreeMap::from([("editor".into(), vec!["v".into(), "l".into()])]),
                 group_problems_by_file: true,
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -444,6 +473,66 @@ mod tests {
             serde_json::from_str(r#"{"muted_categories":["LogStreaming"]}"#).unwrap();
         assert_eq!(old.layout, Layout::default());
         assert_eq!(old.muted_categories, vec!["LogStreaming"]);
+    }
+
+    #[test]
+    fn viewer_tabs_roundtrip_and_old_layouts_still_load() {
+        let (t, s) = store();
+        let root = Path::new("C:/Projects/Bastion");
+        let st = ProjectState {
+            layout: Layout {
+                viewer_split: Some(55.0),
+                viewer_tabs: vec![
+                    ViewerTab {
+                        path: "C:/Projects/Bastion/Source/A.h".into(),
+                        line: None,
+                        pinned: true,
+                    },
+                    ViewerTab {
+                        path: "C:/Projects/Bastion/Source/A.cpp".into(),
+                        line: Some(42),
+                        pinned: false,
+                    },
+                ],
+                active_viewer_tab: Some("C:/Projects/Bastion/Source/A.cpp".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        s.save_project_state(root, &st).unwrap();
+        assert_eq!(s.project_state(root), st);
+
+        // A layout written before viewer tabs existed.
+        let old: ProjectState = serde_json::from_str(
+            r#"{"launch_args":"-log","layout":{"viewerSplit":40.0,"tab":"build","hiddenLevels":{},"groupProblemsByFile":false}}"#,
+        )
+        .unwrap();
+        assert_eq!(old.layout.viewer_split, Some(40.0));
+        assert!(old.layout.viewer_tabs.is_empty());
+        assert_eq!(old.layout.active_viewer_tab, None);
+
+        // Tabs whose file is gone are dropped, with the active tab if it was one.
+        let kept = t.path().join("Kept.cpp");
+        std::fs::write(&kept, "int x;").unwrap();
+        let gone = t.path().join("Gone.cpp");
+        let mut layout = Layout {
+            viewer_tabs: vec![
+                ViewerTab {
+                    path: kept.clone(),
+                    ..Default::default()
+                },
+                ViewerTab {
+                    path: gone.clone(),
+                    ..Default::default()
+                },
+            ],
+            active_viewer_tab: Some(gone),
+            ..Default::default()
+        };
+        layout.drop_missing_tabs();
+        assert_eq!(layout.viewer_tabs.len(), 1);
+        assert_eq!(layout.viewer_tabs[0].path, kept);
+        assert_eq!(layout.active_viewer_tab, None);
     }
 
     #[cfg(windows)]

@@ -1,35 +1,66 @@
 <script lang="ts">
   import type { EditorView } from "@codemirror/view";
+  import { untrack } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
-  import { app, showError } from "../lib/state.svelte";
+  import { activateViewerTab, app, closeViewerTab, showError, toggleViewerPin } from "../lib/state.svelte";
+  import { activeTab, pathKey, setScroll } from "../lib/viewerTabs";
   import Icon from "./Icon.svelte";
 
   let host: HTMLDivElement | undefined = $state();
+  let tabBar: HTMLDivElement | undefined = $state();
+  // Only the active tab has a CodeMirror view; the others keep path, line and scroll.
   let view: EditorView | null = null;
   let loadedPath = "";
+  let lastJump = -1;
+  let loadSeq = 0;
   let truncated = $state(false);
   let error = $state("");
 
-  const target = $derived(app.viewer!);
+  const target = $derived(activeTab(app.viewerTabs));
+  const activePath = $derived(app.viewerTabs.active);
+  const jump = $derived(app.viewerJump);
 
   $effect(() => {
-    const { path, line } = target;
-    if (!host) return;
+    const path = activePath;
+    const isJump = jump !== lastJump;
+    lastJump = jump;
+    if (!host || path == null) return;
+    const switching = pathKey(path) !== pathKey(loadedPath);
+    // Leaving a tab: remember where it was scrolled to.
+    if (switching && view && loadedPath) {
+      const from = loadedPath;
+      const top = view.scrollDOM.scrollTop;
+      untrack(() => (app.viewerTabs = setScroll(app.viewerTabs, from, top)));
+    }
+    const seq = ++loadSeq;
     void (async () => {
       const cm = await import("../lib/codemirror");
-      if (path === loadedPath && view) {
-        if (line) cm.goToLine(view, line);
+      if (seq !== loadSeq) return;
+      const tab = untrack(() => activeTab(app.viewerTabs));
+      if (!tab) return;
+      if (!switching && view) {
+        if (isJump && tab.line) cm.goToLine(view, tab.line);
         return;
       }
       try {
-        const file = await api.readTextFile(path);
+        const file = await api.readTextFile(tab.path);
+        if (seq !== loadSeq) return;
         error = "";
         truncated = file.truncated;
         view?.destroy();
-        view = cm.createViewer(host!, path, file.content, line);
-        loadedPath = path;
+        // A navigation goes to its line; a tab switch restores the scroll.
+        const restore = !isJump && tab.scroll != null ? tab.scroll : null;
+        const created = cm.createViewer(host!, tab.path, file.content, restore == null ? tab.line : null);
+        view = created;
+        loadedPath = tab.path;
+        if (restore != null) requestAnimationFrame(() => (created.scrollDOM.scrollTop = restore));
       } catch (e) {
+        if (seq !== loadSeq) return;
+        view?.destroy();
+        view = null;
+        loadedPath = "";
+        truncated = false;
         error = String(e);
       }
     })();
@@ -37,33 +68,137 @@
 
   $effect(() => () => view?.destroy());
 
+  // Keep the active tab visible when the bar overflows.
+  $effect(() => {
+    void activePath;
+    tabBar?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+
   function external() {
-    api.openExternal(target.path, target.line, target.column).catch(showError);
+    if (target) api.openExternal(target.path, target.line, target.column).catch(showError);
+  }
+
+  function fileName(path: string) {
+    return path.replace(/\\/g, "/").split("/").pop() ?? path;
+  }
+
+  function onMiddle(e: MouseEvent, path: string) {
+    if (e.button === 1) {
+      e.preventDefault();
+      closeViewerTab(path);
+    }
   }
 </script>
 
 <section class="viewer">
+  <div class="tabs" role="tablist" aria-label={t("viewer.tabs")} bind:this={tabBar}>
+    {#each app.viewerTabs.tabs as tab (tab.path)}
+      {@const active = tab.path === activePath}
+      <div class="tab" class:active class:pinned={tab.pinned}>
+        <button role="tab" class="name" aria-selected={active} title={tab.path}
+          onclick={() => activateViewerTab(tab.path)}
+          onmousedown={(e) => e.button === 1 && e.preventDefault()}
+          onauxclick={(e) => onMiddle(e, tab.path)}>
+          {fileName(tab.path)}
+        </button>
+        <button class="tab-btn pin" aria-label={t(tab.pinned ? "viewer.unpin" : "viewer.pin")} title={t(tab.pinned ? "viewer.unpin" : "viewer.pin")}
+          aria-pressed={tab.pinned} onclick={() => toggleViewerPin(tab.path)}><Icon name="pin" size={12} /></button>
+        <button class="tab-btn close" aria-label={t("viewer.close")} title={t("viewer.close")}
+          onclick={() => closeViewerTab(tab.path)}><Icon name="x" size={12} /></button>
+      </div>
+    {/each}
+  </div>
   <div class="bar">
     <Icon name="file" size={14} />
-    <span class="path mono" title={target.path}>{target.path}{target.line ? `:${target.line}` : ""}</span>
+    {#if target}
+      <span class="path mono" title={target.path}>{target.path}{target.line ? `:${target.line}` : ""}</span>
+    {/if}
     <span class="tag">{t("viewer.readOnly")}</span>
     {#if truncated}<span class="sev-warning">{t("viewer.truncated")}</span>{/if}
     <span class="spacer"></span>
     <button class="btn ghost" onclick={external}><Icon name="external" size={14} />{t("viewer.openExternal")}</button>
-    <button class="btn ghost icon" aria-label={t("viewer.close")} title={t("viewer.close")} onclick={() => (app.viewer = null)}><Icon name="x" size={14} /></button>
   </div>
   {#if error}<p class="sev-error err">{error}</p>{/if}
-  <div class="host" bind:this={host}></div>
+  <div class="host" class:hidden={!!error} bind:this={host}></div>
 </section>
 
 <style>
   .viewer {
-    display: grid;
-    grid-template-rows: auto auto 1fr;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     background: var(--bg-elev);
   }
+  .tabs {
+    flex: none;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    flex: none;
+    display: flex;
+    align-items: center;
+    max-width: 240px;
+    border-right: 1px solid var(--border);
+    border-bottom: 2px solid transparent;
+    color: var(--text-muted);
+  }
+  .tab:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .tab.active {
+    background: var(--bg-elev);
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    padding: 6px 4px 5px 10px;
+    cursor: pointer;
+  }
+  .tab-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-right: 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .tab-btn:hover {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  /* The pin shows on hover, or always once pinned. */
+  .pin {
+    visibility: hidden;
+  }
+  .tab:hover .pin,
+  .tab:focus-within .pin,
+  .tab.pinned .pin {
+    visibility: visible;
+  }
+  .tab.pinned .pin {
+    color: var(--accent);
+  }
   .bar {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -91,8 +226,12 @@
     flex: 1;
   }
   .host {
+    flex: 1;
     min-height: 0;
     overflow: hidden;
+  }
+  .host.hidden {
+    display: none;
   }
   .err {
     margin: 8px 12px;
