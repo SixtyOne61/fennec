@@ -196,6 +196,7 @@ export function commands(): Command[] {
     { id: "navigate_back", label: t("action.navigate_back"), run: navigateBack, enabled: canNavigateBack },
     { id: "navigate_forward", label: t("action.navigate_forward"), run: navigateForward, enabled: canNavigateForward },
     { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder },
+    { id: "quick_open", label: t("action.quick_open"), run: () => (app.quickOpen = true), enabled: hasFolder },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },

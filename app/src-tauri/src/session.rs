@@ -7,7 +7,10 @@ use fennec_diagnostics::{
     BuildEvent, BuildLineParser, Diagnostic, DiagnosticFormat, LogVerbosity, ProblemSource,
     ProblemStore, Severity, UnrealLogParser, is_live_coding_block,
 };
-use fennec_files::{ChangeKind, FolderEntry, ProjectFiles, WatchEvent};
+use fennec_files::{
+    ChangeKind, FolderEntry, FuzzyMatch, FuzzyPicker, MAX_RECENT_FILES, MAX_RESULTS, ProjectFiles,
+    WatchEvent, touch_recent,
+};
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_settings::{Layout, ProjectState};
 use fennec_unreal::editor_process::editor_running;
@@ -65,6 +68,14 @@ struct State {
     files: Option<Arc<ProjectFiles>>,
     /// Watch events are forwarded to the window (see `watch_files`).
     files_forwarded: bool,
+    /// Recently opened files (relative), most recent first; saved in the
+    /// project state.
+    recent_files: Vec<String>,
+    /// Ctrl+P matching state while the quick open picker is shown.
+    fuzzy: Option<Arc<Mutex<FuzzyPicker>>>,
+    /// Bumped when the picker opens or closes: a picker built for an older
+    /// opening is dropped instead of stored.
+    fuzzy_generation: u64,
 }
 
 pub struct Session {
@@ -194,6 +205,7 @@ impl Session {
             s.run_mode = run_mode;
             s.launch_args = saved.launch_args.clone();
             s.files = Some(self.new_project_files(&info.root));
+            s.recent_files = saved.recent_files.clone();
         }
         *self.problems.lock().expect("problems") = ProblemStore::new();
 
@@ -226,11 +238,13 @@ impl Session {
     /// Returns the layout saved for the folder.
     pub fn open_plain(&self, root: PathBuf) -> Layout {
         self.shutdown();
-        let mut layout = self.core.store.project_state(&root).layout;
+        let saved = self.core.store.project_state(&root);
+        let mut layout = saved.layout;
         layout.drop_missing(&root);
         let mut s = self.st();
         s.project = None;
         s.files = Some(self.new_project_files(&root));
+        s.recent_files = saved.recent_files;
         s.plain_root = Some(root);
         layout
     }
@@ -255,6 +269,9 @@ impl Session {
             files.close();
         }
         s.files_forwarded = false;
+        s.recent_files.clear();
+        s.fuzzy = None;
+        s.fuzzy_generation += 1;
     }
 
     // --------------------------------------------------------------- files
@@ -304,6 +321,63 @@ impl Session {
         if let Some(files) = self.project_files() {
             files.set_exclusions(exclude, fuzzy_exclude);
         }
+    }
+
+    // ----------------------------------------------------------- quick open
+
+    /// Opens the Ctrl+P matching state: walks the project on first use
+    /// (blocking: call it off the main thread), then snapshots the fuzzy
+    /// list into `nucleo` items. Returns the number of files searched.
+    pub fn fuzzy_open(&self) -> Result<usize, String> {
+        let (files, recent, generation) = {
+            let mut s = self.st();
+            s.fuzzy = None;
+            s.fuzzy_generation += 1;
+            let files = s.files.clone().ok_or("no project")?;
+            (files, s.recent_files.clone(), s.fuzzy_generation)
+        };
+        self.watch_files();
+        let picker = files.with_fuzzy_list(|list| FuzzyPicker::new(list, &recent));
+        let len = picker.len();
+        let mut s = self.st();
+        // Closed (or reopened) while the list was being walked: drop it.
+        if s.fuzzy_generation == generation {
+            s.fuzzy = Some(Arc::new(Mutex::new(picker)));
+        }
+        Ok(len)
+    }
+
+    /// Best matches for `query` (empty: recent files). Empty when the
+    /// picker is not open.
+    pub fn fuzzy_query(&self, query: &str) -> Vec<FuzzyMatch> {
+        let Some(picker) = self.st().fuzzy.clone() else {
+            return Vec::new();
+        };
+        let mut p = picker.lock().expect("fuzzy picker");
+        p.search(query, MAX_RESULTS)
+    }
+
+    /// Frees the matching state of the picker.
+    pub fn fuzzy_close(&self) {
+        let mut s = self.st();
+        s.fuzzy = None;
+        s.fuzzy_generation += 1;
+    }
+
+    /// Records a file opened in the viewer as recently opened (ranked first
+    /// by Ctrl+P). Files outside the project are ignored.
+    pub fn record_recent_file(&self, path: &Path) {
+        let Some(rel) = self.project_files().and_then(|f| f.relative(path)) else {
+            return;
+        };
+        let recent = {
+            let mut s = self.st();
+            if !touch_recent(&mut s.recent_files, &rel, MAX_RECENT_FILES) {
+                return;
+            }
+            s.recent_files.clone()
+        };
+        self.update_project_state(|st| st.recent_files = recent);
     }
 
     fn update_project_state(&self, f: impl FnOnce(&mut ProjectState)) {

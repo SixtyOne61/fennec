@@ -78,10 +78,15 @@ if ($FuzzyList) {
   Write-Host "Files kept in the fuzzy list: $($r.files)"
   Write-Host "Walk: $($r.walk_ms) ms (median run by memory, $Runs runs)"
   Write-Host "Memory above idle: $privMb MB private bytes, $wsMb MB working set"
+  $pickerMb = [math]::Round(($r.private_picker - $r.private_after) / 1MB, 1)
+  $closedMb = [math]::Round(($r.private_closed - $r.private_after) / 1MB, 1)
+  Write-Host "Ctrl+P picker: built in $($r.picker_open_ms) ms, slowest query $($r.picker_query_ms) ms, +$pickerMb MB while open, $closedMb MB after close"
   Write-Host ""
   Write-Host "| $(Get-Date -Format yyyy-MM-dd) | $($r.files) | $($r.walk_ms) ms | $privMb MB | $wsMb MB |"
+  Write-Host "| $(Get-Date -Format yyyy-MM-dd) | $($r.files) | $($r.picker_open_ms) ms | $($r.picker_query_ms) ms | $pickerMb MB | $closedMb MB |"
   if ($Json) {
-    @{ files = $r.files; walk_ms = $r.walk_ms; private_mb = $privMb; working_set_mb = $wsMb } |
+    @{ files = $r.files; walk_ms = $r.walk_ms; private_mb = $privMb; working_set_mb = $wsMb;
+       picker_open_ms = $r.picker_open_ms; picker_query_ms = $r.picker_query_ms; picker_mb = $pickerMb; picker_closed_mb = $closedMb } |
       ConvertTo-Json | Set-Content -Encoding utf8 $Json
   }
   return

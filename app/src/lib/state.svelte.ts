@@ -108,6 +108,8 @@ export const app = $state({
   /** Build selection popover in the toolbar. */
   selectionOpen: false,
   paletteOpen: false,
+  /** Go to file (Ctrl+P) picker. */
+  quickOpen: false,
   cleanOpen: false,
   toasts: [] as Toast[],
   /** Toasts dropped or dismissed this session, newest first (memory only). */
@@ -223,6 +225,8 @@ export function navigate(path: string, line: number | null = null, column: numbe
   app.navHistory = push(app.navHistory, { path, line }, here());
   app.viewerTabs = openTab(app.viewerTabs, path, line, column);
   app.viewerJump++;
+  // Ranked first by Go to file; ignored outside the project.
+  void api.recordRecentFile(path).catch(() => {});
 }
 
 /** Line shown by the viewer for its file, set by FileViewer while it is mounted. */
@@ -483,6 +487,7 @@ export function resetProject() {
   app.selection = null;
   app.viewerTabs = EMPTY_TABS;
   app.navHistory = EMPTY_HISTORY;
+  app.quickOpen = false;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };

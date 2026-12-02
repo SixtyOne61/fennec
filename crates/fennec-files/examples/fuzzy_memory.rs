@@ -7,9 +7,10 @@
 //!
 //! Prints one JSON line: files kept, walk time, and the process's private
 //! bytes and working set before and after (watcher running, walker threads
-//! finished).
+//! finished); then the Ctrl+P picker: build time, slowest of a few typed
+//! queries, private bytes while open and after it is dropped.
 
-use fennec_files::{DEFAULT_FUZZY_EXCLUDES, ProjectFiles};
+use fennec_files::{DEFAULT_FUZZY_EXCLUDES, FuzzyPicker, MAX_RESULTS, ProjectFiles};
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -31,8 +32,31 @@ fn main() {
     std::thread::sleep(Duration::from_secs(1));
     let (private1, ws1) = memory();
 
+    // Ctrl+P picker open: nucleo items on top of the list, then freed.
+    let start = Instant::now();
+    let mut picker = files.with_fuzzy_list(|l| FuzzyPicker::new(l, &[]));
+    let open_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let mut query_ms: f64 = 0.0;
+    for q in [
+        "f",
+        "fi",
+        "fil",
+        "file",
+        "file1",
+        "file12",
+        "mod4 file12",
+        "sub3/file",
+    ] {
+        let t = Instant::now();
+        std::hint::black_box(picker.search(q, MAX_RESULTS));
+        query_ms = query_ms.max(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let (private2, _) = memory();
+    drop(picker);
+    let (private3, _) = memory();
+
     println!(
-        "{{\"files\":{count},\"walk_ms\":{walk_ms},\"private_before\":{private0},\"private_after\":{private1},\"ws_before\":{ws0},\"ws_after\":{ws1}}}"
+        "{{\"files\":{count},\"walk_ms\":{walk_ms},\"private_before\":{private0},\"private_after\":{private1},\"ws_before\":{ws0},\"ws_after\":{ws1},\"picker_open_ms\":{open_ms:.1},\"picker_query_ms\":{query_ms:.1},\"private_picker\":{private2},\"private_closed\":{private3}}}"
     );
     drop(files);
 }

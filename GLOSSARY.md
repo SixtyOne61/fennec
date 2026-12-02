@@ -13,4 +13,5 @@
 - **Exclusions**: paths left out of the tree searches and the index: `.gitignore`, `.ignore`, `.p4ignore`, default build output folders, user globs (`files.exclude`). The tree shows them dimmed.
 - **Fuzzy exclude globs**: setting `files.fuzzy_exclude` (default `*.uasset`, `*.umap`), applied to fuzzy file search only, on top of the exclusions.
 - **Fuzzy file list**: the searchable files of a project kept in memory for Ctrl+P, built on first use and updated by the watcher.
+- **Recent files**: files recently opened in the viewer (up to 50 per project, in the project state); Go to file (Ctrl+P) ranks them first and lists them for an empty query.
 - **Cloud-only file**: a OneDrive placeholder whose content is not on disk; Fennec never opens it (reading would download it).

@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import Palette from "./components/Palette.svelte";
   import Picker from "./components/Picker.svelte";
+  import QuickOpen from "./components/QuickOpen.svelte";
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Welcome from "./components/Welcome.svelte";
@@ -31,6 +32,7 @@
     if ((e.target as HTMLElement)?.closest?.("[data-capture-keys]")) return;
     if (e.key === "Escape") {
       if (app.paletteOpen) app.paletteOpen = false;
+      else if (app.quickOpen) app.quickOpen = false;
       else if (app.settingsOpen) app.settingsOpen = false;
       else if (app.picker) app.picker = null;
       return;
@@ -85,5 +87,6 @@
 
 {#if app.picker}<Picker />{/if}
 {#if app.paletteOpen}<Palette />{/if}
+{#if app.quickOpen && (app.project || app.plainRoot)}<QuickOpen />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 <Toasts />

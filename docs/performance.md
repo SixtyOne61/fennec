@@ -28,3 +28,10 @@ Measured with `scripts/measure-perf.ps1 -FuzzyList`: the `fuzzy_memory` example 
 | Date | Files kept | Walk | Private bytes above idle | Working set above idle | Machine |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-03 | 30,002 | 158 ms | 5.8 MB | 5.4 MB | Windows 11, author's workstation |
+
+The same run then opens the Ctrl+P picker (`FuzzyPicker`: one `nucleo` item per file, built from the list), times a few typed queries (top 50 results with match positions) and drops it, as closing the picker does.
+
+| Date | Files | Picker build | Slowest query | Private bytes while open | After close | Machine |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | 30,002 (generated) | 1.5 ms | 2.0 ms | +3.4 MB | -0.2 MB | Windows 11, author's workstation |
+| 2026-12-03 | 10,127 (Powerz) | 1.0 ms | 1.6 ms | +1.7 MB | +0.1 MB | Windows 11, author's workstation |

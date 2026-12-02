@@ -410,6 +410,71 @@ pub fn set_context_menu(core: Core, enabled: bool, label: String) -> Result<bool
     Ok(crate::context_menu::is_registered())
 }
 
+// ---------------------------------------------------------- quick open
+
+/// A Ctrl+P result.
+#[derive(Serialize)]
+pub struct FuzzyResult {
+    /// Relative to the project root, `/`-separated.
+    path: String,
+    /// Matched character positions in `path`.
+    indices: Vec<u32>,
+    recent: bool,
+}
+
+/// Opens the Ctrl+P matching state (walks the project on first use, off
+/// the main thread). Returns the number of files searched.
+#[tauri::command]
+pub async fn fuzzy_open(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+) -> Result<usize, String> {
+    let s = session(&window, &core, &sessions);
+    tauri::async_runtime::spawn_blocking(move || s.fuzzy_open())
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Best matches for `query` on the relative path; empty query: recent files.
+#[tauri::command]
+pub async fn fuzzy_query(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+    query: String,
+) -> Result<Vec<FuzzyResult>, String> {
+    let s = session(&window, &core, &sessions);
+    let matches = tauri::async_runtime::spawn_blocking(move || s.fuzzy_query(&query))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(matches
+        .into_iter()
+        .map(|m| FuzzyResult {
+            path: m.path,
+            indices: m.indices,
+            recent: m.recent,
+        })
+        .collect())
+}
+
+/// Frees the Ctrl+P matching state.
+#[tauri::command]
+pub fn fuzzy_close(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    session(&window, &core, &sessions).fuzzy_close();
+}
+
+/// A file was opened in the viewer: ranked first by Ctrl+P from now on.
+#[tauri::command]
+pub fn record_recent_file(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    path: PathBuf,
+) {
+    session(&window, &core, &sessions).record_recent_file(&path);
+}
+
 // --------------------------------------------------------------- files
 
 /// One entry of a folder listed for the tree.

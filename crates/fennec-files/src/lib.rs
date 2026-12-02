@@ -1,6 +1,7 @@
 //! Project files for the core navigation features: exclusions, on-demand
 //! folder listing (tree), one lazily started watcher per project, and the
-//! compact list of files fuzzy search runs over. No Tauri here.
+//! compact list of files fuzzy search runs over, and the Ctrl+P matcher
+//! ([`FuzzyPicker`]). No Tauri here.
 //!
 //! [`ProjectFiles`] is the per-project handle. Nothing is read until it is
 //! used: the tree lists folders one at a time, the fuzzy list is walked on
@@ -10,6 +11,7 @@ pub mod cloud;
 mod debounce;
 mod exclusions;
 mod file_list;
+mod fuzzy;
 mod listing;
 mod project;
 mod watcher;
@@ -17,6 +19,7 @@ mod watcher;
 pub use debounce::{Change, ChangeKind, WatchEvent};
 pub use exclusions::{DEFAULT_EXCLUDED_DIRS, DEFAULT_FUZZY_EXCLUDES, Exclusions, IGNORE_FILES};
 pub use file_list::FileList;
+pub use fuzzy::{FuzzyMatch, FuzzyPicker, MAX_RECENT_FILES, MAX_RESULTS, touch_recent};
 pub use listing::FolderEntry;
 pub use project::{ProjectFiles, SubscriptionId};
 

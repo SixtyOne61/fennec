@@ -152,6 +152,7 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("navigate_back", "Alt+Left"),
         ("navigate_forward", "Alt+Right"),
         ("toggle_sidebar", "Ctrl+B"),
+        ("quick_open", "Ctrl+P"),
         // No default key: bound in Settings by those who want one.
         ("reveal_active_file", ""),
     ]
@@ -226,6 +227,9 @@ pub struct ProjectState {
     /// Extra arguments for Play / Run, as typed (e.g. `-binnedmalloc3`).
     pub launch_args: String,
     pub layout: Layout,
+    /// Files recently opened in the viewer, most recent first: relative to
+    /// the project root, `/`-separated (Ctrl+P ranks them first).
+    pub recent_files: Vec<String>,
 }
 
 /// Workspace layout remembered per project. Values are checked by the UI;
@@ -528,6 +532,24 @@ mod tests {
         };
         s.save_project_state(root, &st).unwrap();
         assert_eq!(s.project_state(root), st);
+    }
+
+    #[test]
+    fn recent_files_roundtrip_and_old_state_files_still_load() {
+        let (_t, s) = store();
+        let root = Path::new("C:/Projects/Bastion");
+        let st = ProjectState {
+            recent_files: vec!["Source/A.h".into(), "Config/DefaultGame.ini".into()],
+            ..Default::default()
+        };
+        s.save_project_state(root, &st).unwrap();
+        assert_eq!(s.project_state(root), st);
+
+        // A state file written before recent files existed.
+        let old: ProjectState =
+            serde_json::from_str(r#"{"launch_args":"-log","layout":{"tab":"build"}}"#).unwrap();
+        assert!(old.recent_files.is_empty());
+        assert_eq!(old.launch_args, "-log");
     }
 
     #[test]

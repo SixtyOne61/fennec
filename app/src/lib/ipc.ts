@@ -164,6 +164,15 @@ export type UiEvent =
   /** Project files changed on disk; `rescan`: re-read everything cached. */
   | { type: "filesChanged"; changes: FileChange[]; rescan: boolean };
 
+/** A Ctrl+P result (`fuzzy_query`). */
+export interface FuzzyResult {
+  /** Relative to the project root, `/`-separated. */
+  path: string;
+  /** Matched character positions in `path`. */
+  indices: number[];
+  recent: boolean;
+}
+
 export type Action = { kind: "build" } | { kind: "rebuild" } | { kind: "clean" };
 export type Outcome = "started" | "liveCoding" | "askLiveCoding" | "blocked" | "focusedEditor";
 
@@ -203,6 +212,12 @@ export const api = {
     invoke<void>("open_external", { path, line, column }),
   /** Lists a folder of the open project (relative, "" = root); starts `filesChanged` events. */
   listFolder: (path: string) => invoke<TreeEntry[]>("files_list_folder", { path }),
+  /** Go to file: builds the matching state (walks the project on first use); returns the file count. */
+  fuzzyOpen: () => invoke<number>("fuzzy_open"),
+  /** Best matches on the relative path; empty query: recently opened files. */
+  fuzzyQuery: (query: string) => invoke<FuzzyResult[]>("fuzzy_query", { query }),
+  fuzzyClose: () => invoke<void>("fuzzy_close"),
+  recordRecentFile: (path: string) => invoke<void>("record_recent_file", { path }),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
   setModuleEnabled: (id: string, enabled: boolean) => invoke<ModuleView[]>("set_module_enabled", { id, enabled }),
   setModuleSetting: (id: string, key: string, value: unknown) =>
