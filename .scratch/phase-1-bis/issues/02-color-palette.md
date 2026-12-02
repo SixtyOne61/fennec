@@ -42,3 +42,5 @@ Prototype 2-3 palettes on the real Workspace (console fed with a real Unreal log
 - Remaining (author): pick the accent among blue / teal / indigo in the prototype branch `proto/palette`.
 
 2026-12-02: decided with the author: no single winner, the accent is a setting (Settings > Accent color: blue, teal, indigo; blue by default). Variants live in `app.css` as `[data-accent]` blocks and are checked by the contrast test. The prototype branch is no longer needed.
+
+2026-12-02: Klein blue added on request (IKB `#002FA7` in light, `#6F8CFF` in dark for contrast).

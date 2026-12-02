@@ -122,6 +122,7 @@ export const fr: Record<Key, string> = {
   "settings.theme": "Thème",
   "settings.accent": "Couleur d'accent",
   "settings.accent.blue": "Bleu",
+  "settings.accent.klein": "Bleu Klein",
   "settings.accent.teal": "Sarcelle",
   "settings.accent.indigo": "Indigo",
   "settings.auto": "Suivre le système",

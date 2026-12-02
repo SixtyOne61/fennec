@@ -1,6 +1,6 @@
 # Editor detection can block Unreal's log rotation
 
-Status: ready-for-human
+Status: done
 Type: task
 
 ## Problem
@@ -33,3 +33,5 @@ Needs a quick experiment: start a real editor while the monitor polls fast.
 - The remote-execution pid is not used: it needs a Python round trip every 2 s, and the process list already covers editors launched by Fennec or by hand.
 - Probe opened with `FILE_SHARE_READ | FILE_SHARE_DELETE`.
 - Remaining: the author's manual check (start a real editor while Fennec polls; the log rotates and the editor writes to the new one).
+
+2026-12-02: manual check validated by the author.

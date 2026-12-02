@@ -86,7 +86,7 @@ describe("palette contrast", () => {
 
 describe("accent variants", () => {
   it("finds the variants", () => {
-    expect(accents.map(([n]) => n)).toEqual(["blue", "teal", "indigo"]);
+    expect(accents.map(([n]) => n)).toEqual(["blue", "teal", "indigo", "klein"]);
   });
 
   for (const [name, t] of accents) {

@@ -30,7 +30,7 @@ pub struct General {
     pub language: String,
     /// `auto` (OS theme), `light` or `dark`.
     pub theme: String,
-    /// Accent color: `blue`, `teal` or `indigo`.
+    /// Accent color: `blue`, `klein`, `teal` or `indigo`.
     pub accent: String,
     pub external_editor: ExternalEditor,
     /// Explorer "Open with Fennec" entry (Windows).

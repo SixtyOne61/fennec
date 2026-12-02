@@ -120,6 +120,7 @@ export const en = {
   "settings.theme": "Theme",
   "settings.accent": "Accent color",
   "settings.accent.blue": "Blue",
+  "settings.accent.klein": "Klein blue",
   "settings.accent.teal": "Teal",
   "settings.accent.indigo": "Indigo",
   "settings.auto": "Follow system",

@@ -101,6 +101,7 @@
             <span>{t("settings.accent")}</span>
             <select bind:value={s.general.accent} onchange={save}>
               <option value="blue">{t("settings.accent.blue")}</option>
+              <option value="klein">{t("settings.accent.klein")}</option>
               <option value="teal">{t("settings.accent.teal")}</option>
               <option value="indigo">{t("settings.accent.indigo")}</option>
             </select>

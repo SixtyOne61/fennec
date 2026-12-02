@@ -102,7 +102,7 @@ export interface Settings {
   general: {
     language: "auto" | "en" | "fr";
     theme: "auto" | "light" | "dark";
-    accent: "blue" | "teal" | "indigo";
+    accent: "blue" | "klein" | "teal" | "indigo";
     external_editor: { preset: EditorPreset; command: string };
     context_menu: boolean;
   };

@@ -65,6 +65,13 @@
   --accent-soft: light-dark(#e8e9fb, #24264a);
 }
 
+:root[data-accent="klein"] {
+  /* International Klein Blue; lightened in the dark theme to stay readable. */
+  --accent: light-dark(#002fa7, #6f8cff);
+  --accent-strong: light-dark(#00247f, #91a8ff);
+  --accent-soft: light-dark(#e3e9fb, #16204a);
+}
+
 :root[data-theme="light"] {
   color-scheme: light;
 }
