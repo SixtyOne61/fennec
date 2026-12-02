@@ -60,11 +60,6 @@
           if (e.payload.type === "drop" && e.payload.paths.length) void openPath(e.payload.paths[0]);
         }),
       );
-      // Updates: silent check; only private releases for now, so failures are expected.
-      import("@tauri-apps/plugin-updater")
-        .then(({ check }) => check())
-        .then((u) => u && console.info("update available", u.version))
-        .catch(() => {});
     })();
     return () => unlisten.forEach((f) => f());
   });

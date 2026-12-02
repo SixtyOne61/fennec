@@ -4,6 +4,7 @@
   import { app, problems } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
   import ToastHistory from "./ToastHistory.svelte";
+  import { checkForUpdates, update, updateLabel } from "../lib/update.svelte";
 
   let historyOpen = $state(false);
 
@@ -80,7 +81,9 @@
     </button>
     {#if historyOpen}<ToastHistory onclose={() => (historyOpen = false)} />{/if}
   </span>
-  <span class="item faint">v{app.version}</span>
+  <button class="item faint" onclick={checkForUpdates} disabled={update.state !== "idle"} title={t("update.check")}>
+    {#if update.state !== "idle"}<Icon name="refresh" size={12} />{updateLabel()}{:else}v{app.version}{/if}
+  </button>
 </footer>
 
 <style>

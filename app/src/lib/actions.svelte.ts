@@ -2,6 +2,7 @@
 import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type Outcome } from "./ipc";
+import { checkForUpdates } from "./update.svelte";
 import { app, applyOpened, resetProject, showError, stepSelectedProblem, toast } from "./state.svelte";
 
 const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
@@ -159,6 +160,7 @@ export function commands(): Command[] {
     { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject },
     { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
+    { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },
     { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },
     { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding, enabled: unreal },

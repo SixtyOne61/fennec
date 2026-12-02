@@ -3,6 +3,7 @@
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
+  import { checkForUpdates, update, updateLabel } from "../lib/update.svelte";
   import Icon from "./Icon.svelte";
 
   const kind = (provider: string) => (provider === "unreal" ? "UE" : provider === "dotnet" ? ".NET" : "");
@@ -61,7 +62,12 @@
       </ul>
     {/if}
   </section>
-  <footer class="faint">v{app.version}</footer>
+  <footer class="faint">
+    <span>v{app.version}</span>
+    <button class="btn ghost" onclick={checkForUpdates} disabled={update.state !== "idle"}>
+      <Icon name="refresh" size={13} />{updateLabel()}
+    </button>
+  </footer>
 </main>
 
 <style>
@@ -161,6 +167,14 @@
     bottom: 12px;
     right: 16px;
     font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  footer .btn {
+    height: 24px;
+    font-size: 11px;
+    color: var(--text-muted);
   }
   @media (max-width: 760px) {
     .welcome {
