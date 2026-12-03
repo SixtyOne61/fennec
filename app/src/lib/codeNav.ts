@@ -1,0 +1,100 @@
+// Code navigation from the symbol index: go to definition (F12, Ctrl+click)
+// and the includes of a file. The text analysis is in `codeText.ts`; the
+// actions talk to Rust (`index_*` commands) and are imported only when the
+// `index` module is on and the user navigates.
+import { identifierAt, includeAt } from "./codeText";
+import { toAbsolute } from "./fileTree";
+import { t } from "./i18n.svelte";
+import { api, type IndexSymbol } from "./ipc";
+import { app, navigate, projectRoot, toast, viewerCursor, type LocationItem } from "./state.svelte";
+import { activeTab } from "./viewerTabs";
+
+function open(c: IndexSymbol) {
+  // The index counts columns from 0, the viewer from 1.
+  navigate(c.absolute, c.line, c.column + 1);
+}
+
+/**
+ * Go to the definition of what is at `column` of `lineText` in the file
+ * `path` (absolute): an `#include` opens its file, an identifier jumps to
+ * its best definition, or shows the candidates when it cannot choose.
+ */
+export async function goToDefinition(path: string, lineText: string, column: number) {
+  const include = includeAt(lineText);
+  if (include) {
+    const found = await api.indexResolveInclude(path, include);
+    if (found) navigate(found);
+    else toast({ severity: "info", title: t("codeNav.includeNotFound", { path: include }), message: "" });
+    return;
+  }
+  const id = identifierAt(lineText, column);
+  if (!id) return;
+  const found = await api.indexDefinitions(path, id.name, id.qualifier);
+  if (!found) {
+    toast({ severity: "info", title: t("codeNav.indexOff"), message: "" });
+    return;
+  }
+  if (found.candidates.length === 0) {
+    toast({ severity: "info", title: t("codeNav.notFound", { name: id.name }), message: "" });
+    return;
+  }
+  if (found.decisive) open(found.candidates[0]);
+  else app.definitionPicker = { name: id.name, candidates: found.candidates };
+}
+
+/** F12: go to the definition of what the cursor is on in the viewer. */
+export async function goToDefinitionAtCursor() {
+  const c = viewerCursor();
+  if (c) await goToDefinition(c.path, c.lineText, c.column);
+}
+
+/** A candidate of the picker was chosen. */
+export function openCandidate(c: IndexSymbol) {
+  app.definitionPicker = null;
+  open(c);
+}
+
+/** The file shown in the viewer. */
+function activeFile(): string | null {
+  return activeTab(app.viewerTabs)?.path ?? null;
+}
+
+/** Alt+O: from a header to its source file and back; asks when there are several. */
+export async function toggleHeaderSource() {
+  const file = activeFile();
+  if (!file) return;
+  const found = await api.indexCounterparts(file);
+  if (found.length === 0) {
+    toast({ severity: "info", title: t("codeNav.noCounterpart"), message: "" });
+  } else if (found.length === 1) {
+    navigate(toAbsolute(projectRoot() ?? "", found[0]));
+  } else {
+    app.locationPicker = {
+      label: t("codeNav.counterpartsLabel"),
+      items: found.map((path) => ({ path, line: null, detail: "" })),
+    };
+  }
+}
+
+/** Lists the `#include` lines that mean the active file. */
+export async function whoIncludes() {
+  const file = activeFile();
+  if (!file) return;
+  const found = await api.indexWhoIncludes(file);
+  if (!found) {
+    toast({ severity: "info", title: t("codeNav.indexOff"), message: "" });
+  } else if (found.length === 0) {
+    toast({ severity: "info", title: t("codeNav.noIncluder"), message: "" });
+  } else {
+    app.locationPicker = {
+      label: t("codeNav.whoIncludesLabel", { count: found.length }),
+      items: found.map((r) => ({ path: r.path, line: r.line, detail: r.include })),
+    };
+  }
+}
+
+/** A row of the location picker was chosen. */
+export function openLocation(item: LocationItem) {
+  app.locationPicker = null;
+  navigate(toAbsolute(projectRoot() ?? "", item.path), item.line);
+}

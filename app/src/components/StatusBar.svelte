@@ -28,6 +28,28 @@
   /** The editor Fennec started is still loading: its session is not seen yet. */
   const editorLoading = $derived(isUnreal && app.runMode === "editor" && app.run.running && !app.editor.running);
 
+  /** The symbol index, while it works (and its size once it is done). */
+  const indexLabel = $derived.by(() => {
+    const s = app.index;
+    if (!s) return null;
+    if (s.state === "paused") return t("status.indexPaused");
+    if (s.state === "indexing") {
+      return s.total > 0 ? t("status.indexing", { done: s.done, total: s.total }) : t("status.indexScanning");
+    }
+    return t("status.indexReady", { symbols: s.symbols.toLocaleString(), files: s.files.toLocaleString() });
+  });
+
+  /** The engine headers, while they are on. */
+  const engineLabel = $derived.by(() => {
+    const e = app.index?.engine;
+    if (!e) return null;
+    if (e.state === "paused") return t("status.engineIndexPaused");
+    if (e.state === "indexing") {
+      return e.total > 0 ? t("status.engineIndexing", { done: e.done, total: e.total }) : t("status.engineScanning");
+    }
+    return t("status.engineReady", { symbols: e.symbols.toLocaleString() });
+  });
+
   const stateLabel = $derived(
     app.build.running
       ? t("status.building")
@@ -62,6 +84,19 @@
           <Icon name="plug" size={13} />{t("status.enableRemote")}
         </button>
       {/if}
+    {/if}
+  {/if}
+
+  {#if indexLabel && app.index}
+    <span class="item faint" title={t("status.indexHint")}>
+      {#if app.index.state === "indexing"}<span class="spinner" aria-hidden="true"></span>{/if}
+      {indexLabel}
+    </span>
+    {#if engineLabel && app.index.engine}
+      <span class="item faint" title={t("status.engineHint")}>
+        {#if app.index.engine.state === "indexing"}<span class="spinner" aria-hidden="true"></span>{/if}
+        {engineLabel}
+      </span>
     {/if}
   {/if}
 

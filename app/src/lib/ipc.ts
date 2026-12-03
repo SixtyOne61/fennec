@@ -160,6 +160,8 @@ export interface SearchQuery {
   wholeWord: boolean;
   include: string;
   exclude: string;
+  /** Also search the engine's public headers (only when they are indexed). */
+  includeEngine?: boolean;
 }
 
 /** One line with matches; `ranges` are `[start, end)` indices into `text` (UTF-16, i.e. JS string indices). */
@@ -186,6 +188,82 @@ export interface SearchSummary {
   durationMs: number;
 }
 
+/** Progress of the symbol index (`index_status`, `indexStatus` events). */
+export interface IndexStatus {
+  state: "indexing" | "paused" | "ready";
+  /** Files parsed in the current run, out of `total` (0 while scanning). */
+  done: number;
+  total: number;
+  /** In the database; counted when ready. */
+  files: number;
+  symbols: number;
+  /** The engine headers, while they are on (same fields; no `engine`). */
+  engine?: IndexStatus | null;
+}
+
+export type SymbolKind =
+  | "class"
+  | "struct"
+  | "union"
+  | "enum"
+  | "enum_value"
+  | "namespace"
+  | "function"
+  | "method"
+  | "field"
+  | "typedef"
+  | "macro";
+
+/** A symbol of the index. `path` is relative to the project root, `/`-separated; `column` counts from 0. */
+export interface IndexSymbol {
+  /** Relative to the project root (to the engine root when `engine`). */
+  path: string;
+  /** The same, absolute: what to open. */
+  absolute: string;
+  name: string;
+  qualifiedName: string;
+  kind: SymbolKind;
+  container: string;
+  line: number;
+  column: number;
+  isDefinition: boolean;
+  /** From the engine's headers rather than the project. */
+  engine: boolean;
+}
+
+export interface IndexDefinitions {
+  /** Best first. */
+  candidates: IndexSymbol[];
+  /** Jump to the first one without asking. */
+  decisive: boolean;
+}
+
+/** A line of the project that includes a file; `path` is relative to the project root. */
+export interface IncludeRef {
+  path: string;
+  line: number;
+  /** The include as written. */
+  include: string;
+}
+
+/** A Ctrl+T result; `indices` are matched character positions in `symbol.qualifiedName`. */
+export interface IndexSymbolMatch {
+  symbol: IndexSymbol;
+  indices: number[];
+}
+
+/** A row of a file outline. */
+export interface OutlineRow {
+  /** Name without the scopes that `depth` shows. */
+  label: string;
+  kind: SymbolKind;
+  line: number;
+  /** Counts from 0. */
+  column: number;
+  depth: number;
+  isDefinition: boolean;
+}
+
 export type UiEvent =
   | { type: "lines"; pane: Pane; lines: Line[] }
   | { type: "clearPane"; pane: Pane }
@@ -199,7 +277,9 @@ export type UiEvent =
   | { type: "filesChanged"; changes: FileChange[]; rescan: boolean }
   /** Text search `id` (chosen by `api.search`'s caller) found matches / ended. */
   | { type: "searchResults"; id: number; files: FileMatches[] }
-  | { type: "searchDone"; id: number; summary: SearchSummary };
+  | { type: "searchDone"; id: number; summary: SearchSummary }
+  /** `null`: the `index` module is off or no project is open. */
+  | { type: "indexStatus"; status: IndexStatus | null };
 
 /** A Ctrl+P result (`fuzzy_query`). */
 export interface FuzzyResult {
@@ -259,6 +339,25 @@ export const api = {
   search: (id: number, query: SearchQuery) => invoke<void>("files_search", { id, query }),
   cancelSearch: () => invoke<void>("files_search_cancel"),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
+  /** `null` when the `index` module is off. */
+  indexStatus: () => invoke<IndexStatus | null>("index_status"),
+  indexRebuild: () => invoke<void>("index_rebuild"),
+  /** Where `name` used in `file` (absolute) may be defined; `qualifier` is the scope written before it. `null`: index off. */
+  indexDefinitions: (file: string, name: string, qualifier: string) =>
+    invoke<IndexDefinitions | null>("index_definitions", { file, name, qualifier }),
+  /** Go to symbol: builds the matching state; returns the number of symbols. */
+  indexSymbolsOpen: () => invoke<number>("index_symbols_open"),
+  indexSymbolsQuery: (query: string) => invoke<IndexSymbolMatch[]>("index_symbols_query", { query }),
+  indexSymbolsClose: () => invoke<void>("index_symbols_close"),
+  /** Symbols of `file` in file order; `null`: index off. */
+  indexOutline: (file: string) => invoke<OutlineRow[] | null>("index_outline", { file }),
+  /** Header/source toggle: the other files that go with `file` (relative paths, best first). */
+  indexCounterparts: (file: string) => invoke<string[]>("index_counterparts", { file }),
+  /** The `#include` lines that mean `file`; `null`: index off. */
+  indexWhoIncludes: (file: string) => invoke<IncludeRef[] | null>("index_who_includes", { file }),
+  /** The project file an `#include` in `file` means (relative path). */
+  indexResolveInclude: (file: string, include: string) =>
+    invoke<string | null>("index_resolve_include", { file, include }),
   setModuleEnabled: (id: string, enabled: boolean) => invoke<ModuleView[]>("set_module_enabled", { id, enabled }),
   setModuleSetting: (id: string, key: string, value: unknown) =>
     invoke<unknown>("set_module_setting", { id, key, value }),

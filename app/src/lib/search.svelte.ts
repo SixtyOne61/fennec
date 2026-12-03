@@ -16,6 +16,8 @@ export const search = $state({
   wholeWord: false,
   include: "",
   exclude: "",
+  /** Search the engine's public headers too; off at each start. */
+  includeEngine: false,
   showGlobs: false,
   running: false,
   /** Invalid pattern or glob, as reported by the backend. */
@@ -101,6 +103,7 @@ export async function runSearch() {
       wholeWord: search.wholeWord,
       include: search.include,
       exclude: search.exclude,
+      includeEngine: search.includeEngine,
     });
   } catch (e) {
     if (id !== currentId) return;

@@ -37,6 +37,9 @@ describe("paths", () => {
     expect(relativeTo("C:\\Projects\\Game", "C:\\Projects\\Game")).toBeNull();
     expect(toAbsolute("C:\\Projects\\Game", "Source/A.h")).toBe("C:\\Projects\\Game\\Source\\A.h");
     expect(toAbsolute("C:\\Projects\\Game\\", "")).toBe("C:\\Projects\\Game");
+    // An engine header comes absolute: kept, with backslashes.
+    expect(toAbsolute("C:\\Projects\\Game", "D:/UE/Engine/Source/Core.h")).toBe("D:\\UE\\Engine\\Source\\Core.h");
+    expect(toAbsolute("C:\\Projects\\Game", "\\\\server\\share\\A.h")).toBe("\\\\server\\share\\A.h");
   });
 
   it("recognizes binary files by extension", () => {

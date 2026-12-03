@@ -10,6 +10,7 @@
     placeholder,
     label,
     status = "",
+    hint = "",
     onpick,
     onclose,
     row,
@@ -21,6 +22,8 @@
     label: string;
     /** Shown instead of the list when it is empty (e.g. "Indexing files…"). */
     status?: string;
+    /** Always shown under the field (e.g. "Indexing in progress..."). */
+    hint?: string;
     onpick: (item: T) => void;
     onclose: () => void;
     row: Snippet<[T]>;
@@ -54,6 +57,7 @@
 <div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="modal palette" role="dialog" aria-modal="true" aria-label={label}>
     <input bind:this={input} bind:value={query} onkeydown={onKey} {placeholder} aria-label={placeholder} />
+    {#if hint}<p class="hint muted">{hint}</p>{/if}
     {#if items.length === 0 && status}
       <p class="status muted">{status}</p>
     {/if}
@@ -84,6 +88,10 @@
   }
   .status {
     margin: 10px 10px 4px;
+  }
+  .hint {
+    margin: 6px 10px 0;
+    font-size: 12px;
   }
   ul {
     list-style: none;

@@ -50,7 +50,32 @@ const theme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)" },
 });
 
-export function createViewer(parent: HTMLElement, path: string, content: string, line: number | null): EditorView {
+/**
+ * Ctrl+click (Cmd+click) on code calls `onDefinition` with the line's text
+ * and the click's offset in it.
+ */
+function ctrlClick(onDefinition: (lineText: string, column: number) => void): Extension {
+  return EditorView.domEventHandlers({
+    mousedown(e, view) {
+      if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos == null) return false;
+      const line = view.state.doc.lineAt(pos);
+      e.preventDefault();
+      onDefinition(line.text, pos - line.from);
+      return true;
+    },
+  });
+}
+
+export function createViewer(
+  parent: HTMLElement,
+  path: string,
+  content: string,
+  line: number | null,
+  column: number | null = null,
+  onDefinition?: (lineText: string, column: number) => void,
+): EditorView {
   const state = EditorState.create({
     doc: content,
     extensions: [
@@ -69,17 +94,20 @@ export function createViewer(parent: HTMLElement, path: string, content: string,
       languageFor(path),
       syntaxHighlighting(highlight),
       theme,
+      onDefinition ? ctrlClick(onDefinition) : [],
     ],
   });
   const view = new EditorView({ state, parent });
-  if (line) goToLine(view, line);
+  if (line) goToLine(view, line, column);
   return view;
 }
 
-export function goToLine(view: EditorView, line: number) {
+/** Moves the cursor to `line` (and `column`, counted from 1) and centers it. */
+export function goToLine(view: EditorView, line: number, column: number | null = null) {
   const l = view.state.doc.line(Math.min(Math.max(1, line), view.state.doc.lines));
+  const pos = l.from + (column ? Math.min(column - 1, l.length) : 0);
   view.dispatch({
-    selection: EditorSelection.cursor(l.from),
-    effects: EditorView.scrollIntoView(l.from, { y: "center" }),
+    selection: EditorSelection.cursor(pos),
+    effects: EditorView.scrollIntoView(pos, { y: "center" }),
   });
 }

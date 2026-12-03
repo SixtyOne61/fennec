@@ -25,6 +25,8 @@ import {
   api,
   type Bootstrap,
   type Candidate,
+  type IndexStatus,
+  type IndexSymbol,
   type Layout,
   type ModuleView,
   type OpenedProject,
@@ -53,6 +55,15 @@ export interface Toast {
   at?: number;
 }
 
+/** One row of the location picker: a file of the project, at a line if given. */
+export interface LocationItem {
+  /** Relative to the project root. */
+  path: string;
+  line: number | null;
+  /** Shown after the path (the include line...). */
+  detail: string;
+}
+
 export const app = $state({
   ready: false,
   version: "",
@@ -70,6 +81,8 @@ export const app = $state({
   launchArgs: "",
   mutedCategories: [] as string[],
   remoteEnabledInProject: false,
+  /** Symbol index of the open project; null when the `index` module is off. */
+  index: null as IndexStatus | null,
 
   build: { running: false, label: "" },
   run: { running: false },
@@ -104,6 +117,13 @@ export const app = $state({
   /** Back / Forward history of the window, in memory only. Changed by `navigate`, `navigateBack` and `navigateForward`. */
   navHistory: EMPTY_HISTORY as NavHistory,
   picker: null as { candidates: Candidate[]; folder: string } | null,
+  /** Go to definition could not choose: the candidates to pick from. */
+  definitionPicker: null as { name: string; candidates: IndexSymbol[] } | null,
+  /** Go to symbol (Ctrl+T) and file outline (Ctrl+Shift+O) pickers. */
+  symbolSearch: false,
+  outlineOpen: false,
+  /** Places to pick from (who includes this file, header/source). */
+  locationPicker: null as { label: string; items: LocationItem[] } | null,
   settingsOpen: false,
   /** Build selection popover in the toolbar. */
   selectionOpen: false,
@@ -234,6 +254,25 @@ let viewerPosition: () => Location | null = () => null;
 
 export function setViewerPosition(source: (() => Location | null) | null) {
   viewerPosition = source ?? (() => null);
+}
+
+/** What the viewer's cursor is on, set by FileViewer while it is mounted (F12 reads it). */
+export interface ViewerCursor {
+  path: string;
+  /** Text of the cursor's line. */
+  lineText: string;
+  /** Cursor offset in `lineText`. */
+  column: number;
+}
+
+let viewerCursorSource: () => ViewerCursor | null = () => null;
+
+export function setViewerCursor(source: (() => ViewerCursor | null) | null) {
+  viewerCursorSource = source ?? (() => null);
+}
+
+export function viewerCursor(): ViewerCursor | null {
+  return viewerCursorSource();
 }
 
 /** Where the user is: the active tab, at the line the viewer shows if known. */
@@ -436,6 +475,9 @@ export function handleBatch(events: UiEvent[]) {
       case "searchDone":
         for (const f of searchListeners) f(e);
         break;
+      case "indexStatus":
+        app.index = e.status;
+        break;
     }
   }
   for (const p of touched) app.consoleVersion[p] = consoles[p].version;
@@ -487,6 +529,7 @@ function applyLayout(saved: Layout, provider: string | undefined) {
   lastSavedLayout = "";
   app.activity = {};
   app.selectedProblem = null;
+  app.index = null;
   app.problemsFilter = { source: "all", hidden: [], text: "" };
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
@@ -501,6 +544,7 @@ export function resetProject() {
   app.viewerTabs = EMPTY_TABS;
   app.navHistory = EMPTY_HISTORY;
   app.quickOpen = false;
+  app.index = null;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };

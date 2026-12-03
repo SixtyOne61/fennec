@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
-  import { activateViewerTab, app, closeViewerTab, setViewerPosition, showError, toggleViewerPin } from "../lib/state.svelte";
+  import { activateViewerTab, app, closeViewerTab, setViewerCursor, setViewerPosition, showError, toggleViewerPin } from "../lib/state.svelte";
   import { activeTab, pathKey, setScroll } from "../lib/viewerTabs";
   import Icon from "./Icon.svelte";
 
@@ -40,7 +40,7 @@
       const tab = untrack(() => activeTab(app.viewerTabs));
       if (!tab) return;
       if (!switching && view) {
-        if (isJump && tab.line) cm.goToLine(view, tab.line);
+        if (isJump && tab.line) cm.goToLine(view, tab.line, tab.column);
         return;
       }
       try {
@@ -51,7 +51,7 @@
         view?.destroy();
         // A navigation goes to its line; a tab switch restores the scroll.
         const restore = !isJump && tab.scroll != null ? tab.scroll : null;
-        const created = cm.createViewer(host!, tab.path, file.content, restore == null ? tab.line : null);
+        const created = cm.createViewer(host!, tab.path, file.content, restore == null ? tab.line : null, tab.column, onDefinition);
         view = created;
         loadedPath = tab.path;
         if (restore != null) requestAnimationFrame(() => (created.scrollDOM.scrollTop = restore));
@@ -67,6 +67,24 @@
   });
 
   $effect(() => () => view?.destroy());
+
+  /** Ctrl+click: go to definition, with the code index loaded on first use. */
+  function onDefinition(lineText: string, column: number) {
+    if (!app.index || !loadedPath) return;
+    const path = loadedPath;
+    void import("../lib/codeNav").then((m) => m.goToDefinition(path, lineText, column)).catch(showError);
+  }
+
+  // F12 reads what the cursor is on.
+  $effect(() => {
+    setViewerCursor(() => {
+      if (!view || !loadedPath) return null;
+      const head = view.state.selection.main.head;
+      const line = view.state.doc.lineAt(head);
+      return { path: loadedPath, lineText: line.text, column: head - line.from };
+    });
+    return () => setViewerCursor(null);
+  });
 
   /**
    * The line the user is looking at, recorded in the navigation history when

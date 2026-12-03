@@ -69,8 +69,14 @@ export function relativeTo(root: string, abs: string): string | null {
   return a.slice(r.length + 1);
 }
 
-/** Absolute Windows path of `rel` under `root`. */
+/** Whether `p` is a Windows path with a drive letter or a UNC path. */
+export function isAbsolute(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}/.test(p);
+}
+
+/** Absolute Windows path of `rel` under `root`; `rel` already absolute (an engine header) is kept. */
 export function toAbsolute(root: string, rel: string): string {
+  if (isAbsolute(rel)) return rel.replace(/\//g, "\\");
   const r = root.replace(/[\\/]+$/, "");
   return rel ? `${r}\\${rel.replace(/\//g, "\\")}` : r;
 }

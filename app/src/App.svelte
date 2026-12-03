@@ -4,6 +4,10 @@
   import { onMount } from "svelte";
   import Palette from "./components/Palette.svelte";
   import Picker from "./components/Picker.svelte";
+  import DefinitionPicker from "./components/DefinitionPicker.svelte";
+  import LocationPicker from "./components/LocationPicker.svelte";
+  import Outline from "./components/Outline.svelte";
+  import SymbolSearch from "./components/SymbolSearch.svelte";
   import QuickOpen from "./components/QuickOpen.svelte";
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import Toasts from "./components/Toasts.svelte";
@@ -33,6 +37,10 @@
     if (e.key === "Escape") {
       if (app.paletteOpen) app.paletteOpen = false;
       else if (app.quickOpen) app.quickOpen = false;
+      else if (app.symbolSearch) app.symbolSearch = false;
+      else if (app.outlineOpen) app.outlineOpen = false;
+      else if (app.definitionPicker) app.definitionPicker = null;
+      else if (app.locationPicker) app.locationPicker = null;
       else if (app.settingsOpen) app.settingsOpen = false;
       else if (app.picker) app.picker = null;
       return;
@@ -88,5 +96,9 @@
 {#if app.picker}<Picker />{/if}
 {#if app.paletteOpen}<Palette />{/if}
 {#if app.quickOpen && (app.project || app.plainRoot)}<QuickOpen />{/if}
+{#if app.symbolSearch && app.index}<SymbolSearch />{/if}
+{#if app.outlineOpen && app.index}<Outline />{/if}
+{#if app.definitionPicker}<DefinitionPicker />{/if}
+{#if app.locationPicker}<LocationPicker />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 <Toasts />

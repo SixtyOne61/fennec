@@ -2,6 +2,7 @@
   // Search view: text search in the project's files. Results are
   // virtualized (only visible rows are in the DOM): up to 10,000 matches.
   import { t } from "../lib/i18n.svelte";
+  import { app } from "../lib/state.svelte";
   import {
     absolute,
     allCollapsed,
@@ -145,6 +146,12 @@
         </button>
       {/if}
     </div>
+    {#if app.index?.engine}
+      <label class="engine-option">
+        <input type="checkbox" bind:checked={search.includeEngine} onchange={() => void runSearch()} />
+        <span>{t("search.includeEngine")}</span>
+      </label>
+    {/if}
     {#if search.showGlobs}
       <label>
         <span class="faint">{t("search.include")}</span>
@@ -297,6 +304,11 @@
   }
   .spacer {
     flex: 1;
+  }
+  .engine-option {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
   }
   label {
     display: flex;
