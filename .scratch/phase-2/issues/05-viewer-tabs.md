@@ -1,6 +1,6 @@
 # Viewer tabs
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Spec: "Viewer tabs and history". Decided 2026-12-01/02. Independent of 01-04: every file opening (Problems, tree, Ctrl+P, search) goes through the tabs once they exist.

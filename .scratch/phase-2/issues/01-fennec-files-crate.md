@@ -1,6 +1,6 @@
 # Crate `fennec-files`: exclusions, folder listing, watcher, fuzzy file list
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Spec: `.scratch/phase-2/spec.md`, sections "Code layout", "Exclusions", "Unreal assets", "Memory use", "File watching". Decided 2026-12-01/02.

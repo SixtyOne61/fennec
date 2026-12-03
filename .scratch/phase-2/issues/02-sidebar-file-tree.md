@@ -1,6 +1,6 @@
 # Sidebar and Files view
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01
 

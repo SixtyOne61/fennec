@@ -1,6 +1,6 @@
 # Back / Forward navigation history
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 05
 
