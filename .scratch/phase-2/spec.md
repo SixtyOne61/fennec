@@ -7,7 +7,7 @@ Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wi
 ## Deliveries
 
 - **2a (v0.4)**: left sidebar, file tree, fuzzy file search, text search, viewer tabs and history. No symbol index.
-- **2b (v0.5)**: C++ symbol index (module `index`), go to definition, who includes this file, header/source toggle, go to symbol, file outline.
+- **2b (v0.5)**: C++ symbol index (module `index`), go to definition, who includes this file, header/source toggle, go to symbol, file outline, optional engine headers. **Delivered** (tickets 07 to 14 in `.scratch/phase-2/issues/`), waiting for the author's validation in daily use before the release.
 - **2c (v0.6)**: C# symbols. Started only once 2b is in daily use.
 
 ## Goals
@@ -163,6 +163,10 @@ Added to `scripts/measure-perf.ps1` and `docs/performance.md`:
 ## 2a delivery
 
 Tickets in `.scratch/phase-2/issues/` (01 to 06), one commit each on `main`, validated by the author in daily use on Bastion, Sandbox, SpaceL and Powerz. v0.4 is released once all six are validated. 2b tickets are written after 2a ships.
+
+## 2b delivery
+
+Tickets 07 to 14 in `.scratch/phase-2/issues/`. Measured on the author's workstation (see `docs/performance.md`): SpaceL (277 C++ files) indexes in 0.8 s, reopens in 35 ms, go to definition takes under 8 ms; the engine headers of `Powerz_UE5.7` (24,748 headers, 789,658 symbols, 140 MB) take 32 to 125 s once. Left for the author: the idle RAM of the whole app with a project open and indexed (Fennec cannot be measured while another instance runs), and v0.5.0 with the `release` skill.
 
 ## 2c: C# symbols
 

@@ -48,3 +48,26 @@ Measured with the `text_search` example of `fennec-files` (`cargo run --release 
 | 2026-12-03 | no match | 9,869 | 0 | – | 2.7 s | idem |
 
 About 2.2 s of the total is the walk itself (290k entries, measured with an include glob matching nothing).
+
+## Symbol index (phase 2b)
+
+Targets (spec phase 2, "Performance targets"): full index of SpaceL < 5 s, open with an up-to-date index (navigation ready) < 300 ms, go to definition < 50 ms, idle RAM of an Unreal project open and indexed < 250 MB (whole process tree). The engine headers index has no threshold: it is measured and reported.
+
+Measured with `scripts/measure-perf.ps1 -Index` (the `index_project` and `index_engine` examples of `fennec-index`, release build, 2 parsing threads, a temporary database, one run each, warm file cache, on the author's workstation, 2026-12-03). "Slowest definition" is the worst of three lookups of go to definition, including the include graph walk. The peak is the working set of the measuring process.
+
+| Date | C++ files | Full index | Reopen (up to date) | Slowest definition | Database | Peak RAM |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | 277 (SpaceL) | 0.8 s | 35 ms | 3.5 ms | 3.1 MB | 42 MB |
+| 2026-12-03 | 1,082 (SpaceL with its `.claude/worktrees/` copies) | 6.7 s | 85 ms | 4.3 ms | 8.6 MB | 49 MB |
+
+SpaceL now holds 277 C++ files, not the ~555 the spec counted; the folder also contains full copies of the project under `.claude/worktrees/` (805 more files), which Fennec indexes like any other folder: leave them out with `.claude/worktrees/` in the `files.exclude` setting. With the copies the index takes 6.7 s, a little over the target, which was set for the project alone (about 6 ms per file here, so ~3.3 s for 555 files). Reopening with an up-to-date index compares file sizes and dates and parses nothing (`0 files parsed`).
+
+Engine headers (`Powerz_UE5.7`, `Public/` and `Classes/` of `Engine/Source` and `Engine/Plugins`, 24,748 of its 80,435 headers):
+
+| Date | Headers | Symbols | First build | Database | Reopen (frozen) | Ctrl+T snapshot | Peak RAM |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | 24,748 | 789,658 | 125 s cold disk cache, 32 s warm | 140 MB | 9 ms | 1.4 s | 293 MB |
+
+The engine is indexed once per engine build and then not looked at again, so the cost is paid once; progress shows in the status bar and turning the option off stops it. Two things to know: the peak RAM is the whole process while it builds and then builds the Ctrl+T list, and the first Ctrl+T with the engine attached takes about 1.4 s to build its list of 694,082 distinct names (without the engine it is a few milliseconds).
+
+**Not measured yet:** the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed. Fennec refuses a second instance, so it cannot be measured while another Fennec is running: close it, then `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`.

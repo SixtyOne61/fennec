@@ -15,11 +15,22 @@
   then the `fuzzy_memory` example of fennec-files walks it with the
   watcher running and reports how much its own memory grew.
 
+  With -Index, measures instead the symbol index (spec phase 2b): the
+  `index_project` example of fennec-index indexes -IndexProject into a
+  temporary database with 2 threads (target: < 5 s for SpaceL), reopens it
+  (target: < 300 ms with an up-to-date index) and times go to definition
+  (target: < 50 ms). With -Engine <folder that contains Engine/>, the
+  `index_engine` example also indexes the public headers of that engine,
+  and reports time, database size and the peak memory of the process.
+  The idle memory of an Unreal project open and indexed (target: < 250 MB)
+  is the normal mode with -Open <project> and the default idle time.
+
 .EXAMPLE
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open C:\Projects\Game
   ./scripts/measure-perf.ps1 -FuzzyList
   ./scripts/measure-perf.ps1 -FuzzyList -FuzzyProject C:\Projects\Powerz
+  ./scripts/measure-perf.ps1 -Index -IndexProject C:\Projects\SpaceL -Engine D:\Powerz\Engine\Windows
 #>
 param(
   [string]$Exe = "target/release/fennec.exe",
@@ -28,6 +39,13 @@ param(
   [string]$Json = "",
   [int]$Runs = 3,
   [switch]$FuzzyList,
+  [switch]$Index,
+  # Project to index with -Index.
+  [string]$IndexProject = "",
+  # Folder that contains Engine/, to index its public headers with -Index.
+  [string]$Engine = "",
+  # `file:name[:qualifier]` lookups timed with -Index (paths relative to the project).
+  [string[]]$Lookups = @(),
   # Project to walk with -FuzzyList; default: the generated one.
   [string]$FuzzyProject = ""
 )
@@ -88,6 +106,48 @@ if ($FuzzyList) {
     @{ files = $r.files; walk_ms = $r.walk_ms; private_mb = $privMb; working_set_mb = $wsMb;
        picker_open_ms = $r.picker_open_ms; picker_query_ms = $r.picker_query_ms; picker_mb = $pickerMb; picker_closed_mb = $closedMb } |
       ConvertTo-Json | Set-Content -Encoding utf8 $Json
+  }
+  return
+}
+
+# Runs an example, returns its JSON line, and the peak working set it reached.
+function Invoke-Example([string]$Name, [string[]]$ExampleArgs) {
+  $exe = "target/release/examples/$Name.exe"
+  $out = Join-Path ([System.IO.Path]::GetTempPath()) "fennec-$Name-$PID.txt"
+  $p = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList $ExampleArgs -RedirectStandardOutput $out -NoNewWindow -PassThru
+  $peak = 0
+  while (-not $p.HasExited) {
+    try { $p.Refresh(); if ($p.PeakWorkingSet64 -gt $peak) { $peak = $p.PeakWorkingSet64 } } catch {}
+    Start-Sleep -Milliseconds 100
+  }
+  $text = Get-Content $out
+  Remove-Item $out -ErrorAction SilentlyContinue
+  $text | Where-Object { $_ -notlike "JSON *" } | ForEach-Object { Write-Host $_ }
+  $json = ($text | Where-Object { $_ -like "JSON *" } | Select-Object -Last 1)
+  if (-not $json) { throw "$Name printed no result" }
+  return @{ Data = ($json.Substring(5) | ConvertFrom-Json); PeakMb = [math]::Round($peak / 1MB, 0) }
+}
+
+if ($Index) {
+  if (-not $IndexProject -and -not $Engine) { throw "-Index needs -IndexProject and/or -Engine" }
+  cargo build --release -q -p fennec-index --examples
+  if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+  $date = Get-Date -Format yyyy-MM-dd
+  if ($IndexProject) {
+    $project = (Resolve-Path $IndexProject).Path
+    $r = Invoke-Example "index_project" (@("`"$project`"") + $Lookups)
+    $d = $r.Data
+    Write-Host ""
+    Write-Host "Project: $project ($($d.files) files, $($d.symbols) symbols, $($d.threads) threads)"
+    Write-Host "| $date | $($d.files) | $([math]::Round($d.full_ms / 1000, 1)) s | $($d.reopen_ms) ms | $($d.definition_ms) ms | $($d.db_kb) KB | $($r.PeakMb) MB |"
+  }
+  if ($Engine) {
+    $engine = (Resolve-Path $Engine).Path
+    $r = Invoke-Example "index_engine" @("`"$engine`"")
+    $d = $r.Data
+    Write-Host ""
+    Write-Host "Engine: $engine ($($d.files) headers, $($d.symbols) symbols, $($d.threads) threads)"
+    Write-Host "| $date | $($d.files) | $($d.build_s) s | $($d.db_mb) MB | $($d.reopen_ms) ms | $($d.snapshot_ms) ms | $($r.PeakMb) MB |"
   }
   return
 }
