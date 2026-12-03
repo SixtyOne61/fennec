@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { build, canRun, closeProject, play, stop } from "../lib/actions.svelte";
+  import { build, canRun, closeProject, play, stop, toggleSidebar } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
   import { app } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
@@ -18,6 +18,18 @@
 </script>
 
 <header class="toolbar">
+  {#if app.project || app.plainRoot}
+    <button
+      class="btn ghost icon sidebar-toggle"
+      class:on={app.layout.sidebarVisible}
+      aria-pressed={app.layout.sidebarVisible}
+      title={t("action.toggle_sidebar") + key("toggle_sidebar")}
+      aria-label={t("action.toggle_sidebar")}
+      onclick={toggleSidebar}
+    >
+      <Icon name="sidebar" />
+    </button>
+  {/if}
   {#if info}
     <div class="project" title={info.file}>
       <span class="name">{info.name}</span>
@@ -92,6 +104,12 @@
 />
 
 <style>
+  .sidebar-toggle {
+    margin-left: -6px;
+  }
+  .sidebar-toggle.on {
+    color: var(--accent);
+  }
   .toolbar {
     display: flex;
     align-items: center;
