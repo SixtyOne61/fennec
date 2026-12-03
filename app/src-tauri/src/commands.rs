@@ -363,6 +363,11 @@ pub fn set_module_enabled(
             s.sync_index();
         }
     }
+    if id == fennec_ai::MODULE_ID {
+        // Enabling is the consent to download what the checked options
+        // need; disabling deletes the whole `ai` folder.
+        core.sync_ai(enabled);
+    }
     Ok(module_views(&core))
 }
 
@@ -387,7 +392,35 @@ pub fn set_module_setting(
             s.sync_index();
         }
     }
+    if id == fennec_ai::MODULE_ID
+        && (key == fennec_ai::settings::SEMANTIC_SEARCH || key == fennec_ai::settings::EXPLANATIONS)
+    {
+        // Checked: download what it needs. Unchecked: delete what no
+        // option needs any more.
+        core.sync_ai(v == Value::Bool(true));
+    }
     Ok(v)
+}
+
+/// Install state of the `ai` module: each option ready or not, bytes to
+/// download or freed, the download in progress. Updates come as
+/// `ai-install` events.
+#[tauri::command]
+pub fn ai_install_status(core: Core) -> fennec_ai::InstallStatus {
+    core.ai.status()
+}
+
+/// Downloads what the checked options miss (after a failure or a cancel,
+/// or a new pinned version).
+#[tauri::command]
+pub fn ai_download(core: Core) {
+    core.sync_ai(true);
+}
+
+/// Stops the download in progress; it resumes where it stopped next time.
+#[tauri::command]
+pub fn ai_cancel_download(core: Core) {
+    core.ai.cancel();
 }
 
 /// Progress of the symbol index of this window's project; `None` when the

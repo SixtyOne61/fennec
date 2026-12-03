@@ -6,7 +6,19 @@
 //! ([ADR-0009](../../docs/adr/0009-int8-vectors-in-sqlite.md)). No Tauri here.
 //!
 //! Disabled, the module holds nothing: no thread, no process, no file.
+//! Its only network access is the download of the pinned assets, after the
+//! user checked an option.
 
+pub mod assets;
+mod download;
+mod install;
+mod layout;
 mod module;
+#[cfg(test)]
+mod test_server;
 
+pub use assets::{ASSETS, Asset, AssetKind, EMBEDDING_MODEL, Feature, LLAMA_SERVER};
+pub use download::DownloadError;
+pub use install::{FeatureStatus, InstallStatus, Installer, Progress, Wanted, cleanup};
+pub use layout::AiDir;
 pub use module::{AiModule, AiOptions, MODULE_ID, options_from, settings};

@@ -189,6 +189,17 @@ export interface SearchSummary {
   durationMs: number;
 }
 
+/** An option of the `ai` module that needs downloaded files. */
+export type AiFeature = "semantic_search" | "explanations";
+
+/** Install state of the `ai` module (`ai_install_status`, `ai-install` events). */
+export interface AiInstallStatus {
+  features: { feature: AiFeature; wanted: boolean; ready: boolean; frees: number; toDownload: number }[];
+  progress: { asset: string; done: number; total: number; step: "download" | "verify" | "extract" } | null;
+  error: string | null;
+  pendingDeletes: number;
+}
+
 /** Progress of the symbol index (`index_status`, `indexStatus` events). */
 export interface IndexStatus {
   state: "indexing" | "paused" | "ready";
@@ -370,6 +381,11 @@ export const api = {
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   forgetRecent: (path: string) => invoke<RecentProject[]>("forget_recent", { path }),
   setContextMenu: (enabled: boolean, label: string) => invoke<boolean>("set_context_menu", { enabled, label }),
+  ai: {
+    installStatus: () => invoke<AiInstallStatus>("ai_install_status"),
+    download: () => invoke<void>("ai_download"),
+    cancelDownload: () => invoke<void>("ai_cancel_download"),
+  },
   unreal: {
     openAsset: (asset: string) => invoke<void>("unreal_open_asset", { asset }),
     liveCoding: () => invoke<Outcome>("unreal_live_coding"),

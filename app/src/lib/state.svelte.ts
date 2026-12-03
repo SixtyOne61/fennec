@@ -23,6 +23,7 @@ import {
 import { stepProblem, visibleOrder } from "./problems";
 import {
   api,
+  type AiInstallStatus,
   type Bootstrap,
   type Candidate,
   type IndexStatus,
@@ -83,6 +84,8 @@ export const app = $state({
   remoteEnabledInProject: false,
   /** Symbol index of the open project; null when the `index` module is off. */
   index: null as IndexStatus | null,
+  /** Downloads of the `ai` module; null until `lib/ai.svelte` is loaded (module on). */
+  aiInstall: null as AiInstallStatus | null,
 
   build: { running: false, label: "" },
   run: { running: false },

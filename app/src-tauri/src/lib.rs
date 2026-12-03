@@ -90,6 +90,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            crate::core::set_app_handle(app.handle().clone());
+            Ok(())
+        })
         .manage(core)
         .manage(Sessions::default())
         .on_page_load(move |webview, payload| {
@@ -150,6 +154,9 @@ pub fn run() {
             commands::index_symbols_query,
             commands::index_symbols_close,
             commands::index_outline,
+            commands::ai_install_status,
+            commands::ai_download,
+            commands::ai_cancel_download,
             commands::save_settings,
             commands::forget_recent,
             commands::set_context_menu,

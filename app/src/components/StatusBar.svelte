@@ -2,11 +2,15 @@
   import { enableRemoteInProject } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
   import { app, problems } from "../lib/state.svelte";
+  import { statusLabel } from "../lib/aiInstall";
   import Icon from "./Icon.svelte";
   import ToastHistory from "./ToastHistory.svelte";
   import { checkForUpdates, update, updateLabel } from "../lib/update.svelte";
 
   let historyOpen = $state(false);
+
+  /** Download of the `ai` module in progress (shared by every window). */
+  const aiLabel = $derived(statusLabel(app.aiInstall, t));
 
   /** Problems, filtered on crashes. */
   function showCrashes() {
@@ -98,6 +102,13 @@
         {engineLabel}
       </span>
     {/if}
+  {/if}
+
+  {#if aiLabel}
+    <span class="item faint" title={t("ai.status.hint")}>
+      <span class="spinner" aria-hidden="true"></span>
+      {aiLabel}
+    </span>
   {/if}
 
   <span class="spacer"></span>

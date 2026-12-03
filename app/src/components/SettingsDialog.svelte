@@ -59,6 +59,7 @@
     }
     try {
       app.modules = await api.setModuleEnabled(m.manifest.id, !m.enabled);
+      if (m.manifest.id === "ai" && !m.enabled) void import("../lib/ai.svelte").then((a) => a.startAi());
     } catch (e) {
       showError(e);
     }
@@ -188,6 +189,11 @@
                   {@const label = t(`modules.${m.manifest.id}.${f.key}`)}
                   {#if f.kind.type === "bool"}
                     <label class="check"><input type="checkbox" checked={m.values[f.key] === true} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.checked)} />{label}</label>
+                    {#if m.manifest.id === "ai" && (f.key === "semantic_search" || f.key === "explanations")}
+                      {#await import("../modules/ai/AiOptionStatus.svelte") then AiOptionStatus}
+                        <AiOptionStatus.default feature={f.key} />
+                      {/await}
+                    {/if}
                   {:else if f.kind.type === "choice"}
                     <label class="field">
                       <span>{label}</span>

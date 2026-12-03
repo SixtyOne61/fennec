@@ -8,8 +8,20 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+/// Set once the Tauri app exists: AI install progress is broadcast to every
+/// window through it.
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+pub fn set_app_handle(handle: AppHandle) {
+    let _ = APP_HANDLE.set(handle);
+}
+
+/// Event carrying a `fennec_ai::InstallStatus`, sent to every window.
+pub const AI_INSTALL_EVENT: &str = "ai-install";
 
 /// Delay before discovery is tried again after a failure.
 const DISCOVERY_RETRY: Duration = Duration::from_secs(30);
@@ -22,6 +34,8 @@ pub struct AppCore {
     remote: Mutex<Discovery>,
     /// Path a new window must open, by window label.
     pub pending_open: Mutex<HashMap<String, PathBuf>>,
+    /// Downloads and clean-up of the `ai` module (shared by every window).
+    pub ai: fennec_ai::Installer,
 }
 
 impl AppCore {
@@ -48,8 +62,12 @@ impl AppCore {
             unreal_options,
             remote: Mutex::new(Discovery::default()),
             pending_open: Mutex::new(HashMap::new()),
+            ai: new_ai_installer(),
         };
         core.sync_unreal_options();
+        // At startup only clean-up (an option unchecked while a file was in
+        // use, an older pinned version): downloads wait for the user.
+        core.sync_ai(false);
         core
     }
 
@@ -74,6 +92,24 @@ impl AppCore {
         self.unreal_options
             .remote_execution
             .store(on, Ordering::Relaxed);
+    }
+
+    /// What the `ai` module and its options ask for.
+    pub fn ai_wanted(&self) -> fennec_ai::Wanted {
+        let registry = self.registry.lock().expect("registry");
+        let on = registry.is_enabled(fennec_ai::MODULE_ID);
+        let options = registry
+            .settings(fennec_ai::MODULE_ID)
+            .map(fennec_ai::options_from)
+            .unwrap_or_default();
+        fennec_ai::Wanted::from_options(on, &options)
+    }
+
+    /// Applies the `ai` module state: deletes what is no longer needed and,
+    /// with `download`, fetches what is missing (the user just checked an
+    /// option, or asked to retry).
+    pub fn sync_ai(&self, download: bool) {
+        self.ai.sync(self.ai_wanted(), download);
     }
 
     /// Starts editor discovery on first use. `None` if the port is unavailable;
@@ -110,6 +146,17 @@ impl AppCore {
         *s = Settings { modules, ..new };
         self.store.save_settings(&s).map_err(|e| e.to_string())
     }
+}
+
+fn new_ai_installer() -> fennec_ai::Installer {
+    let dir = fennec_ai::AiDir::system().unwrap_or_else(|| {
+        fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai"))
+    });
+    fennec_ai::Installer::new(dir, fennec_ai::ASSETS, |status| {
+        if let Some(handle) = APP_HANDLE.get() {
+            let _ = handle.emit(AI_INSTALL_EVENT, status);
+        }
+    })
 }
 
 /// Editor discovery, started lazily, with a back-off after a failure.

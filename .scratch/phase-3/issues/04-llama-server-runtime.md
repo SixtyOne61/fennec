@@ -14,4 +14,5 @@ Spec: "Runtime", "Memory". [ADR-0008](../../../docs/adr/0008-local-llama-server-
 - Embedding server flags (ticket 01): `--embedding --pooling mean --parallel 2 -b 2048 -ub 2048 -c 4096`.
 - Idle unload: the process is killed after `idle_unload_minutes` without a request (0 = never), on project close, when the module or the option is disabled, and on Fennec exit.
 - Status bar: "Loading AI model..." during load, an error with its reason if the launch or a request fails. A crashed process is relaunched by the next request; Fennec never goes down with it.
+- Install (ticket 03): before a launch, if `Installer::status()` says the option is not ready, start `sync_ai(true)` and report "Downloading the AI model" instead of failing; the binary is `AiDir::server_exe(&LLAMA_SERVER)`. After a process stops, call `sync_ai(false)` so files that were in use (an unchecked option) get deleted.
 - Tests: with a fake server binary (launch, ready, idle kill, crash then relaunch); the command line built from the settings (fit target, no `-ngl`, key file).

@@ -17,7 +17,7 @@
   import { setLanguage } from "./lib/i18n.svelte";
   import { api } from "./lib/ipc";
   import { actionFor } from "./lib/keys";
-  import { app, applyBootstrap, handleBatch, showError } from "./lib/state.svelte";
+  import { app, applyBootstrap, handleBatch, moduleEnabled, showError } from "./lib/state.svelte";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
   $effect(() => {
@@ -66,6 +66,7 @@
       try {
         const boot = await api.bootstrap();
         applyBootstrap(boot);
+        if (moduleEnabled("ai")) void import("./lib/ai.svelte").then((m) => m.startAi());
         await api.subscribe(handleBatch);
         if (boot.pendingPath) await openPath(boot.pendingPath);
       } catch (e) {
