@@ -244,6 +244,54 @@ impl VectorStore {
         self.remove(&ids)
     }
 
+    /// Moves chunks whose text did not change but whose lines did (code
+    /// added above them): `(id, start_line, end_line)`.
+    pub fn set_lines(&mut self, moves: &[(i64, u32, u32)]) -> rusqlite::Result<()> {
+        if moves.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        {
+            let mut set = tx.prepare_cached(
+                "UPDATE chunks SET start_line = ?2, end_line = ?3 WHERE id = ?1",
+            )?;
+            for &(id, start, end) in moves {
+                set.execute(params![id, start, end])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Deletes every chunk and vector, and the `prepared` mark; the file
+    /// stays (another connection may have it open).
+    pub fn clear(&mut self) -> rusqlite::Result<()> {
+        self.conn.execute_batch(
+            "BEGIN;
+             DELETE FROM chunks; DELETE FROM blocks; DELETE FROM free;
+             DELETE FROM meta WHERE key = 'prepared';
+             COMMIT;
+             VACUUM;",
+        )
+    }
+
+    /// Whether a first pass over the project completed (then updates run by
+    /// themselves).
+    pub fn is_prepared(&self) -> rusqlite::Result<bool> {
+        self.conn
+            .query_row("SELECT 1 FROM meta WHERE key = 'prepared'", [], |_| Ok(()))
+            .optional()
+            .map(|r| r.is_some())
+    }
+
+    pub fn set_prepared(&mut self) -> rusqlite::Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('prepared', '1')",
+                [],
+            )
+            .map(|_| ())
+    }
+
     /// The [`TOP_K`] chunks closest to `query` (a normalized vector),
     /// scanning every block from disk.
     pub fn search(&self, query: &[f32]) -> rusqlite::Result<Vec<Hit>> {

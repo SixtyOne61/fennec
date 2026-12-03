@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatSize, optionHint, percent, runtimeLabel, statusLabel } from "./aiInstall";
-import type { AiInstallStatus } from "./ipc";
+import { formatEta, formatSize, optionHint, percent, runtimeLabel, semanticLabel, statusLabel } from "./aiInstall";
+import type { AiInstallStatus, SemanticStatus } from "./ipc";
 
 const t = (key: string, vars: Record<string, string | number> = {}) =>
   key + (Object.keys(vars).length ? " " + JSON.stringify(vars) : "");
@@ -62,5 +62,50 @@ describe("runtimeLabel", () => {
     });
     expect(runtimeLabel({ role: "embeddings", state: "ready" }, t)).toBeNull();
     expect(runtimeLabel(null, t)).toBeNull();
+  });
+});
+
+describe("formatEta", () => {
+  it("uses seconds, minutes, then hours and minutes", () => {
+    expect(formatEta(0.2, t)).toBe('duration.seconds {"n":1}');
+    expect(formatEta(59, t)).toBe('duration.seconds {"n":59}');
+    expect(formatEta(600, t)).toBe('duration.minutes {"n":10}');
+    expect(formatEta(3900, t)).toBe('duration.hours {"h":1,"m":"05"}');
+  });
+});
+
+describe("semanticLabel", () => {
+  const sem = (over: Partial<SemanticStatus>): SemanticStatus => ({
+    state: "ready",
+    prepared: true,
+    done: 0,
+    total: 0,
+    chunks: 0,
+    ...over,
+  });
+
+  it("offers to prepare, and to retry after a failure", () => {
+    expect(semanticLabel(null, t)).toBeNull();
+    expect(semanticLabel(sem({ state: "notPrepared", prepared: false }), t)).toEqual({ text: "semantic.prepare", prepare: true });
+    expect(semanticLabel(sem({ state: "failed", error: "boom" }), t)).toEqual({
+      text: "semantic.failed",
+      error: "boom",
+      prepare: true,
+    });
+  });
+
+  it("shows nothing once up to date", () => {
+    expect(semanticLabel(sem({}), t)).toBeNull();
+  });
+
+  it("shows progress, then the time left, with a cancel button", () => {
+    expect(semanticLabel(sem({ state: "running" }), t)).toEqual({ text: "semantic.comparing", busy: true, cancel: true });
+    const running = semanticLabel(sem({ state: "running", done: 64, total: 1000 }), t);
+    expect(running?.text).toBe('semantic.running {"done":"64","total":"1,000"}'.replace("1,000", (1000).toLocaleString()));
+    expect(running?.cancel).toBe(true);
+    const eta = semanticLabel(sem({ state: "running", done: 64, total: 1000, etaSeconds: 120 }), t);
+    expect(eta?.text).toContain("semantic.runningEta");
+    expect(eta?.text).toContain("duration.minutes");
+    expect(semanticLabel(sem({ state: "paused" }), t)).toEqual({ text: "semantic.paused", cancel: true });
   });
 });

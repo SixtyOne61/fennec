@@ -1,8 +1,9 @@
 <script lang="ts">
   import { enableRemoteInProject } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { app, problems } from "../lib/state.svelte";
-  import { runtimeLabel, statusLabel } from "../lib/aiInstall";
+  import { app, problems, showError } from "../lib/state.svelte";
+  import { runtimeLabel, semanticLabel, statusLabel } from "../lib/aiInstall";
+  import { api } from "../lib/ipc";
   import Icon from "./Icon.svelte";
   import ToastHistory from "./ToastHistory.svelte";
   import { checkForUpdates, update, updateLabel } from "../lib/update.svelte";
@@ -13,6 +14,8 @@
   const aiLabel = $derived(statusLabel(app.aiInstall, t));
   /** The embedding server loading, or why it failed. */
   const aiRuntime = $derived(runtimeLabel(app.aiRuntime, t));
+  /** Semantic search: "Prepare" while never done, progress while it works. */
+  const semantic = $derived(semanticLabel(app.semantic, t));
 
   /** Problems, filtered on crashes. */
   function showCrashes() {
@@ -106,6 +109,28 @@
     {/if}
   {/if}
 
+  {#if semantic}
+    {#if semantic.prepare}
+      <button
+        class="item link"
+        class:sev-error={!!semantic.error}
+        onclick={() => api.semanticPrepare().catch(showError)}
+        title={semantic.error ?? t("semantic.prepareHint")}
+      >
+        {semantic.text}
+      </button>
+    {:else}
+      <span class="item faint" title={t("semantic.hint")}>
+        {#if semantic.busy}<span class="spinner" aria-hidden="true"></span>{/if}
+        {semantic.text}
+        {#if semantic.cancel}
+          <button class="item cancel" onclick={() => api.semanticCancel().catch(showError)} title={t("semantic.cancel")} aria-label={t("semantic.cancel")}>
+            <Icon name="x" size={11} />
+          </button>
+        {/if}
+      </span>
+    {/if}
+  {/if}
   {#if aiRuntime}
     <span class="item" class:faint={!aiRuntime.error} class:sev-error={!!aiRuntime.error} title={aiRuntime.error ?? t("ai.runtime.hint")}>
       {#if !aiRuntime.error}<span class="spinner" aria-hidden="true"></span>{/if}
@@ -190,6 +215,12 @@
   }
   .link {
     color: var(--accent) !important;
+  }
+  .cancel {
+    opacity: 0.7;
+  }
+  .cancel:hover {
+    opacity: 1;
   }
   .ok {
     color: var(--ok);

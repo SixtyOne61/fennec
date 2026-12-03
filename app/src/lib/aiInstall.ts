@@ -1,6 +1,6 @@
 // Texts of the `ai` module install state: pure, so they are unit tested.
 
-import type { AiFeature, AiInstallStatus, AiRuntimeState } from "./ipc";
+import type { AiFeature, AiInstallStatus, AiRuntimeState, SemanticStatus } from "./ipc";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -48,4 +48,49 @@ export function statusLabel(status: AiInstallStatus | null, t: T): string | null
   if (step === "extract") return t("ai.status.extracting");
   if (step === "verify") return t("ai.status.verifying");
   return t("ai.status.downloading", { percent: percent(status) ?? 0 });
+}
+
+/** "45 s", "12 min", "1 h 05 min". */
+export function formatEta(seconds: number, t: T): string {
+  if (seconds < 60) return t("duration.seconds", { n: Math.max(1, Math.round(seconds)) });
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return t("duration.minutes", { n: minutes });
+  return t("duration.hours", { h: Math.floor(minutes / 60), m: String(minutes % 60).padStart(2, "0") });
+}
+
+/** What the status bar shows of semantic search, and what clicking does. */
+export interface SemanticLabel {
+  text: string;
+  /** Work in progress (a spinner). */
+  busy?: boolean;
+  /** The item is a button that prepares (or retries) the first pass. */
+  prepare?: boolean;
+  /** A cancel button follows the text. */
+  cancel?: boolean;
+  error?: string;
+}
+
+export function semanticLabel(status: SemanticStatus | null, t: T): SemanticLabel | null {
+  if (!status) return null;
+  switch (status.state) {
+    case "notPrepared":
+      return { text: t("semantic.prepare"), prepare: true };
+    case "failed":
+      return { text: t("semantic.failed"), error: status.error, prepare: true };
+    case "ready":
+      return null;
+    case "waiting":
+      return { text: t("semantic.waiting"), busy: true, cancel: true };
+    case "paused":
+      return { text: t("semantic.paused"), cancel: true };
+    case "needsModel":
+      return { text: t("semantic.needsModel"), busy: true, cancel: true };
+    case "running": {
+      if (status.total === 0) return { text: t("semantic.comparing"), busy: true, cancel: true };
+      const progress = t("semantic.running", { done: status.done.toLocaleString(), total: status.total.toLocaleString() });
+      const text =
+        status.etaSeconds == null ? progress : t("semantic.runningEta", { progress, eta: formatEta(status.etaSeconds, t) });
+      return { text, busy: true, cancel: true };
+    }
+  }
 }

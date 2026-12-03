@@ -298,6 +298,11 @@ impl Index {
         self.inner.parsed_last.load(Ordering::SeqCst)
     }
 
+    /// Whether nothing is queued or being parsed (cheaper than `status`).
+    pub fn is_up_to_date(&self) -> bool {
+        self.inner.pending.load(Ordering::SeqCst) == 0
+    }
+
     /// Blocks until the index is up to date (tests, measurements).
     pub fn wait_until_ready(&self, timeout: Duration) -> bool {
         let end = Instant::now() + timeout;

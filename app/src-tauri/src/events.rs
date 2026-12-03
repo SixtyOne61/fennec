@@ -125,6 +125,11 @@ pub enum UiEvent {
     IndexStatus {
         status: Option<IndexStatus>,
     },
+    /// Progress of the semantic search vectors; `None` when they are off
+    /// or no project is open.
+    SemanticStatus {
+        status: Option<fennec_ai::SemanticStatus>,
+    },
     /// Something the user should know or act on (`key` is an i18n key).
     Notice {
         key: String,
@@ -237,6 +242,15 @@ fn coalesce(batch: Vec<UiEvent>) -> Vec<UiEvent> {
                 {
                     Some(i) => out[i] = UiEvent::IndexStatus { status },
                     None => out.push(UiEvent::IndexStatus { status }),
+                }
+            }
+            UiEvent::SemanticStatus { status } => {
+                match out
+                    .iter()
+                    .position(|e| matches!(e, UiEvent::SemanticStatus { .. }))
+                {
+                    Some(i) => out[i] = UiEvent::SemanticStatus { status },
+                    None => out.push(UiEvent::SemanticStatus { status }),
                 }
             }
             UiEvent::ProblemsCleared { .. } => {

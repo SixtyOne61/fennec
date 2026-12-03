@@ -29,6 +29,7 @@ import {
   type Candidate,
   type IndexStatus,
   type IndexSymbol,
+  type SemanticStatus,
   type Layout,
   type ModuleView,
   type OpenedProject,
@@ -85,6 +86,8 @@ export const app = $state({
   remoteEnabledInProject: false,
   /** Symbol index of the open project; null when the `index` module is off. */
   index: null as IndexStatus | null,
+  /** Semantic search vectors of the open project; null when off. */
+  semantic: null as SemanticStatus | null,
   /** Downloads of the `ai` module; null until `lib/ai.svelte` is loaded (module on). */
   aiInstall: null as AiInstallStatus | null,
   /** Last state of the embedding server; null until it is first used. */
@@ -486,6 +489,9 @@ export function handleBatch(events: UiEvent[]) {
       case "indexStatus":
         app.index = e.status;
         break;
+      case "semanticStatus":
+        app.semantic = e.status;
+        break;
     }
   }
   for (const p of touched) app.consoleVersion[p] = consoles[p].version;
@@ -538,10 +544,24 @@ function applyLayout(saved: Layout, provider: string | undefined) {
   app.activity = {};
   app.selectedProblem = null;
   app.index = null;
+  refreshSemantic();
   app.problemsFilter = { source: "all", hidden: [], text: "" };
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
   for (const p of ["build", "run", "editor"] as Pane[]) app.consoleVersion[p] = consoles[p].version;
+}
+
+/** Reads the semantic search state once (its first event may come before
+ * the window applied the project). Later changes come as events. */
+function refreshSemantic() {
+  const generation = projectGeneration;
+  app.semantic = null;
+  api
+    .semanticStatus()
+    .then((s) => {
+      if (generation === projectGeneration && app.semantic == null) app.semantic = s;
+    })
+    .catch(() => {});
 }
 
 export function resetProject() {
@@ -553,6 +573,7 @@ export function resetProject() {
   app.navHistory = EMPTY_HISTORY;
   app.quickOpen = false;
   app.index = null;
+  app.semantic = null;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.build = { running: false, label: "" };
   app.run = { running: false };

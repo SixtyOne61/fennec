@@ -86,6 +86,13 @@ struct State {
     fuzzy_generation: u64,
     /// Symbol index of the project, while the `index` module is on.
     index: Option<Arc<Index>>,
+    /// Semantic search vectors, while the index and the `ai` module with
+    /// its semantic search option are on.
+    semantic: Option<Arc<fennec_ai::EmbeddingPipeline>>,
+    /// A build / a Play or Run started by Fennec is running: embedding
+    /// waits (it would compete for the GPU and the CPU).
+    building: bool,
+    playing: bool,
     /// Ctrl+T matching state while the symbol picker is shown.
     symbol_picker: Option<Arc<Mutex<SymbolPicker>>>,
     /// Like `fuzzy_generation`, for the symbol picker.
@@ -290,13 +297,19 @@ impl Session {
         s.run = None;
         s.pending_play = None;
         s.alerted.clear();
-        // Before the files: the index follows their watcher.
+        // Before the files: the index and the vectors follow their watcher.
+        let had_semantic = s.semantic.take().is_some();
         let had_index = s.index.take().is_some();
+        s.building = false;
+        s.playing = false;
         if let Some(files) = s.files.take() {
             files.close();
         }
         if had_index {
             self.bus.send(UiEvent::IndexStatus { status: None });
+        }
+        if had_semantic {
+            self.bus.send(UiEvent::SemanticStatus { status: None });
         }
         s.files_forwarded = false;
         s.recent_files.clear();
@@ -408,6 +421,86 @@ impl Session {
                 self.bus.send(UiEvent::IndexStatus { status: None });
             }
             (false, None) => {}
+        }
+        self.sync_semantic();
+    }
+
+    // ------------------------------------------------------ semantic search
+
+    /// Starts or stops the semantic search pipeline to match the `ai`
+    /// module, its semantic search option and the index. Started, it only
+    /// updates a store prepared before; the first pass waits for "Prepare".
+    pub fn sync_semantic(&self) {
+        let wanted = self
+            .core
+            .ai_wanted()
+            .features
+            .contains(&fennec_ai::Feature::SemanticSearch);
+        let (files, index, current) = {
+            let s = self.st();
+            (s.files.clone(), s.index.clone(), s.semantic.is_some())
+        };
+        match (wanted, files, index, current) {
+            (true, Some(files), Some(index), false) => {
+                let store = fennec_ai::vectors::vectors_path(self.core.ai.dir(), files.root());
+                let bus = self.bus.clone();
+                let core = Arc::downgrade(&self.core);
+                let started = fennec_ai::EmbeddingPipeline::for_project(
+                    files.clone(),
+                    index,
+                    Arc::new(self.core.ai_embeddings.clone()),
+                    &store,
+                    move |status| {
+                        bus.send(UiEvent::SemanticStatus {
+                            status: Some(status.clone()),
+                        });
+                    },
+                    // The model was deleted or never downloaded: download it
+                    // (the status bar shows the progress); the pass resumes.
+                    move || {
+                        if let Some(core) = core.upgrade() {
+                            core.sync_ai(true);
+                        }
+                    },
+                );
+                match started {
+                    Ok(pipeline) => {
+                        let status = pipeline.status();
+                        let mut s = self.st();
+                        pipeline.set_paused(s.building || s.playing);
+                        s.semantic = Some(Arc::new(pipeline));
+                        drop(s);
+                        self.bus.send(UiEvent::SemanticStatus {
+                            status: Some(status),
+                        });
+                    }
+                    Err(e) => eprintln!("{}: semantic search unavailable: {e}", files.root().display()),
+                }
+            }
+            (true, Some(_), Some(_), true) => {}
+            (_, _, _, true) => {
+                self.st().semantic = None;
+                self.bus.send(UiEvent::SemanticStatus { status: None });
+            }
+            _ => {}
+        }
+    }
+
+    /// The semantic search pipeline, while it is on.
+    pub fn semantic(&self) -> Option<Arc<fennec_ai::EmbeddingPipeline>> {
+        self.st().semantic.clone()
+    }
+
+    fn set_busy(&self, building: Option<bool>, playing: Option<bool>) {
+        let mut s = self.st();
+        if let Some(b) = building {
+            s.building = b;
+        }
+        if let Some(p) = playing {
+            s.playing = p;
+        }
+        if let Some(semantic) = &s.semantic {
+            semantic.set_paused(s.building || s.playing);
         }
     }
 
@@ -640,6 +733,7 @@ impl Session {
         if let Some(index) = self.index() {
             index.set_paused(paused);
         }
+        self.set_busy(Some(paused), None);
     }
 
     // ----------------------------------------------------------- quick open
@@ -1113,6 +1207,7 @@ impl Session {
                     );
                     me.add_problem(ProblemSource::Run, d, None);
                 }
+                me.set_busy(None, Some(false));
                 // Let the tail read the last lines, then stop it.
                 let tail = me.st().run_tail.take();
                 if let Some(flag) = tail {
@@ -1125,6 +1220,7 @@ impl Session {
         })
         .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
         self.st().run = Some(handle);
+        self.set_busy(None, Some(true));
         self.bus.send(UiEvent::Process {
             pane: Pane::Run,
             running: true,

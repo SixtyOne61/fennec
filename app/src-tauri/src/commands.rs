@@ -370,6 +370,10 @@ pub fn set_module_enabled(
     }
     if id == fennec_ai::MODULE_ID {
         core.sync_ai_runtime();
+        // Before the clean-up: the store must be closed to be deleted.
+        for s in sessions.all() {
+            s.sync_semantic();
+        }
         // Enabling is the consent to download what the checked options
         // need; disabling deletes the whole `ai` folder.
         core.sync_ai(enabled);
@@ -400,6 +404,9 @@ pub fn set_module_setting(
     }
     if id == fennec_ai::MODULE_ID {
         core.sync_ai_runtime();
+        for s in sessions.all() {
+            s.sync_semantic();
+        }
     }
     if id == fennec_ai::MODULE_ID
         && (key == fennec_ai::settings::SEMANTIC_SEARCH || key == fennec_ai::settings::EXPLANATIONS)
@@ -710,6 +717,43 @@ pub async fn index_outline(
             })
             .collect()
     }))
+}
+
+/// Progress of the semantic search vectors of this window's project; `None`
+/// when they are off (no index, or the `ai` option unchecked).
+#[tauri::command]
+pub fn semantic_status(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Option<fennec_ai::SemanticStatus> {
+    session(&window, &core, &sessions)
+        .semantic()
+        .map(|p| p.status())
+}
+
+/// "Prepare semantic search": the first pass (or its resumption).
+#[tauri::command]
+pub fn semantic_prepare(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    if let Some(p) = session(&window, &core, &sessions).semantic() {
+        p.prepare();
+    }
+}
+
+/// "Rebuild semantic search": deletes the vectors and starts again.
+#[tauri::command]
+pub fn semantic_rebuild(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    if let Some(p) = session(&window, &core, &sessions).semantic() {
+        p.rebuild();
+    }
+}
+
+/// Stops the pass after the current batch; "Prepare" resumes it.
+#[tauri::command]
+pub fn semantic_cancel(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
+    if let Some(p) = session(&window, &core, &sessions).semantic() {
+        p.cancel();
+    }
 }
 
 /// "Rebuild index": empties the database and indexes the project again.

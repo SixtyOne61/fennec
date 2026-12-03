@@ -218,6 +218,21 @@ export interface IndexStatus {
   engine?: IndexStatus | null;
 }
 
+/** Semantic search vectors of the project (`semantic_status`, `semanticStatus` events). */
+export interface SemanticStatus {
+  state: "notPrepared" | "waiting" | "running" | "paused" | "needsModel" | "ready" | "failed";
+  /** A first pass completed once: updates then run by themselves. */
+  prepared: boolean;
+  /** Chunks embedded in the current run, out of `total` (0 while comparing). */
+  done: number;
+  total: number;
+  /** Seconds left, once the rate is known. */
+  etaSeconds?: number;
+  /** Chunks stored. */
+  chunks: number;
+  error?: string;
+}
+
 export type SymbolKind =
   | "class"
   | "struct"
@@ -298,7 +313,9 @@ export type UiEvent =
   | { type: "searchResults"; id: number; files: FileMatches[] }
   | { type: "searchDone"; id: number; summary: SearchSummary }
   /** `null`: the `index` module is off or no project is open. */
-  | { type: "indexStatus"; status: IndexStatus | null };
+  | { type: "indexStatus"; status: IndexStatus | null }
+  /** `null`: semantic search is off (no index, or its `ai` option unchecked) or no project is open. */
+  | { type: "semanticStatus"; status: SemanticStatus | null };
 
 /** A Ctrl+P result (`fuzzy_query`). */
 export interface FuzzyResult {
@@ -361,6 +378,11 @@ export const api = {
   /** `null` when the `index` module is off. */
   indexStatus: () => invoke<IndexStatus | null>("index_status"),
   indexRebuild: () => invoke<void>("index_rebuild"),
+  /** `null` when semantic search is off. */
+  semanticStatus: () => invoke<SemanticStatus | null>("semantic_status"),
+  semanticPrepare: () => invoke<void>("semantic_prepare"),
+  semanticRebuild: () => invoke<void>("semantic_rebuild"),
+  semanticCancel: () => invoke<void>("semantic_cancel"),
   /** Where `name` used in `file` (absolute) may be defined; `qualifier` is the scope written before it. `null`: index off. */
   indexDefinitions: (file: string, name: string, qualifier: string) =>
     invoke<IndexDefinitions | null>("index_definitions", { file, name, qualifier }),
