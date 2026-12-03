@@ -271,6 +271,10 @@ impl Session {
 
     /// Stops background work tied to the project. A running editor or game
     /// is left alone; builds are stopped.
+    pub fn core(&self) -> &Arc<AppCore> {
+        &self.core
+    }
+
     pub fn shutdown(&self) {
         self.searches.cancel();
         let mut s = self.st();

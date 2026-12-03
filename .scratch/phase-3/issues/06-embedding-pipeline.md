@@ -15,3 +15,4 @@ Spec: "Schedule".
 - Command "Rebuild semantic search" deletes the project's vectors and starts the first pass again.
 - The runtime's idle delay counts from the last batch, not from the start of the pass.
 - Tests: first pass and incremental update on a temp project with a fake embedder, pause and resume, cancel and resume, rebuild.
+- From ticket 04: embed through `AppCore::ai_embeddings` (`ModelServer::embed`). On `RuntimeError::NotInstalled`, call `sync_ai(true)` and show the download progress instead of an error. On `Exited`, retry the batch once (the next request relaunches the server).

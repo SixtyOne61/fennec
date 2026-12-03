@@ -43,9 +43,11 @@ tree-sitter-cpp = "0.23"
 tree-sitter-c-sharp = "0.24"
 # Downloads of the `ai` module: the same HTTP stack, crypto provider and zip
 # reader as the updater, so nothing new is built.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
+# Random API key of each llama-server launch.
+getrandom = "0.3"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 socket2 ={ version = "0.6", features = ["all"] }
 

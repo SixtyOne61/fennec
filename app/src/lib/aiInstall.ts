@@ -1,6 +1,6 @@
 // Texts of the `ai` module install state: pure, so they are unit tested.
 
-import type { AiFeature, AiInstallStatus } from "./ipc";
+import type { AiFeature, AiInstallStatus, AiRuntimeState } from "./ipc";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -32,6 +32,13 @@ export function optionHint(status: AiInstallStatus, feature: AiFeature, t: T, lo
   if (f.ready) return t("ai.hint.frees", { size: formatSize(f.frees, t, locale) });
   if (status.progress) return "";
   return t("ai.hint.missing", { size: formatSize(f.toDownload, t, locale) });
+}
+
+/** Status bar text of the embedding server: loading, or why it failed. */
+export function runtimeLabel(state: AiRuntimeState | null, t: T): { text: string; error?: string } | null {
+  if (state?.state === "loading") return { text: t("ai.runtime.loading") };
+  if (state?.state === "failed") return { text: t("ai.runtime.failed"), error: state.reason };
+  return null;
 }
 
 /** Status bar text while something is downloaded or prepared, else null. */

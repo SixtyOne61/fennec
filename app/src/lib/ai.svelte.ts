@@ -2,7 +2,7 @@
 // is on. Follows the install state broadcast by the backend.
 
 import { listen } from "@tauri-apps/api/event";
-import { api, type AiInstallStatus } from "./ipc";
+import { api, type AiInstallStatus, type AiRuntimeState } from "./ipc";
 import { app, showError } from "./state.svelte";
 
 let started = false;
@@ -13,6 +13,7 @@ export async function startAi(): Promise<void> {
   started = true;
   try {
     await listen<AiInstallStatus>("ai-install", (e) => (app.aiInstall = e.payload));
+    await listen<AiRuntimeState>("ai-runtime", (e) => (app.aiRuntime = e.payload));
     app.aiInstall = await api.ai.installStatus();
   } catch (e) {
     started = false;

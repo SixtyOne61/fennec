@@ -200,6 +200,11 @@ export interface AiInstallStatus {
   pendingDeletes: number;
 }
 
+/** State of an AI server (`ai-runtime` events). */
+export type AiRuntimeState =
+  | { role: "embeddings"; state: "stopped" | "loading" | "ready" }
+  | { role: "embeddings"; state: "failed"; reason: string };
+
 /** Progress of the symbol index (`index_status`, `indexStatus` events). */
 export interface IndexStatus {
   state: "indexing" | "paused" | "ready";

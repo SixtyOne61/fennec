@@ -12,6 +12,8 @@ directories.workspace = true
 fennec-core.workspace = true
 fennec-files.workspace = true
 fennec-index.workspace = true
+fennec-runner.workspace = true
+getrandom.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -19,6 +21,13 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 zip.workspace = true
+
+# A stand-in for llama-server, for the runtime tests only (not bundled).
+[[bin]]
+name = "fake-llama-server"
+path = "tests/support/fake_llama_server.rs"
+test = false
+doc = false
 
 [dev-dependencies]
 tempfile.workspace = true

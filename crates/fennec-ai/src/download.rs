@@ -47,15 +47,28 @@ pub struct Target<'a> {
 /// The HTTP client for the downloads: system proxy, rustls with the ring
 /// provider (the one the updater installs too).
 pub fn client() -> Result<reqwest::blocking::Client, reqwest::Error> {
+    builder()
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(60))
+        .build()
+}
+
+/// The HTTP client for a local `llama-server`: never through a proxy, no
+/// timeout by default (each request sets its own).
+pub fn local_client() -> Result<reqwest::blocking::Client, reqwest::Error> {
+    builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(None)
+        .build()
+}
+
+fn builder() -> reqwest::blocking::ClientBuilder {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // Fails only if another thread installed one first: fine either way.
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    reqwest::blocking::Client::builder()
-        .user_agent(concat!("Fennec/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(60))
-        .build()
+    reqwest::blocking::Client::builder().user_agent(concat!("Fennec/", env!("CARGO_PKG_VERSION")))
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

@@ -30,8 +30,13 @@ impl Sessions {
     }
 
     pub fn remove(&self, label: &str) {
-        if let Some(s) = self.0.lock().expect("sessions").remove(label) {
+        let removed = self.0.lock().expect("sessions").remove(label);
+        if let Some(s) = removed {
             s.shutdown();
+            // The AI servers serve every window: stopped with the last project.
+            if self.all().iter().all(|s| s.project_root().is_none()) {
+                s.core().stop_ai_servers();
+            }
         }
     }
 
@@ -364,6 +369,7 @@ pub fn set_module_enabled(
         }
     }
     if id == fennec_ai::MODULE_ID {
+        core.sync_ai_runtime();
         // Enabling is the consent to download what the checked options
         // need; disabling deletes the whole `ai` folder.
         core.sync_ai(enabled);
@@ -391,6 +397,9 @@ pub fn set_module_setting(
         for s in sessions.all() {
             s.sync_index();
         }
+    }
+    if id == fennec_ai::MODULE_ID {
+        core.sync_ai_runtime();
     }
     if id == fennec_ai::MODULE_ID
         && (key == fennec_ai::settings::SEMANTIC_SEARCH || key == fennec_ai::settings::EXPLANATIONS)

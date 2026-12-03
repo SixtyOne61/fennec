@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSize, optionHint, percent, statusLabel } from "./aiInstall";
+import { formatSize, optionHint, percent, runtimeLabel, statusLabel } from "./aiInstall";
 import type { AiInstallStatus } from "./ipc";
 
 const t = (key: string, vars: Record<string, string | number> = {}) =>
@@ -50,5 +50,17 @@ describe("progress", () => {
     expect(statusLabel(null, t)).toBeNull();
     const extracting = status({ progress: { asset: "x", done: 3, total: 3, step: "extract" } });
     expect(statusLabel(extracting, t)).toBe("ai.status.extracting");
+  });
+});
+
+describe("runtimeLabel", () => {
+  it("shows loading and failures only", () => {
+    expect(runtimeLabel({ role: "embeddings", state: "loading" }, t)).toEqual({ text: "ai.runtime.loading" });
+    expect(runtimeLabel({ role: "embeddings", state: "failed", reason: "exit code 3" }, t)).toEqual({
+      text: "ai.runtime.failed",
+      error: "exit code 3",
+    });
+    expect(runtimeLabel({ role: "embeddings", state: "ready" }, t)).toBeNull();
+    expect(runtimeLabel(null, t)).toBeNull();
   });
 });

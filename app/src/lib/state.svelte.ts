@@ -24,6 +24,7 @@ import { stepProblem, visibleOrder } from "./problems";
 import {
   api,
   type AiInstallStatus,
+  type AiRuntimeState,
   type Bootstrap,
   type Candidate,
   type IndexStatus,
@@ -86,6 +87,8 @@ export const app = $state({
   index: null as IndexStatus | null,
   /** Downloads of the `ai` module; null until `lib/ai.svelte` is loaded (module on). */
   aiInstall: null as AiInstallStatus | null,
+  /** Last state of the embedding server; null until it is first used. */
+  aiRuntime: null as AiRuntimeState | null,
 
   build: { running: false, label: "" },
   run: { running: false },

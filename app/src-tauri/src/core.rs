@@ -36,6 +36,8 @@ pub struct AppCore {
     pub pending_open: Mutex<HashMap<String, PathBuf>>,
     /// Downloads and clean-up of the `ai` module (shared by every window).
     pub ai: fennec_ai::Installer,
+    /// The embedding `llama-server`, launched by the first request.
+    pub ai_embeddings: fennec_ai::ModelServer,
 }
 
 impl AppCore {
@@ -63,7 +65,11 @@ impl AppCore {
             remote: Mutex::new(Discovery::default()),
             pending_open: Mutex::new(HashMap::new()),
             ai: new_ai_installer(),
+            ai_embeddings: new_embedding_server(),
         };
+        // Key files left by a Fennec that did not exit cleanly.
+        fennec_ai::clear_stale_keys(core.ai.dir());
+        core.sync_ai_runtime();
         core.sync_unreal_options();
         // At startup only clean-up (an option unchecked while a file was in
         // use, an older pinned version): downloads wait for the user.
@@ -112,6 +118,33 @@ impl AppCore {
         self.ai.sync(self.ai_wanted(), download);
     }
 
+    /// Applies the `ai` settings to the servers: the idle delay at once, the
+    /// VRAM margin at the next launch; stops a server whose option is off.
+    /// Its files are deleted once it has exited (`ServerEvent::Exited`).
+    pub fn sync_ai_runtime(&self) {
+        let options = self
+            .registry
+            .lock()
+            .expect("registry")
+            .settings(fennec_ai::MODULE_ID)
+            .map(fennec_ai::options_from)
+            .unwrap_or_default();
+        self.ai_embeddings
+            .set_options(fennec_ai::ServerOptions::from_settings(&options));
+        if !self
+            .ai_wanted()
+            .features
+            .contains(&fennec_ai::Feature::SemanticSearch)
+        {
+            self.ai_embeddings.stop();
+        }
+    }
+
+    /// Stops every AI server (no project open any more).
+    pub fn stop_ai_servers(&self) {
+        self.ai_embeddings.stop();
+    }
+
     /// Starts editor discovery on first use. `None` if the port is unavailable;
     /// after a failure, discovery is tried again at most every 30 s.
     pub fn remote(&self) -> Option<Arc<RemoteExecution>> {
@@ -155,6 +188,40 @@ fn new_ai_installer() -> fennec_ai::Installer {
     fennec_ai::Installer::new(dir, fennec_ai::ASSETS, |status| {
         if let Some(handle) = APP_HANDLE.get() {
             let _ = handle.emit(AI_INSTALL_EVENT, status);
+        }
+    })
+}
+
+/// Event carrying the state of an AI server (`fennec_ai::ServerState` plus
+/// its `role`), sent to every window.
+pub const AI_RUNTIME_EVENT: &str = "ai-runtime";
+
+#[derive(serde::Serialize, Clone)]
+struct AiRuntimeEvent {
+    role: fennec_ai::Role,
+    #[serde(flatten)]
+    state: fennec_ai::ServerState,
+}
+
+fn new_embedding_server() -> fennec_ai::ModelServer {
+    let dir = fennec_ai::AiDir::system().unwrap_or_else(|| {
+        fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai"))
+    });
+    fennec_ai::ModelServer::embeddings(dir, fennec_ai::ServerOptions::default(), |event| {
+        match event {
+            fennec_ai::ServerEvent::Log(role, line) => eprintln!("[llama-server {}] {line}", role.name()),
+            fennec_ai::ServerEvent::State(role, state) => {
+                if let Some(handle) = APP_HANDLE.get() {
+                    let _ = handle.emit(AI_RUNTIME_EVENT, AiRuntimeEvent { role, state });
+                }
+            }
+            // Files it held (an option unchecked meanwhile) can go now.
+            fennec_ai::ServerEvent::Exited(_) => {
+                if let Some(handle) = APP_HANDLE.get() {
+                    use tauri::Manager;
+                    handle.state::<Arc<AppCore>>().sync_ai(false);
+                }
+            }
         }
     })
 }

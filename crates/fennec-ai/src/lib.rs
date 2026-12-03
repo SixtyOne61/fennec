@@ -14,6 +14,7 @@ mod download;
 mod install;
 mod layout;
 mod module;
+mod runtime;
 #[cfg(test)]
 mod test_server;
 
@@ -22,3 +23,7 @@ pub use download::DownloadError;
 pub use install::{FeatureStatus, InstallStatus, Installer, Progress, Wanted, cleanup};
 pub use layout::AiDir;
 pub use module::{AiModule, AiOptions, MODULE_ID, options_from, settings};
+pub use runtime::{
+    Endpoint, ModelServer, Role, RuntimeError, ServerEvent, ServerOptions, ServerState,
+    clear_stale_keys, is_notable, server_args,
+};

@@ -2,7 +2,7 @@
   import { enableRemoteInProject } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
   import { app, problems } from "../lib/state.svelte";
-  import { statusLabel } from "../lib/aiInstall";
+  import { runtimeLabel, statusLabel } from "../lib/aiInstall";
   import Icon from "./Icon.svelte";
   import ToastHistory from "./ToastHistory.svelte";
   import { checkForUpdates, update, updateLabel } from "../lib/update.svelte";
@@ -11,6 +11,8 @@
 
   /** Download of the `ai` module in progress (shared by every window). */
   const aiLabel = $derived(statusLabel(app.aiInstall, t));
+  /** The embedding server loading, or why it failed. */
+  const aiRuntime = $derived(runtimeLabel(app.aiRuntime, t));
 
   /** Problems, filtered on crashes. */
   function showCrashes() {
@@ -104,6 +106,12 @@
     {/if}
   {/if}
 
+  {#if aiRuntime}
+    <span class="item" class:faint={!aiRuntime.error} class:sev-error={!!aiRuntime.error} title={aiRuntime.error ?? t("ai.runtime.hint")}>
+      {#if !aiRuntime.error}<span class="spinner" aria-hidden="true"></span>{/if}
+      {aiRuntime.text}
+    </span>
+  {/if}
   {#if aiLabel}
     <span class="item faint" title={t("ai.status.hint")}>
       <span class="spinner" aria-hidden="true"></span>
