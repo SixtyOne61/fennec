@@ -97,6 +97,11 @@
     else revealProblem(l.p);
   }
 
+  function clearPane() {
+    consoles[pane].clear();
+    app.consoleVersion[pane] = consoles[pane].version;
+  }
+
   function copyAll() {
     const lines = view.indexes.map((i) => consoles[pane].lines[i].t).join("\n");
     void navigator.clipboard.writeText(lines);
@@ -129,6 +134,7 @@
     {/if}
     <div class="spacer"></div>
     <span class="faint count">{total.toLocaleString()}</span>
+    <button class="btn ghost" onclick={clearPane} disabled={consoles[pane].lines.length === 0 && total === 0}>{t("console.clear")}</button>
     <button class="btn ghost icon" title={t("console.copy")} aria-label={t("console.copy")} onclick={copyAll}><Icon name="copy" size={14} /></button>
   </div>
 

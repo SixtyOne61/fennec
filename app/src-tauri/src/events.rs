@@ -35,10 +35,27 @@ pub struct Line {
     pub p: Option<u64>,
 }
 
+/// Longest console line kept, in bytes. A runaway line (a dump, a minified
+/// blob) would otherwise sit in the webview's memory for the whole session.
+const MAX_LINE_BYTES: usize = 4096;
+
+/// Cuts `text` to `MAX_LINE_BYTES` on a char boundary, marking the cut.
+fn cap_line(mut text: String) -> String {
+    if text.len() > MAX_LINE_BYTES {
+        let mut end = MAX_LINE_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
 impl Line {
     pub fn new(t: impl Into<String>, l: char) -> Self {
         Self {
-            t: t.into(),
+            t: cap_line(t.into()),
             l,
             c: None,
             p: None,
@@ -262,6 +279,15 @@ fn pump(rx: Receiver<UiEvent>, channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>
 mod tests {
     use super::*;
     use fennec_diagnostics::Diagnostic;
+
+    #[test]
+    fn long_lines_are_cut_on_a_char_boundary() {
+        let long = "é".repeat(MAX_LINE_BYTES);
+        let line = Line::new(long, 'l');
+        assert!(line.t.len() <= MAX_LINE_BYTES + '…'.len_utf8());
+        assert!(line.t.ends_with('…'));
+        assert_eq!(Line::new("short", 'l').t, "short");
+    }
 
     fn problem(id: u64, count: u32) -> Problem {
         Problem {

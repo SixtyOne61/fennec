@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CategoryCounts, FilteredView, LineBuffer, MAX_LINES, filterKey, type LineFilter } from "./console";
+import { CategoryCounts, FilteredView, LineBuffer, MAX_CHARS, MAX_LINES, filterKey, type LineFilter } from "./console";
 import type { Line } from "./ipc";
 
 const line = (t: string, l: Line["l"] = "l", c?: string): Line => ({ t, l, c });
@@ -12,6 +12,23 @@ describe("LineBuffer", () => {
     expect(b.lines.length).toBeLessThanOrEqual(MAX_LINES);
     expect(b.generation).toBe(1);
     expect(b.lines.at(-1)!.t).toBe(String(MAX_LINES + 9));
+  });
+
+  it("caps the total text, dropping the oldest lines first", () => {
+    const b = new LineBuffer();
+    const big = "x".repeat(4096);
+    const n = Math.ceil(MAX_CHARS / big.length) + 50;
+    for (let i = 0; i < n; i += 100) b.push(Array.from({ length: Math.min(100, n - i) }, () => line(big)));
+    expect(b.chars).toBeLessThanOrEqual(MAX_CHARS);
+    expect(b.chars).toBe(b.lines.length * big.length);
+    expect(b.generation).toBeGreaterThan(0);
+  });
+
+  it("resets the char count on clear", () => {
+    const b = new LineBuffer();
+    b.push([line("abc")]);
+    b.clear();
+    expect(b.chars).toBe(0);
   });
 });
 

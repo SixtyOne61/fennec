@@ -3,6 +3,11 @@ import type { Line } from "./ipc";
 /** Lines kept per pane. Older lines are dropped in chunks. */
 export const MAX_LINES = 50_000;
 const DROP_CHUNK = 5_000;
+/**
+ * Characters kept per pane, on top of the line cap: lines can be long, and a
+ * pane left open for hours must not grow without bound.
+ */
+export const MAX_CHARS = 8_000_000;
 
 /**
  * Append-only line store for one console pane. Not reactive on purpose: a
@@ -16,10 +21,26 @@ export class LineBuffer {
   /** Bumped when lines are removed (clear or trim): indexes are invalid. */
   generation = 0;
 
+  /** Sum of the text lengths of `lines`. */
+  chars = 0;
+
   push(lines: Line[]) {
-    for (const l of lines) this.lines.push(l);
-    if (this.lines.length > MAX_LINES) {
-      this.lines.splice(0, this.lines.length - MAX_LINES + DROP_CHUNK);
+    for (const l of lines) {
+      this.lines.push(l);
+      this.chars += l.t.length;
+    }
+    let drop = 0;
+    if (this.lines.length > MAX_LINES) drop = this.lines.length - MAX_LINES + DROP_CHUNK;
+    if (this.chars > MAX_CHARS) {
+      // Drop from the oldest until a quarter of the budget is free.
+      let freed = 0;
+      const goal = this.chars - MAX_CHARS * 0.75;
+      let n = 0;
+      while (n < this.lines.length - 1 && freed < goal) freed += this.lines[n++].t.length;
+      drop = Math.max(drop, n);
+    }
+    if (drop > 0) {
+      for (const l of this.lines.splice(0, drop)) this.chars -= l.t.length;
       this.generation++;
     }
     this.version++;
@@ -27,6 +48,7 @@ export class LineBuffer {
 
   clear() {
     this.lines = [];
+    this.chars = 0;
     this.generation++;
     this.version++;
   }
