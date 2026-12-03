@@ -106,3 +106,5 @@ Throwaway benchmark on Powerz (64,022 chunks), 2026-12-03, author's workstation 
 | Qwen3-Embedding-0.6B Q8 | GPU, editor open | 51 | 12 ms | 1.6 s | 813 MB | 1.2 GB |
 
 Scan of 300,000 int8 vectors of 256 bytes from SQLite in Rust: 155 ms with one row per vector, 92 ms with blocks of 1,024 vectors per row. Fennec's own RAM with semantic search is measured by ticket 08.
+
+Vector store of Fennec (ticket 05, `cargo run --release -p fennec-ai --example scan_bench [chunks]`): 100,000 chunks of 768 int8 values in blocks of 1,024, search with top 50 in 59 ms median (57-88 ms), 91 MB on disk; 64,022 chunks in 59-75 ms, 58 MB. Chunking Powerz (`Source`, `Plugins`, `Config`): 53,712 chunks, 2,595 of them text windows, 551 characters median, 8 % capped at the limit.

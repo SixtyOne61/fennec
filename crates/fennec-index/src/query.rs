@@ -27,7 +27,7 @@ pub struct IncludeRef {
 }
 
 /// Columns every symbol query selects, after the file path.
-const SYMBOL_COLUMNS: &str = "f.path, s.name, s.qualified_name, s.kind, s.container, s.line, s.col, s.is_definition";
+const SYMBOL_COLUMNS: &str = "f.path, s.name, s.qualified_name, s.kind, s.container, s.line, s.col, s.is_definition, s.end_line";
 
 fn hit(r: &Row) -> rusqlite::Result<SymbolHit> {
     Ok(SymbolHit {
@@ -41,6 +41,7 @@ fn hit(r: &Row) -> rusqlite::Result<SymbolHit> {
             line: r.get(5)?,
             column: r.get(6)?,
             is_definition: r.get(7)?,
+            end_line: r.get(8)?,
         },
     })
 }

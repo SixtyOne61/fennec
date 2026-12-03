@@ -5,7 +5,7 @@
 //! resolves a name. Scopes are joined with `.` (`N.Foo.Bar`), the way C# is
 //! written; there are no includes (`using` is not a file reference).
 
-use crate::symbols::{FileSymbols, Symbol, SymbolKind};
+use crate::symbols::{FileSymbols, Symbol, SymbolKind, declaration_end};
 use std::cell::RefCell;
 use tree_sitter::{Node, Parser};
 
@@ -149,6 +149,7 @@ impl Extractor<'_> {
             line: pos.row as u32 + 1,
             column: pos.column as u32,
             is_definition: true,
+            end_line: declaration_end(name, CSHARP_LISTS),
         });
         Some(join(&self.scope_path(), &written))
     }
@@ -251,9 +252,20 @@ impl Extractor<'_> {
             line: pos.row as u32 + 1,
             column: pos.column as u32,
             is_definition,
+            end_line: declaration_end(at, CSHARP_LISTS),
         });
     }
 }
+
+/// C# nodes that list declarations: a declaration ends below them.
+const CSHARP_LISTS: &[&str] = &[
+    "compilation_unit",
+    "declaration_list",
+    "enum_member_declaration_list",
+    "file_scoped_namespace_declaration",
+    "block",
+    "ERROR",
+];
 
 fn join(a: &str, b: &str) -> String {
     match (a.is_empty(), b.is_empty()) {

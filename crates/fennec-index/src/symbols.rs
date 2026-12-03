@@ -93,6 +93,9 @@ pub struct Symbol {
     pub column: u32,
     /// `false` for a declaration without a body (`void F();`).
     pub is_definition: bool,
+    /// 1-based last line of the whole declaration: the end of the body for a
+    /// definition (`template` included), of the statement otherwise.
+    pub end_line: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -539,8 +542,43 @@ impl Extractor<'_> {
             line: pos.row as u32 + 1,
             column: pos.column as u32,
             is_definition,
+            end_line: declaration_end(at, CPP_LISTS),
         });
     }
+}
+
+/// C++ nodes that list declarations: a declaration ends below them.
+const CPP_LISTS: &[&str] = &[
+    "translation_unit",
+    "declaration_list",
+    "field_declaration_list",
+    "enumerator_list",
+    "compound_statement",
+    "preproc_if",
+    "preproc_ifdef",
+    "preproc_else",
+    "preproc_elif",
+    "ERROR",
+];
+
+/// Last line (1-based) of the declaration whose name is `at`: climbs to the
+/// outermost node below one of `lists` (a body, a file, a namespace).
+pub(crate) fn declaration_end(at: Node, lists: &[&str]) -> u32 {
+    let mut node = at;
+    while let Some(parent) = node.parent() {
+        if lists.contains(&parent.kind()) {
+            break;
+        }
+        node = parent;
+    }
+    let end = node.end_position();
+    // A node ending at column 0 ends on the line before (its newline).
+    let row = if end.column == 0 && end.row > node.start_position().row {
+        end.row - 1
+    } else {
+        end.row
+    };
+    row as u32 + 1
 }
 
 /// `DECLARE_LOG_CATEGORY_EXTERN`, `DECLARE_DELEGATE_OneParam`,

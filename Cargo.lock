@@ -1040,6 +1040,7 @@ dependencies = [
  "fennec-runner",
  "getrandom 0.3.4",
  "reqwest",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",

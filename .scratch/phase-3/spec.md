@@ -73,7 +73,7 @@ See [ADR-0008](../../docs/adr/0008-local-llama-server-process.md).
 
 See [ADR-0009](../../docs/adr/0009-int8-vectors-in-sqlite.md).
 
-- 768 dimensions, int8 quantized, stored by blocks of chunks in a separate SQLite file per project: `%LOCALAPPDATA%\Fennec\ai\vectors\<hash of project path>.db`. About 49 MB for Powerz (64,022 chunks). A cache: safe to delete.
+- 768 dimensions, int8 quantized, stored by blocks of chunks in a separate SQLite file per project: `%LOCALAPPDATA%\Fennec\ai\vectors\<hash of project path>.db`. About 50 MB for Powerz (53,712 chunks with the ticket 05 chunking). A cache: safe to delete.
 - Each chunk keeps its file, line range, symbol name and kind, and a hash of its text: a chunk whose text did not change is not embedded again.
 - Search: embed the query, then scan every vector from disk (no ANN index, no vectors kept in memory). Target < 150 ms on Powerz.
 

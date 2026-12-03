@@ -231,3 +231,26 @@ fn top_level_statements_index_nothing_but_the_types_around_them() {
     let src = "var x = 3;\nConsole.WriteLine(x);\n\nclass Helper { }\n";
     assert_eq!(list(src), ["class Helper 4 d"]);
 }
+
+#[test]
+fn a_symbol_knows_where_its_declaration_ends() {
+    let src = "namespace Tools;\n\
+               \n\
+               /// Builds things.\n\
+               public class Builder\n\
+               {\n\
+               \tpublic int Count { get; set; }\n\
+               \n\
+               \tpublic void Run()\n\
+               \t{\n\
+               \t\tCount++;\n\
+               \t}\n\
+               }\n";
+    let end = |q: &str| {
+        let s = find(src, q);
+        (s.line, s.end_line)
+    };
+    assert_eq!(end("Tools.Builder"), (4, 12));
+    assert_eq!(end("Tools.Builder.Count"), (6, 6));
+    assert_eq!(end("Tools.Builder.Run"), (8, 11));
+}

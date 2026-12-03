@@ -18,6 +18,7 @@ fn sym(container: &str, name: &str, kind: SymbolKind, line: u32) -> Symbol {
         line,
         column: 0,
         is_definition: true,
+        end_line: line,
     }
 }
 

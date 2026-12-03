@@ -333,7 +333,7 @@ impl Index {
         let conn = lock(&self.inner.reader);
         let mut stmt = conn
             .prepare_cached(
-                "SELECT f.path, s.name, s.qualified_name, s.kind, s.container, s.line, s.col, s.is_definition
+                "SELECT f.path, s.name, s.qualified_name, s.kind, s.container, s.line, s.col, s.is_definition, s.end_line
                  FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.id = ?1",
             )
             .ok()?;
@@ -349,6 +349,7 @@ impl Index {
                     line: r.get(5)?,
                     column: r.get(6)?,
                     is_definition: r.get(7)?,
+                    end_line: r.get(8)?,
                 },
             })
         })

@@ -10,6 +10,7 @@
 //! user checked an option.
 
 pub mod assets;
+pub mod chunks;
 mod download;
 mod install;
 mod layout;
@@ -17,6 +18,7 @@ mod module;
 mod runtime;
 #[cfg(test)]
 mod test_server;
+pub mod vectors;
 
 pub use assets::{ASSETS, Asset, AssetKind, EMBEDDING_MODEL, Feature, LLAMA_SERVER};
 pub use download::DownloadError;

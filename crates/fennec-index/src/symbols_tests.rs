@@ -425,3 +425,42 @@ fn kinds_round_trip_through_their_names() {
     }
     assert_eq!(SymbolKind::parse("nope"), None);
 }
+
+#[test]
+fn a_symbol_knows_where_its_declaration_ends() {
+    let src = "namespace N {\n\
+               template <typename T>\n\
+               T Twice(T x)\n\
+               {\n\
+               \treturn x * 2;\n\
+               }\n\
+               \n\
+               UCLASS()\n\
+               class MYGAME_API AFoo : public AActor\n\
+               {\n\
+               \tGENERATED_BODY()\n\
+               public:\n\
+               \tvoid Tick(float Dt) override;\n\
+               \tint Count = 0;\n\
+               };\n\
+               }\n\
+               void N::AFoo::Tick(float Dt)\n\
+               {\n\
+               \tCount++;\n\
+               }\n";
+    let end = |q: &str| {
+        let s = find(src, q);
+        (s.line, s.end_line)
+    };
+    assert_eq!(end("N::Twice"), (3, 6), "template included, up to the body");
+    assert_eq!(end("N::AFoo"), (9, 15));
+    assert_eq!(end("N::AFoo::Tick"), (13, 13), "declaration in the class");
+    assert_eq!(end("N::AFoo::Count"), (14, 14));
+    let defs: Vec<_> = parse_cpp(src, &[])
+        .symbols
+        .into_iter()
+        .filter(|s| s.qualified_name == "N::AFoo::Tick" && s.is_definition)
+        .map(|s| (s.line, s.end_line))
+        .collect();
+    assert_eq!(defs, [(17, 20)]);
+}

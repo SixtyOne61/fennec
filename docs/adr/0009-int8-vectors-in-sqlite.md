@@ -16,5 +16,6 @@ Semantic search embeds every symbol of a project. On Powerz that is 64,022 chunk
 
 - Fennec's memory does not grow with the project size; the vectors are a cache, safe to delete.
 - Measured (ticket 01): one row per vector scans 300,000 vectors of 256 bytes in 155 ms, blocks of 1,024 in 92 ms. Powerz at 768 bytes is about 60 ms, plus about 10 ms to embed the query: within the 150 ms target for a query sent on Enter.
-- Scan time grows linearly: about 100,000 chunks fit in 100 ms. Beyond that, truncating to 512 dimensions (MRL) or an ANN index can be added later without changing the chunk table.
+- Measured in Fennec (ticket 05, `scan_bench` example): 100,000 chunks scanned in 59 ms median, 91 MB on disk with the chunk table. Freed slots (deleted chunks) stay in their block, marked by a negative scale, and are reused by the next insert.
+- Scan time grows linearly: about 150,000 chunks fit in 100 ms. Beyond that, truncating to 512 dimensions (MRL) or an ANN index can be added later without changing the chunk table.
 - Changing the embedding model or the dimension count invalidates all vectors: the meta table stores both, and a mismatch triggers a rebuild.

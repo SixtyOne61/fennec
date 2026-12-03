@@ -21,6 +21,7 @@ fn hit(file: &str, container: &str, name: &str, kind: SymbolKind, line: u32, def
             line,
             column: 0,
             is_definition: def,
+            end_line: line,
         },
     }
 }

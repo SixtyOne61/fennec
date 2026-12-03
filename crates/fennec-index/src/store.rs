@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::Duration;
 
 /// Bump when the tables change: older databases are rebuilt.
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS symbols (
     container TEXT NOT NULL,
     line INTEGER NOT NULL,
     col INTEGER NOT NULL,
-    is_definition INTEGER NOT NULL
+    is_definition INTEGER NOT NULL,
+    end_line INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
@@ -163,8 +164,8 @@ pub(crate) fn apply(
         )?;
         let mut add_symbol = tx.prepare_cached(
             "INSERT INTO symbols
-                 (file_id, name, qualified_name, kind, container, line, col, is_definition)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                 (file_id, name, qualified_name, kind, container, line, col, is_definition, end_line)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?;
         let mut add_include = tx.prepare_cached(
             "INSERT INTO includes (file_id, path, basename, line, system) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -185,7 +186,8 @@ pub(crate) fn apply(
                     s.container,
                     s.line,
                     s.column,
-                    s.is_definition
+                    s.is_definition,
+                    s.end_line
                 ])?;
             }
             for i in &r.parsed.includes {
