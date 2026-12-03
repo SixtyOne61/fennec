@@ -250,6 +250,9 @@
     inset: 0;
     display: grid;
     grid-template-rows: auto 1fr;
+    /* Without this the implicit column is `auto` and grows to the longest
+       message, pushing the bar (and its Clear button) out of view. */
+    grid-template-columns: minmax(0, 1fr);
   }
   .bar {
     display: flex;
@@ -350,7 +353,7 @@
   .head {
     width: 100%;
     display: grid;
-    grid-template-columns: 20px 1fr auto auto auto;
+    grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
     gap: 10px;
     align-items: center;
     padding: 6px 40px 6px 10px;
