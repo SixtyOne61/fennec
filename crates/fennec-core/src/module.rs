@@ -42,6 +42,10 @@ pub enum SettingKind {
 pub struct SettingField {
     pub key: &'static str,
     pub kind: SettingKind,
+    /// Kept and validated but not shown in the settings form (an option
+    /// whose feature is not shipped yet).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl SettingField {
@@ -272,6 +276,7 @@ mod tests {
             vec![
                 SettingField {
                     key: "idle_secs",
+                    hidden: false,
                     kind: SettingKind::Int {
                         default: 300,
                         min: 30,
@@ -280,6 +285,7 @@ mod tests {
                 },
                 SettingField {
                     key: "mode",
+                    hidden: false,
                     kind: SettingKind::Choice {
                         default: "a".into(),
                         options: vec!["a".into(), "b".into()],

@@ -36,6 +36,7 @@ impl Module for IndexModule {
         vec![
             SettingField {
                 key: settings::THREADS,
+                hidden: false,
                 kind: SettingKind::Int {
                     default: 2,
                     min: 1,
@@ -44,12 +45,14 @@ impl Module for IndexModule {
             },
             SettingField {
                 key: settings::EXTRA_MACROS,
+                hidden: false,
                 kind: SettingKind::Text {
                     default: String::new(),
                 },
             },
             SettingField {
                 key: settings::ENGINE_HEADERS,
+                hidden: false,
                 kind: SettingKind::Bool { default: false },
             },
         ]

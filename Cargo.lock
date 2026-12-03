@@ -1030,9 +1030,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fennec-ai"
+version = "0.6.0"
+dependencies = [
+ "fennec-core",
+ "fennec-files",
+ "fennec-index",
+ "serde_json",
+]
+
+[[package]]
 name = "fennec-app"
 version = "0.6.0"
 dependencies = [
+ "fennec-ai",
  "fennec-core",
  "fennec-diagnostics",
  "fennec-dotnet",

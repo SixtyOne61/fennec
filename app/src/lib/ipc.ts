@@ -104,7 +104,8 @@ export type SettingKind =
 export interface ModuleView {
   manifest: { id: string; name: string; description: string; default_enabled: boolean; dependencies: string[] };
   enabled: boolean;
-  schema: { key: string; kind: SettingKind }[];
+  /** `hidden`: kept and validated, not shown (a feature not shipped yet). */
+  schema: { key: string; kind: SettingKind; hidden?: boolean }[];
   values: Record<string, unknown>;
 }
 

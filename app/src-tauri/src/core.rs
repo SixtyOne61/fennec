@@ -34,6 +34,7 @@ impl AppCore {
             Box::new(unreal),
             Box::new(fennec_dotnet::DotnetModule),
             Box::new(fennec_index::IndexModule),
+            Box::new(fennec_ai::AiModule),
         ];
         let mut registry = ModuleRegistry::new();
         for m in modules {

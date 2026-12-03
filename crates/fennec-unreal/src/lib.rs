@@ -58,6 +58,7 @@ impl Module for UnrealModule {
         vec![
             SettingField {
                 key: settings::BUILD_WHILE_EDITOR_OPEN,
+                hidden: false,
                 kind: SettingKind::Choice {
                     default: "live_coding".into(),
                     options: vec!["live_coding".into(), "ask".into(), "fail".into()],
@@ -65,10 +66,12 @@ impl Module for UnrealModule {
             },
             SettingField {
                 key: settings::REMOTE_EXECUTION,
+                hidden: false,
                 kind: SettingKind::Bool { default: true },
             },
             SettingField {
                 key: settings::FOLLOW_EXTERNAL_SESSIONS,
+                hidden: false,
                 kind: SettingKind::Bool { default: true },
             },
         ]

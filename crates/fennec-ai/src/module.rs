@@ -1,0 +1,230 @@
+//! The `ai` module (ADR-0002): its manifest and settings. Off by default and
+//! dependent on `index`, whose symbols it embeds.
+
+use fennec_core::{Module, ModuleManifest, SettingField, SettingKind};
+use serde_json::{Map, Value};
+
+pub const MODULE_ID: &str = "ai";
+
+/// Setting keys of the `ai` module.
+pub mod settings {
+    /// Semantic search (3a): checking it downloads the embedding model.
+    pub const SEMANTIC_SEARCH: &str = "semantic_search";
+    /// Explanations (3b): hidden until 3b ships.
+    pub const EXPLANATIONS: &str = "explanations";
+    /// Minutes without a request before a model is unloaded; 0 = never.
+    pub const IDLE_UNLOAD_MINUTES: &str = "idle_unload_minutes";
+    /// VRAM left free for other programs (the Unreal editor) when a model
+    /// is placed on the GPU, in MB.
+    pub const VRAM_MARGIN_MB: &str = "vram_margin_mb";
+}
+
+static MANIFEST: ModuleManifest = ModuleManifest {
+    id: MODULE_ID,
+    name: "modules.ai.name",
+    description: "modules.ai.description",
+    default_enabled: false,
+    dependencies: &[fennec_index::MODULE_ID],
+};
+
+pub struct AiModule;
+
+impl Module for AiModule {
+    fn manifest(&self) -> &ModuleManifest {
+        &MANIFEST
+    }
+
+    fn settings_schema(&self) -> Vec<SettingField> {
+        let defaults = AiOptions::default();
+        vec![
+            SettingField {
+                key: settings::SEMANTIC_SEARCH,
+                hidden: false,
+                kind: SettingKind::Bool {
+                    default: defaults.semantic_search,
+                },
+            },
+            SettingField {
+                key: settings::EXPLANATIONS,
+                hidden: true,
+                kind: SettingKind::Bool {
+                    default: defaults.explanations,
+                },
+            },
+            SettingField {
+                key: settings::IDLE_UNLOAD_MINUTES,
+                hidden: false,
+                kind: SettingKind::Int {
+                    default: i64::from(defaults.idle_unload_minutes),
+                    min: 0,
+                    max: 1440,
+                },
+            },
+            SettingField {
+                key: settings::VRAM_MARGIN_MB,
+                hidden: false,
+                kind: SettingKind::Int {
+                    default: i64::from(defaults.vram_margin_mb),
+                    min: 0,
+                    max: 32768,
+                },
+            },
+        ]
+    }
+}
+
+/// The module's settings, typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiOptions {
+    pub semantic_search: bool,
+    pub explanations: bool,
+    pub idle_unload_minutes: u32,
+    pub vram_margin_mb: u32,
+}
+
+impl Default for AiOptions {
+    /// Semantic search is on as soon as the module is: enabling the module
+    /// is the one click that gets it started (the checkbox is the consent).
+    fn default() -> Self {
+        Self {
+            semantic_search: true,
+            explanations: false,
+            idle_unload_minutes: 5,
+            vram_margin_mb: 1536,
+        }
+    }
+}
+
+/// Options from the module's saved values (already sanitized by the
+/// registry; missing or invalid values fall back to the defaults).
+pub fn options_from(values: &Map<String, Value>) -> AiOptions {
+    let d = AiOptions::default();
+    let flag = |key, default| values.get(key).and_then(Value::as_bool).unwrap_or(default);
+    let int = |key, default: u32| {
+        values
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(default)
+    };
+    AiOptions {
+        semantic_search: flag(settings::SEMANTIC_SEARCH, d.semantic_search),
+        explanations: flag(settings::EXPLANATIONS, d.explanations),
+        idle_unload_minutes: int(settings::IDLE_UNLOAD_MINUTES, d.idle_unload_minutes),
+        vram_margin_mb: int(settings::VRAM_MARGIN_MB, d.vram_margin_mb),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fennec_core::{ModuleError, ModuleRegistry};
+    use fennec_index::IndexModule;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    fn registry() -> ModuleRegistry {
+        let mut r = ModuleRegistry::new();
+        r.register(Box::new(IndexModule));
+        r.register(Box::new(AiModule));
+        r
+    }
+
+    #[test]
+    fn the_module_is_off_by_default_and_needs_the_index() {
+        let m = AiModule;
+        assert!(!m.manifest().default_enabled);
+        assert_eq!(m.manifest().dependencies, ["index"]);
+        let r = registry();
+        assert!(r.is_enabled("index"));
+        assert!(!r.is_enabled("ai"));
+    }
+
+    #[test]
+    fn it_cannot_be_enabled_without_the_index() {
+        let mut r = registry();
+        r.set_enabled("index", false).unwrap();
+        assert_eq!(
+            r.set_enabled("ai", true),
+            Err(ModuleError::MissingDependency {
+                module: "ai".into(),
+                dependency: "index".into()
+            })
+        );
+        r.set_enabled("index", true).unwrap();
+        r.set_enabled("ai", true).unwrap();
+        // While `ai` is on, the index stays: turning it off is refused
+        // rather than silently turning `ai` off (which deletes its models).
+        assert_eq!(
+            r.set_enabled("index", false),
+            Err(ModuleError::Required("index".into(), "ai".into()))
+        );
+    }
+
+    #[test]
+    fn a_saved_state_with_the_index_off_turns_ai_off() {
+        let mut r = registry();
+        let enabled = BTreeMap::from([("index".to_string(), false), ("ai".to_string(), true)]);
+        r.apply_saved(&enabled, &BTreeMap::new());
+        assert!(!r.is_enabled("ai"));
+    }
+
+    #[test]
+    fn settings_have_defaults_and_are_validated() {
+        let mut r = registry();
+        assert_eq!(
+            options_from(r.settings("ai").unwrap()),
+            AiOptions::default()
+        );
+        assert_eq!(
+            AiOptions::default(),
+            AiOptions {
+                semantic_search: true,
+                explanations: false,
+                idle_unload_minutes: 5,
+                vram_margin_mb: 1536
+            }
+        );
+        // Out of range or wrong type: back to the default.
+        assert_eq!(
+            r.set_setting("ai", "idle_unload_minutes", json!(-1))
+                .unwrap(),
+            json!(5)
+        );
+        assert_eq!(
+            r.set_setting("ai", "vram_margin_mb", json!(99999)).unwrap(),
+            json!(1536)
+        );
+        assert_eq!(
+            r.set_setting("ai", "semantic_search", json!("yes"))
+                .unwrap(),
+            json!(true)
+        );
+        // Valid values are kept; 0 means "never unload".
+        assert_eq!(
+            r.set_setting("ai", "idle_unload_minutes", json!(0))
+                .unwrap(),
+            json!(0)
+        );
+        assert_eq!(
+            r.set_setting("ai", "explanations", json!(true)).unwrap(),
+            json!(true)
+        );
+        let o = options_from(r.settings("ai").unwrap());
+        assert_eq!(o.idle_unload_minutes, 0);
+        assert!(o.explanations);
+    }
+
+    #[test]
+    fn explanations_are_hidden_until_3b() {
+        let schema = AiModule.settings_schema();
+        let shown: Vec<_> = schema.iter().filter(|f| !f.hidden).map(|f| f.key).collect();
+        assert_eq!(
+            shown,
+            ["semantic_search", "idle_unload_minutes", "vram_margin_mb"]
+        );
+        let json = serde_json::to_value(&schema).unwrap();
+        assert_eq!(json[1]["hidden"], json!(true));
+        assert!(json[0].get("hidden").is_none());
+    }
+}

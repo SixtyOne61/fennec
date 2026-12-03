@@ -36,7 +36,27 @@
     }
   }
 
-  async function toggleModule(m: ModuleView) {
+  /** Why `m` cannot be toggled, in the UI language; the backend checks the same rules. */
+  function blockedReason(m: ModuleView): string | null {
+    const name = (id: string) => {
+      const other = app.modules.find((o) => o.manifest.id === id);
+      return other ? t(other.manifest.name) : id;
+    };
+    if (!m.enabled) {
+      const dep = m.manifest.dependencies.find((d) => !app.modules.some((o) => o.manifest.id === d && o.enabled));
+      return dep ? t("modules.needs", { module: t(m.manifest.name), dependency: name(dep) }) : null;
+    }
+    const user = app.modules.find((o) => o.enabled && o.manifest.dependencies.includes(m.manifest.id));
+    return user ? t("modules.required", { module: t(m.manifest.name), user: t(user.manifest.name) }) : null;
+  }
+
+  async function toggleModule(m: ModuleView, input: HTMLInputElement) {
+    const blocked = blockedReason(m);
+    if (blocked) {
+      input.checked = m.enabled;
+      showError(blocked);
+      return;
+    }
     try {
       app.modules = await api.setModuleEnabled(m.manifest.id, !m.enabled);
     } catch (e) {
@@ -159,12 +179,12 @@
           {#each app.modules as m (m.manifest.id)}
             <section class="module" class:off={!m.enabled}>
               <label class="check title">
-                <input type="checkbox" checked={m.enabled} onchange={() => toggleModule(m)} />
+                <input type="checkbox" checked={m.enabled} onchange={(e) => toggleModule(m, e.currentTarget)} />
                 <strong>{t(m.manifest.name)}</strong>
               </label>
               <p class="muted">{t(m.manifest.description)}</p>
               {#if m.enabled}
-                {#each m.schema as f (f.key)}
+                {#each m.schema.filter((f) => !f.hidden) as f (f.key)}
                   {@const label = t(`modules.${m.manifest.id}.${f.key}`)}
                   {#if f.kind.type === "bool"}
                     <label class="check"><input type="checkbox" checked={m.values[f.key] === true} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.checked)} />{label}</label>
