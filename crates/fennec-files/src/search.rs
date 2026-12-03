@@ -13,10 +13,10 @@
 
 use crate::exclusions::Exclusions;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use ignore::{DirEntry, WalkState};
+use ignore::{DirEntry, WalkBuilder, WalkState};
 use regex::bytes::{Regex, RegexBuilder};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -60,6 +60,41 @@ pub struct SearchQuery {
     pub include: Vec<String>,
     /// Files and folders left out, on top of the project exclusions.
     pub exclude: Vec<String>,
+}
+
+/// A folder tree outside the project searched along with it (the engine's
+/// public headers). Its files are reported with their absolute path,
+/// `/`-separated; the project's exclusions do not apply to it, while the
+/// include / exclude globs of the query are tried on the path relative to
+/// `root`.
+#[derive(Clone)]
+pub struct ExtraTree {
+    /// Folder the paths given to the filters are relative to.
+    pub root: PathBuf,
+    /// Where the walk starts, under `root`.
+    pub dirs: Vec<PathBuf>,
+    /// Whether to leave a folder out, from its name.
+    pub skip_dir: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Whether to search a file, from its path relative to `root`.
+    pub accept: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+}
+
+impl ExtraTree {
+    fn walk_builder(&self) -> Option<WalkBuilder> {
+        let mut dirs = self.dirs.iter().filter(|d| d.is_dir());
+        let mut b = WalkBuilder::new(dirs.next()?);
+        for d in dirs {
+            b.add(d);
+        }
+        b.standard_filters(false).hidden(false).follow_links(false);
+        let skip = self.skip_dir.clone();
+        b.filter_entry(move |e| {
+            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
+            // Depth 0 is a start folder: always entered.
+            e.depth() == 0 || !is_dir || !skip(&e.file_name().to_string_lossy())
+        });
+        Some(b)
+    }
 }
 
 /// Stops a running search. Checked before each file and while matching.
@@ -167,6 +202,18 @@ impl TextSearch {
         cancel: &CancelToken,
         on_file: &(dyn Fn(FileMatches) + Sync),
     ) -> SearchSummary {
+        self.run_with(exclusions, &[], cancel, on_file)
+    }
+
+    /// Like [`TextSearch::run`], then searches the `extra` trees too, under
+    /// the same match limit.
+    pub fn run_with(
+        &self,
+        exclusions: &Exclusions,
+        extra: &[ExtraTree],
+        cancel: &CancelToken,
+        on_file: &(dyn Fn(FileMatches) + Sync),
+    ) -> SearchSummary {
         let started = Instant::now();
         let counters = Counters::default();
         if self.re.is_some() && !cancel.is_cancelled() {
@@ -178,11 +225,31 @@ impl TextSearch {
                         return WalkState::Quit;
                     }
                     match entry {
-                        Ok(e) => self.visit(root, &e, cancel, counters, on_file),
+                        Ok(e) => self.visit(root, None, &e, cancel, counters, on_file),
                         Err(_) => WalkState::Continue,
                     }
                 })
             });
+            for tree in extra {
+                if cancel.is_cancelled() || counters.limit_reached.load(Ordering::Relaxed) {
+                    break;
+                }
+                let Some(walk) = tree.walk_builder() else {
+                    continue;
+                };
+                walk.build_parallel().run(|| {
+                    let counters = &counters;
+                    Box::new(move |entry| {
+                        if cancel.is_cancelled() {
+                            return WalkState::Quit;
+                        }
+                        match entry {
+                            Ok(e) => self.visit(&tree.root, Some(tree), &e, cancel, counters, on_file),
+                            Err(_) => WalkState::Continue,
+                        }
+                    })
+                });
+            }
         }
         SearchSummary {
             files: counters.files.into_inner(),
@@ -197,6 +264,7 @@ impl TextSearch {
     fn visit(
         &self,
         root: &Path,
+        extra: Option<&ExtraTree>,
         entry: &DirEntry,
         cancel: &CancelToken,
         counters: &Counters,
@@ -209,18 +277,32 @@ impl TextSearch {
             return WalkState::Continue;
         }
         let path = entry.path();
+        // What the globs and the extra tree's filter see: the path relative
+        // to the tree (absolute under the project root, which they strip).
+        let rel = match extra {
+            Some(_) => match relative(root, path) {
+                Some(r) => PathBuf::from(r),
+                None => return WalkState::Continue,
+            },
+            None => path.to_path_buf(),
+        };
         if kind.is_dir() {
             let skip = self
                 .exclude
                 .as_ref()
-                .is_some_and(|g| g.matched(path, true).is_ignore());
+                .is_some_and(|g| g.matched(&rel, true).is_ignore());
             return if skip {
                 WalkState::Skip
             } else {
                 WalkState::Continue
             };
         }
-        if !kind.is_file() || is_binary_name(path) || !self.wanted(path) {
+        if !kind.is_file() || is_binary_name(path) || !self.wanted(&rel) {
+            return WalkState::Continue;
+        }
+        if let Some(tree) = extra
+            && !(tree.accept)(&rel.to_string_lossy().replace('\\', "/"))
+        {
             return WalkState::Continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -257,11 +339,15 @@ impl TextSearch {
             truncate(&mut lines, allowed);
             counters.limit_reached.store(true, Ordering::Relaxed);
         }
-        let Some(rel) = relative(root, path) else {
+        let shown = match extra {
+            Some(_) => path.to_str().map(|p| p.replace('\\', "/")),
+            None => relative(root, path),
+        };
+        let Some(shown) = shown else {
             return WalkState::Continue;
         };
         counters.files.fetch_add(1, Ordering::Relaxed);
-        on_file(FileMatches { path: rel, lines });
+        on_file(FileMatches { path: shown, lines });
         if full {
             WalkState::Quit
         } else {
@@ -735,6 +821,79 @@ mod tests {
         assert_eq!(summary.files, 2);
         assert_eq!(summary.matches, 3);
         assert!(!summary.limit_reached && !summary.cancelled);
+    }
+
+    /// A search over the project and an engine-like tree next to it.
+    fn run_with_extra(
+        project_dir: &tempfile::TempDir,
+        engine: &tempfile::TempDir,
+        query: &SearchQuery,
+    ) -> (Vec<FileMatches>, SearchSummary) {
+        let ex = Exclusions::new(project_dir.path(), &[], &[]);
+        let s = TextSearch::new(project_dir.path(), query).unwrap();
+        let tree = ExtraTree {
+            root: engine.path().to_path_buf(),
+            dirs: vec![engine.path().join("Engine/Source")],
+            skip_dir: Arc::new(|name| name.eq_ignore_ascii_case("Private")),
+            accept: Arc::new(|rel| rel.contains("/Public/")),
+        };
+        let found = Mutex::new(Vec::new());
+        let summary = s.run_with(&ex, &[tree], &CancelToken::new(), &|f| {
+            found.lock().unwrap().push(f)
+        });
+        let mut found = found.into_inner().unwrap();
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        (found, summary)
+    }
+
+    #[test]
+    fn extra_trees_are_searched_with_absolute_paths_and_their_own_filters() {
+        let project_dir = project(&[("Source/A.cpp", b"needle")]);
+        let engine = project(&[
+            ("Engine/Source/Core/Public/Guid.h", b"needle"),
+            ("Engine/Source/Core/Private/Hidden.h", b"needle"),
+            ("Engine/Source/Core/Misc/NotPublic.h", b"needle"),
+            ("Engine/Content/Public/Other.h", b"needle"),
+        ]);
+        let (found, summary) = run_with_extra(&project_dir, &engine, &q("needle"));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[1].path, "Source/A.cpp");
+        let engine_hit = &found[0].path;
+        assert!(engine_hit.ends_with("Engine/Source/Core/Public/Guid.h"));
+        assert!(Path::new(engine_hit).is_absolute(), "{engine_hit}");
+        assert!(!engine_hit.contains('\\'));
+        assert_eq!((summary.files, summary.matches), (2, 2));
+    }
+
+    #[test]
+    fn the_query_globs_apply_to_extra_trees_by_relative_path() {
+        let project_dir = project(&[("Source/A.cpp", b"needle")]);
+        let engine = project(&[
+            ("Engine/Source/Core/Public/Guid.h", b"needle"),
+            ("Engine/Source/Core/Public/Guid.cpp", b"needle"),
+        ]);
+        let only_h = SearchQuery {
+            include: vec!["*.h".into()],
+            ..q("needle")
+        };
+        let (found, _) = run_with_extra(&project_dir, &engine, &only_h);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("Guid.h"));
+        let not_core = SearchQuery {
+            exclude: vec!["Engine/Source/Core/".into()],
+            ..q("needle")
+        };
+        let (found, _) = run_with_extra(&project_dir, &engine, &not_core);
+        assert_eq!(paths(&found), ["Source/A.cpp"]);
+    }
+
+    #[test]
+    fn extra_trees_that_do_not_exist_are_skipped() {
+        let project_dir = project(&[("Source/A.cpp", b"needle")]);
+        let engine = tempfile::tempdir().unwrap();
+        let (found, summary) = run_with_extra(&project_dir, &engine, &q("needle"));
+        assert_eq!(paths(&found), ["Source/A.cpp"]);
+        assert_eq!(summary.files, 1);
     }
 
     #[test]
