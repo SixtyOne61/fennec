@@ -177,3 +177,70 @@ fn the_outline_of_a_header_and_of_its_source() {
     );
     assert!(index.outline("Source/Nope.h").is_empty());
 }
+
+#[test]
+fn a_csharp_outline_nests_by_dotted_scopes() {
+    let dot = |container: &str, name: &str, kind: SymbolKind, line: u32| {
+        let mut s = sym(container, name, kind, line);
+        s.qualified_name = if container.is_empty() {
+            name.into()
+        } else {
+            format!("{container}.{name}")
+        };
+        s
+    };
+    let o = outline_of(vec![
+        dot("", "Acme", SymbolKind::Namespace, 1),
+        dot("Acme", "IService", SymbolKind::Interface, 2),
+        dot("Acme.IService", "Run", SymbolKind::Method, 3),
+        dot("Acme", "Service", SymbolKind::Class, 6),
+        dot("Acme.Service", "Total", SymbolKind::Property, 7),
+        dot("Acme.Service", "Mode", SymbolKind::Enum, 8),
+        dot("Acme.Service.Mode", "Fast", SymbolKind::EnumValue, 8),
+    ]);
+    assert_eq!(
+        labels(&o),
+        [
+            "Acme",
+            "  IService",
+            "    Run",
+            "  Service",
+            "    Total",
+            "    Mode",
+            "      Fast"
+        ]
+    );
+}
+
+#[test]
+fn a_dotted_namespace_that_is_not_in_the_file_stays_in_the_label() {
+    let mut s = sym("Acme.Billing", "Invoice", SymbolKind::Class, 1);
+    s.qualified_name = "Acme.Billing.Invoice".into();
+    let o = outline_of(vec![s]);
+    assert_eq!(labels(&o), ["Acme.Billing.Invoice"]);
+}
+
+#[test]
+fn csharp_symbols_are_found_by_their_dotted_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Net");
+    write(
+        &root,
+        "Billing/Invoice.cs",
+        "namespace Acme.Billing;\npublic class Invoice\n{\n    public decimal Total { get; set; }\n    public void Pay() { }\n}\npublic interface IPayable { void Pay(); }\n",
+    );
+    let files = Arc::new(ProjectFiles::new(&root, &[], &[]));
+    let db = dir.path().join("db").join("i.db");
+    let index = Index::open(files, &db, IndexOptions::default(), |_| {}).unwrap();
+    assert!(index.wait_until_ready(Duration::from_secs(20)));
+
+    let mut picker = index.symbol_picker();
+    let r = found(&index, &mut picker, "Invoice.Tot");
+    assert_eq!(r, ["property Acme.Billing.Invoice.Total"]);
+    let r = found(&index, &mut picker, "ipay");
+    assert_eq!(r.first().map(String::as_str), Some("interface Acme.Billing.IPayable"));
+    assert_eq!(
+        labels(&index.outline("Billing/Invoice.cs")),
+        ["Acme.Billing", "  Invoice", "    Total", "    Pay", "  IPayable", "    Pay"]
+    );
+}

@@ -67,7 +67,7 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
 - **Phase 2, navigation**, in three steps:
   - **2a**: sidebar with file tree, fuzzy file search, project-wide text search, viewer tabs and back/forward history.
   - **2b**: C++ symbol index with tree-sitter (go to definition with F12 or Ctrl+click, who includes this file, header/source toggle with Alt+O, go to symbol with Ctrl+T, file outline with Ctrl+Shift+O), incremental background indexing, optional engine headers. Done, in daily validation before v0.5.
-  - **2c**: C# symbols.
+  - **2c**: C# symbols (go to definition, go to symbol and file outline also work in `.cs` files, `*.Build.cs` and `*.Target.cs` included). Done, in daily validation before v0.6.
 - **Phase 3, optional local AI**: semantic code search and "explain this file" with a small local model, loaded on demand and unloaded when idle. Nothing leaves your machine.
 
 ## Contributing

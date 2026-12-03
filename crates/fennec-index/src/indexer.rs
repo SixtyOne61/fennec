@@ -8,6 +8,7 @@
 //! connection, so partial results are usable while indexing.
 
 use crate::store::{self, FileRecord};
+use crate::csharp::parse_csharp;
 use crate::symbols::{FileSymbols, parse_cpp};
 use fennec_files::{ChangeKind, ProjectFiles, SubscriptionId, WatchEvent, cloud};
 use rusqlite::Connection;
@@ -30,10 +31,27 @@ const BATCH_FILES: usize = 100;
 const BATCH_TIME: Duration = Duration::from_millis(250);
 const MAX_THREADS: usize = 16;
 
-pub fn is_cpp_file(path: &Path) -> bool {
+/// Files the C# grammar is run on (`*.Build.cs` and `*.Target.cs` included).
+pub const CSHARP_EXTENSIONS: &[&str] = &["cs"];
+
+fn has_extension(path: &Path, list: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| CPP_EXTENSIONS.iter().any(|c| c.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| list.iter().any(|c| c.eq_ignore_ascii_case(e)))
+}
+
+pub fn is_cpp_file(path: &Path) -> bool {
+    has_extension(path, CPP_EXTENSIONS)
+}
+
+pub fn is_csharp_file(path: &Path) -> bool {
+    has_extension(path, CSHARP_EXTENSIONS)
+}
+
+/// Whether a project index covers `path` (C++ or C#). The engine headers
+/// are C++ only.
+pub fn is_indexed_file(path: &Path) -> bool {
+    is_cpp_file(path) || is_csharp_file(path)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,7 +320,7 @@ impl Drop for Index {
     }
 }
 
-/// A C++ file found on disk.
+/// A source file (C++ or C#) found on disk.
 pub(crate) struct Found {
     pub(crate) rel: String,
     pub(crate) abs: PathBuf,
@@ -438,7 +456,7 @@ impl Inner {
         }
     }
 
-    /// The C++ files of the project that are not excluded.
+    /// The C++ and C# files of the project that are not excluded.
     fn scan(&self, epoch: u64) -> Vec<Found> {
         if self.scope == Scope::Engine {
             return crate::engine::scan(&self.root, &|| self.stale(epoch));
@@ -449,7 +467,7 @@ impl Inner {
                 break;
             }
             let Ok(e) = entry else { continue };
-            if !e.file_type().is_some_and(|t| t.is_file()) || !is_cpp_file(e.path()) {
+            if !e.file_type().is_some_and(|t| t.is_file()) || !is_indexed_file(e.path()) {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };
@@ -480,7 +498,7 @@ impl Inner {
             let Some(rel) = self.files.relative(&abs) else {
                 continue;
             };
-            if !is_cpp_file(&abs) {
+            if !is_indexed_file(&abs) {
                 // A folder that went away takes its files with it.
                 if kind == ChangeKind::Removed {
                     removed_dirs.push(format!("{rel}/"));
@@ -610,7 +628,14 @@ fn parse_file(job: &Found, extra_macros: &[String]) -> Parsed {
         FileSymbols::default()
     } else {
         match std::fs::read(&job.abs) {
-            Ok(bytes) => parse_cpp(&String::from_utf8_lossy(&bytes), extra_macros),
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                if is_csharp_file(&job.abs) {
+                    parse_csharp(&text)
+                } else {
+                    parse_cpp(&text, extra_macros)
+                }
+            }
             Err(_) => return Parsed::Skipped,
         }
     };

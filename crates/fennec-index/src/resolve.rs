@@ -56,22 +56,26 @@ impl Rank {
     }
 }
 
-/// Whether `container` (`N::AFoo`) is the scope the user wrote (`AFoo`,
-/// `N::AFoo`).
+/// `::` (C++) and `.` (C#) both separate scopes: compared as one.
+fn canonical(scope: &str) -> String {
+    scope.replace("::", ".")
+}
+
+/// Whether `container` (`N::AFoo`, `N.AFoo`) is the scope the user wrote
+/// (`AFoo`, `N::AFoo`, `N.AFoo`).
 fn container_matches(container: &str, qualifier: &str) -> bool {
+    let (container, qualifier) = (canonical(container), canonical(qualifier));
     container == qualifier
         || container
-            .strip_suffix(qualifier)
-            .is_some_and(|rest| rest.ends_with("::"))
+            .strip_suffix(qualifier.as_str())
+            .is_some_and(|rest| rest.ends_with('.'))
 }
 
 /// Whether `h` is a constructor or destructor: a method called like its class.
 fn is_constructor(h: &SymbolHit) -> bool {
     h.symbol.kind == SymbolKind::Method
-        && h
-            .symbol
-            .container
-            .rsplit("::")
+        && canonical(&h.symbol.container)
+            .rsplit('.')
             .next()
             .is_some_and(|class| class == h.symbol.name.trim_start_matches('~'))
 }
@@ -80,7 +84,11 @@ fn is_constructor(h: &SymbolHit) -> bool {
 fn is_type(h: &SymbolHit) -> bool {
     matches!(
         h.symbol.kind,
-        SymbolKind::Class | SymbolKind::Struct | SymbolKind::Union | SymbolKind::Enum
+        SymbolKind::Class
+            | SymbolKind::Struct
+            | SymbolKind::Union
+            | SymbolKind::Enum
+            | SymbolKind::Interface
     )
 }
 

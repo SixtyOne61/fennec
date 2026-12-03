@@ -5,6 +5,7 @@
 //! the lookups the UI needs. No Tauri here.
 
 mod counterpart;
+mod csharp;
 mod engine;
 mod indexer;
 mod mask;
@@ -15,8 +16,10 @@ mod store;
 mod symbol_picker;
 mod symbols;
 
+pub use csharp::parse_csharp;
 pub use indexer::{
-    CPP_EXTENSIONS, Index, IndexError, IndexOptions, IndexState, IndexStatus, is_cpp_file,
+    CPP_EXTENSIONS, CSHARP_EXTENSIONS, Index, IndexError, IndexOptions, IndexState, IndexStatus,
+    is_cpp_file, is_csharp_file, is_indexed_file,
 };
 pub use engine::{engine_database, engine_search_tree, forget_other_builds};
 pub use counterpart::{counterparts_among, counterpart_names};

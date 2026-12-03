@@ -8,7 +8,7 @@ Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wi
 
 - **2a (v0.4)**: left sidebar, file tree, fuzzy file search, text search, viewer tabs and history. No symbol index.
 - **2b (v0.5)**: C++ symbol index (module `index`), go to definition, who includes this file, header/source toggle, go to symbol, file outline, optional engine headers. **Delivered** (tickets 07 to 14 in `.scratch/phase-2/issues/`), waiting for the author's validation in daily use before the release.
-- **2c (v0.6)**: C# symbols. Started only once 2b is in daily use.
+- **2c (v0.6)**: C# symbols. **Delivered** (ticket 15 in `.scratch/phase-2/issues/`), waiting for the author's validation in daily use before the release.
 
 ## Goals
 
@@ -170,9 +170,11 @@ Tickets 07 to 14 in `.scratch/phase-2/issues/`. Measured on the author's worksta
 
 ## 2c: C# symbols
 
-**Before starting 2c:** measure the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed, target < 250 MB (`./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`, with no other Fennec running). It was not measured for 2b.
+**Reference before 2c:** whole app RAM (WebView2 included) with an Unreal project open and indexed, after a long session with console logs: 172 MB on v0.5.1, target < 250 MB (see `docs/performance.md`). 2c must stay under the same target.
 
 Same `index` module, tree-sitter C# grammar. Classes, structs, interfaces, enums, methods, properties, fields, namespaces. Go to definition and file outline, Ctrl+T. No "who includes" (C# has no includes). Covers .NET projects and Unreal `*.Build.cs` / `*.Target.cs`.
+
+Delivered in ticket 15. Scopes are written with `.`; there is no `using` awareness (see the ticket's limits). Measured: see "C# symbols (phase 2c)" in `docs/performance.md`.
 
 ## Test projects (author's machine)
 

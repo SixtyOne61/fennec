@@ -297,3 +297,33 @@ fn big_generated_files_are_recorded_without_symbols() {
     let index = open(&p.root(), &p.db);
     assert_eq!(index.parsed_in_last_run(), 0);
 }
+
+#[test]
+fn csharp_files_are_indexed_next_to_cpp_ones() {
+    let p = Project::new();
+    write(&p.root(), "Source/Game/Game.Build.cs", "public class Game : ModuleRules { public Game(ReadOnlyTargetRules t) : base(t) { } }\n");
+    write(&p.root(), "Tools/Util.cs", "namespace Tools { class Util { } }\n");
+    // .NET output folders are excluded like Unreal's.
+    write(&p.root(), "obj/Debug/Gen.cs", "class Generated { }\n");
+    write(&p.root(), "bin/Debug/Gen2.cs", "class Generated2 { }\n");
+    let index = open(&p.root(), &p.db);
+
+    assert_eq!(names(&index, "Source/Game/Game.Build.cs"), ["Game", "Game.Game"]);
+    assert_eq!(names(&index, "Tools/Util.cs"), ["Tools", "Tools.Util"]);
+    assert!(index.symbols_named("Generated").is_empty());
+    assert!(index.symbols_named("Generated2").is_empty());
+    // C++ is untouched, and C# files have no includes.
+    assert_eq!(names(&index, "Source/Game/Public/Hero.h"), ["AHero", "AHero::Jump"]);
+    assert!(index.includes_of_file("Tools/Util.cs").is_empty());
+    assert_eq!(index.status().files, 5);
+}
+
+#[test]
+fn a_csharp_file_changed_while_open_is_reindexed() {
+    let p = Project::new();
+    let index = open(&p.root(), &p.db);
+    write(&p.root(), "Tools/New.cs", "class Fresh { }\n");
+    eventually("the new C# file is indexed", || !index.symbols_named("Fresh").is_empty());
+    std::fs::remove_file(p.root().join("Tools/New.cs")).unwrap();
+    eventually("the removed C# file is gone", || index.symbols_named("Fresh").is_empty());
+}

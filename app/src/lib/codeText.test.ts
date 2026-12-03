@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { identifierAt, includeAt } from "./codeText";
+import { identifierAt, includeAt, isCSharp } from "./codeText";
 
 /** The identifier under the `|` of `text`. */
 function at(text: string) {
@@ -63,5 +63,33 @@ describe("includeAt", () => {
     expect(includeAt("#include MACRO")).toBeNull();
     expect(includeAt("#pragma once")).toBeNull();
     expect(includeAt("")).toBeNull();
+  });
+});
+
+describe("identifierAt in C#", () => {
+  const cs = (text: string) => identifierAt(text.replace("|", ""), text.indexOf("|"), true);
+
+  it("reads a scope written with dots", () => {
+    expect(cs("Invoice.Tot|al")).toEqual({ name: "Total", qualifier: "Invoice" });
+    expect(cs("Acme.Billing.Invoice.Pa|y()")).toEqual({ name: "Pay", qualifier: "Acme.Billing.Invoice" });
+    expect(cs("Acme . Billing . Inv|oice")).toEqual({ name: "Invoice", qualifier: "Acme.Billing" });
+    expect(cs("List<int>.Em|pty")).toEqual({ name: "Empty", qualifier: "List" });
+  });
+
+  it("has no scope on the first word, after a call or on a lone name", () => {
+    expect(cs("Inv|oice.Total")).toEqual({ name: "Invoice", qualifier: "" });
+    expect(cs("Make().Tot|al")).toEqual({ name: "Total", qualifier: "" });
+    expect(cs("var x = Tot|al;")).toEqual({ name: "Total", qualifier: "" });
+  });
+
+  it("does not read `::` as a scope", () => {
+    expect(cs("global::System.Console.Write|Line()")).toEqual({ name: "WriteLine", qualifier: "System.Console" });
+  });
+
+  it("knows a C# file by its extension", () => {
+    expect(isCSharp("C:\Game\Source\Game.Build.cs")).toBe(true);
+    expect(isCSharp("Tools/Util.CS")).toBe(true);
+    expect(isCSharp("Hero.cpp")).toBe(false);
+    expect(isCSharp("notes.csv")).toBe(false);
   });
 });

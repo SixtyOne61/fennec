@@ -405,3 +405,58 @@ fn a_header_and_its_source_are_found_through_the_index() {
     assert!(index.counterparts("Source/Other/Private/Use.cpp").is_empty());
     assert!(index.counterparts("README.md").is_empty());
 }
+
+// C# scopes are joined with `.`; the ranking treats it like `::`.
+
+fn cs_hit(file: &str, container: &str, name: &str, kind: SymbolKind, line: u32, def: bool) -> SymbolHit {
+    let mut h = hit(file, container, name, kind, line, def);
+    h.symbol.qualified_name = if container.is_empty() {
+        name.into()
+    } else {
+        format!("{container}.{name}")
+    };
+    h
+}
+
+#[test]
+fn a_dotted_qualifier_picks_the_type_it_names() {
+    let hits = vec![
+        cs_hit("Billing/Invoice.cs", "Acme.Billing.Invoice", "Total", SymbolKind::Property, 5, true),
+        cs_hit("Sales/Order.cs", "Acme.Sales.Order", "Total", SymbolKind::Property, 8, true),
+    ];
+    let d = rank_definitions(hits.clone(), &query("Other.cs", "Total", "Order"), &HashMap::new());
+    assert_eq!(files(&d), ["Sales/Order.cs:8"]);
+    assert!(d.decisive);
+    let d = rank_definitions(hits.clone(), &query("Other.cs", "Total", "Acme.Billing.Invoice"), &HashMap::new());
+    assert_eq!(files(&d), ["Billing/Invoice.cs:5"]);
+    // A variable (`invoice.Total`) names no scope: both stay, no jump.
+    let d = rank_definitions(hits, &query("Other.cs", "Total", "invoice"), &HashMap::new());
+    assert_eq!(d.candidates.len(), 2);
+    assert!(!d.decisive);
+}
+
+#[test]
+fn a_dotted_qualifier_does_not_match_a_longer_name() {
+    let hits = vec![cs_hit("A.cs", "Acme.MyOrder", "Total", SymbolKind::Property, 1, true)];
+    let d = rank_definitions(hits, &query("B.cs", "Total", "Order"), &HashMap::new());
+    // No scope matches: the only candidate is still offered.
+    assert_eq!(d.candidates.len(), 1);
+}
+
+#[test]
+fn a_csharp_class_beats_its_constructor_and_an_interface_is_a_type() {
+    let hits = vec![
+        cs_hit("Hero.cs", "Game.Hero", "Hero", SymbolKind::Method, 4, true),
+        cs_hit("Hero.cs", "Game", "Hero", SymbolKind::Class, 2, true),
+    ];
+    let d = rank_definitions(hits, &query("Use.cs", "Hero", ""), &HashMap::new());
+    assert_eq!(files(&d), ["Hero.cs:2"]);
+    assert!(d.decisive);
+
+    let hits = vec![
+        cs_hit("IHero.cs", "Game", "IHero", SymbolKind::Interface, 2, true),
+        cs_hit("IHero.cs", "Game.IHero", "IHero", SymbolKind::Method, 3, true),
+    ];
+    let d = rank_definitions(hits, &query("Use.cs", "IHero", ""), &HashMap::new());
+    assert_eq!(files(&d), ["IHero.cs:2"]);
+}

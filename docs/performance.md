@@ -70,4 +70,26 @@ Engine headers (`Powerz_UE5.7`, `Public/` and `Classes/` of `Engine/Source` and 
 
 The engine is indexed once per engine build and then not looked at again, so the cost is paid once; progress shows in the status bar and turning the option off stops it. Two things to know: the peak RAM is the whole process while it builds and then builds the Ctrl+T list, and the first Ctrl+T with the engine attached takes about 1.4 s to build its list of 694,082 distinct names (without the engine it is a few milliseconds).
 
-**Not measured yet (to do before starting 2c):** the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed. Fennec refuses a second instance, so it cannot be measured while another Fennec is running: close it, then `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`.
+Whole app (WebView2 included), Unreal project open and indexed, after a long working session with the console receiving logs (v0.5.1, caps on console memory in place):
+
+| Date | Version | RAM (whole process tree) | Target | How |
+| --- | --- | --- | --- | --- |
+| 2026-12-03 | 0.5.1 | 172 MB | < 250 MB | Read by the author on the running app after a long session; not produced by `measure-perf.ps1` |
+
+This is the reference figure for phase 2 (before 2c). It is a single reading of a busy session, not a controlled idle measurement; `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15` (no other Fennec running) remains available for a repeatable number.
+
+## C# symbols (phase 2c)
+
+Same method as the symbol index above (`index_project` example, release build, 2 threads, temporary database, warm file cache, author's workstation, 2026-12-03, `.claude/worktrees/` excluded for SpaceL). `*.cs` files are indexed with the C++ ones, so the "files" column now counts both.
+
+| Project | Files | Full index | Reopen (up to date) | Slowest definition | Database |
+| --- | --- | --- | --- | --- | --- |
+| SpaceL (277 C++, 9 C#) | 286 | 0.83 s (v0.5.1, C++ only: 0.83 s) | 30 ms | under 1 ms | 3.1 MB |
+| Bastion (308 C++, 9 C#) | 317 | 0.93 s | 57 ms | 4 ms | 3.3 MB |
+| Powerz (8,859 C++, 172 C#) | 9,031 | 47 s | 38 s | not measured | 34 MB |
+
+Adding C# changes nothing measurable: SpaceL takes the same time as on v0.5.1 and Powerz gains 172 files and 833 symbols for the same time. The first run after a cold disk cache is slower (SpaceL 2.4 s, Bastion 1.8 s).
+
+**Powerz reopens slowly, and did before 2c.** With nothing to parse (`0 files parsed`) v0.5.1 takes 38.6 s to be ready on Powerz and this version 37.9 s: the time is the walk of its 291,857 files (with `.p4ignore` and the exclusions) that compares dates and sizes, not parsing. The spec's "open with an up-to-date index < 300 ms" target was set for SpaceL; on a Perforce workspace of this size it is not met. A cheaper reopen (trust the watcher journal, or walk only the source folders) is not done.
+
+Idle RAM of the whole app is not remeasured for 2c: the reference reading (172 MB, v0.5.1) is above.

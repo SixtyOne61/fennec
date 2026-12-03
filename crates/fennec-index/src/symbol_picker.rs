@@ -43,10 +43,11 @@ fn kind_rank(kind: SymbolKind) -> u8 {
         | SymbolKind::Struct
         | SymbolKind::Union
         | SymbolKind::Enum
+        | SymbolKind::Interface
         | SymbolKind::Namespace => 0,
         SymbolKind::Function | SymbolKind::Method => 1,
         SymbolKind::Typedef => 2,
-        SymbolKind::Field => 3,
+        SymbolKind::Field | SymbolKind::Property => 3,
         SymbolKind::Macro => 4,
         SymbolKind::EnumValue => 5,
     }
@@ -140,6 +141,23 @@ pub struct OutlineEntry {
     pub label: String,
 }
 
+/// Byte offsets where the scope separators (`::` or `.`) of `container` start.
+fn scope_ends(container: &str) -> Vec<usize> {
+    let bytes = container.as_bytes();
+    let mut ends = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'.' {
+            ends.push(i);
+        } else if bytes[i] == b':' && bytes.get(i + 1) == Some(&b':') {
+            ends.push(i);
+            i += 1;
+        }
+        i += 1;
+    }
+    ends
+}
+
 /// Outline of `symbols` (in file order): nesting by the scopes defined in
 /// the same file.
 pub fn outline_of(symbols: Vec<Symbol>) -> Vec<OutlineEntry> {
@@ -152,6 +170,7 @@ pub fn outline_of(symbols: Vec<Symbol>) -> Vec<OutlineEntry> {
                     | SymbolKind::Struct
                     | SymbolKind::Union
                     | SymbolKind::Enum
+                    | SymbolKind::Interface
                     | SymbolKind::Namespace
             )
         })
@@ -161,20 +180,26 @@ pub fn outline_of(symbols: Vec<Symbol>) -> Vec<OutlineEntry> {
         .iter()
         .map(|s| {
             let mut depth = 0;
-            let mut deepest = "";
-            let mut end = 0;
-            for seg in s.container.split("::").filter(|x| !x.is_empty()) {
-                end += seg.len() + if end == 0 { 0 } else { 2 };
-                let prefix = &s.container[..end];
-                if scopes.contains(prefix) {
+            let mut deepest = 0;
+            // Each prefix of the container that ends before a separator
+            // (`::` in C++, `.` in C#), then the container itself.
+            let mut prefixes = scope_ends(&s.container);
+            prefixes.push(s.container.len());
+            for end in prefixes {
+                if end > 0 && scopes.contains(&s.container[..end]) {
                     depth += 1;
-                    deepest = prefix;
+                    deepest = end;
                 }
             }
-            let label = if deepest.is_empty() {
+            let label = if deepest == 0 {
                 s.qualified_name.clone()
             } else {
-                s.qualified_name[deepest.len() + 2..].to_string()
+                // Skip the scope and the separator after it.
+                let rest = &s.qualified_name[deepest..];
+                rest.strip_prefix("::")
+                    .or_else(|| rest.strip_prefix('.'))
+                    .unwrap_or(rest)
+                    .to_string()
             };
             (depth, label)
         })

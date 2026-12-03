@@ -2,7 +2,7 @@
 // and the includes of a file. The text analysis is in `codeText.ts`; the
 // actions talk to Rust (`index_*` commands) and are imported only when the
 // `index` module is on and the user navigates.
-import { identifierAt, includeAt } from "./codeText";
+import { identifierAt, includeAt, isCSharp } from "./codeText";
 import { toAbsolute } from "./fileTree";
 import { t } from "./i18n.svelte";
 import { api, type IndexSymbol } from "./ipc";
@@ -20,14 +20,14 @@ function open(c: IndexSymbol) {
  * its best definition, or shows the candidates when it cannot choose.
  */
 export async function goToDefinition(path: string, lineText: string, column: number) {
-  const include = includeAt(lineText);
+  const include = isCSharp(path) ? null : includeAt(lineText);
   if (include) {
     const found = await api.indexResolveInclude(path, include);
     if (found) navigate(found);
     else toast({ severity: "info", title: t("codeNav.includeNotFound", { path: include }), message: "" });
     return;
   }
-  const id = identifierAt(lineText, column);
+  const id = identifierAt(lineText, column, isCSharp(path));
   if (!id) return;
   const found = await api.indexDefinitions(path, id.name, id.qualifier);
   if (!found) {

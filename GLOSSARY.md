@@ -7,7 +7,7 @@
 - **Viewer**: the read-only CodeMirror file view. Fennec never edits code.
 - **Pinned tab**: a viewer tab that is never closed automatically when the 15-tab limit is reached.
 - **Index**: the symbol cache built by the `index` module, stored in SQLite under `%LOCALAPPDATA%\Fennec\index` (ADR-0006). Always safe to delete.
-- **Symbol**: a named C++ (later C#) entity recorded in the index: class, struct, enum, function, method, member, typedef, macro, namespace. Has declarations and definitions.
+- **Symbol**: a named C++ or C# entity recorded in the index: class, struct, interface, enum, function, method, field, property, typedef, macro, namespace. Has declarations and definitions. C++ scopes are written `A::B`, C# ones `A.B`.
 - **Engine headers**: the `Public/` and `Classes/` headers of `Engine/Source` and `Engine/Plugins`, indexed optionally (setting `engine_headers`, Unreal projects) into one database per engine build, shared by projects. Frozen: built once, never watched, rebuilt only when the engine build changes. Go to definition and Ctrl+T list them after the project's own symbols; text search covers them with "Include engine".
 - **Counterpart**: the header of a source file or the source of a header (Alt+O), found by name, in the same folder or in the mirrored `Public`/`Private` (`Classes`, `Internal`) folder of the module.
 - **Candidate**: a place where the name under the cursor may be defined. Go to definition jumps to the first one when it clearly wins (a class over its own constructors, the written scope, the same file...) and lists them otherwise.

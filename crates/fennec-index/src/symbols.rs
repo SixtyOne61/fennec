@@ -20,7 +20,11 @@ pub enum SymbolKind {
     Function,
     Method,
     Field,
-    /// `typedef`, `using X = ...` and types declared by an Unreal `DECLARE_*` macro.
+    /// C# `interface`.
+    Interface,
+    /// C# property or indexer.
+    Property,
+    /// `typedef`, `using X = ...`, C# `delegate` and types declared by an Unreal `DECLARE_*` macro.
     Typedef,
     /// `#define`.
     Macro,
@@ -39,6 +43,8 @@ impl SymbolKind {
             Self::Function => "function",
             Self::Method => "method",
             Self::Field => "field",
+            Self::Interface => "interface",
+            Self::Property => "property",
             Self::Typedef => "typedef",
             Self::Macro => "macro",
         }
@@ -55,6 +61,8 @@ impl SymbolKind {
             "function" => Self::Function,
             "method" => Self::Method,
             "field" => Self::Field,
+            "interface" => Self::Interface,
+            "property" => Self::Property,
             "typedef" => Self::Typedef,
             "macro" => Self::Macro,
             _ => return None,
@@ -63,7 +71,10 @@ impl SymbolKind {
 
     /// Classes, structs, unions and enums: what a type name resolves to.
     pub fn is_type(self) -> bool {
-        matches!(self, Self::Class | Self::Struct | Self::Union | Self::Enum | Self::Typedef)
+        matches!(
+            self,
+            Self::Class | Self::Struct | Self::Union | Self::Enum | Self::Interface | Self::Typedef
+        )
     }
 }
 

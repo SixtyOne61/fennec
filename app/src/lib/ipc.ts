@@ -211,6 +211,8 @@ export type SymbolKind =
   | "function"
   | "method"
   | "field"
+  | "interface"
+  | "property"
   | "typedef"
   | "macro";
 
