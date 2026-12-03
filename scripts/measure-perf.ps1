@@ -25,12 +25,24 @@
   The idle memory of an Unreal project open and indexed (target: < 250 MB)
   is the normal mode with -Open <project> and the default idle time.
 
+  With -Semantic, measures instead semantic search (spec phase 3a) on
+  -SemanticProject, with the model installed in -AiDir (default
+  %LOCALAPPDATA%\Fennec\ai): the `prepare_bench` example of fennec-ai
+  indexes the project, runs the first pass (embeds every chunk) and a pass
+  with nothing to embed, then stops the model; `search_bench` times the
+  first query (model load) and the next ones (target: < 150 ms). While they
+  run, the script follows the `llama-server` process: peak working set and
+  peak dedicated GPU memory. Run it once with the GPU free and once with the
+  Unreal editor open. The idle memory of the whole app with AI on is the
+  normal mode with -Open, the `ai` module on and the model unloaded.
+
 .EXAMPLE
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open C:\Projects\Game
   ./scripts/measure-perf.ps1 -FuzzyList
   ./scripts/measure-perf.ps1 -FuzzyList -FuzzyProject C:\Projects\Powerz
   ./scripts/measure-perf.ps1 -Index -IndexProject C:\Projects\SpaceL -Engine D:\Powerz\Engine\Windows
+  ./scripts/measure-perf.ps1 -Semantic -SemanticProject C:\Projects\Powerz
 #>
 param(
   [string]$Exe = "target/release/fennec.exe",
@@ -47,7 +59,12 @@ param(
   # `file:name[:qualifier]` lookups timed with -Index (paths relative to the project).
   [string[]]$Lookups = @(),
   # Project to walk with -FuzzyList; default: the generated one.
-  [string]$FuzzyProject = ""
+  [string]$FuzzyProject = "",
+  [switch]$Semantic,
+  # Project for -Semantic.
+  [string]$SemanticProject = "",
+  # Folder holding the installed model for -Semantic (bin\, models\).
+  [string]$AiDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -126,6 +143,69 @@ function Invoke-Example([string]$Name, [string[]]$ExampleArgs) {
   $json = ($text | Where-Object { $_ -like "JSON *" } | Select-Object -Last 1)
   if (-not $json) { throw "$Name printed no result" }
   return @{ Data = ($json.Substring(5) | ConvertFrom-Json); PeakMb = [math]::Round($peak / 1MB, 0) }
+}
+
+# Peak working set and dedicated GPU memory of the running llama-server
+# processes, kept in $Peaks (MB).
+# The GPU counters are read every 10th call only: WMI costs CPU, which would
+# slow the measured run.
+function Update-ServerPeaks($Peaks, [bool]$ReadGpu) {
+  foreach ($p in Get-Process llama-server -ErrorAction SilentlyContinue) {
+    try {
+      $ws = [math]::Round($p.PeakWorkingSet64 / 1MB, 0)
+      if ($ws -gt $Peaks.Ram) { $Peaks.Ram = $ws }
+    } catch {}
+    if (-not $ReadGpu) { continue }
+    $gpu = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -like "pid_$($p.Id)_*" } | Measure-Object -Property DedicatedUsage -Sum
+    $vram = [math]::Round($gpu.Sum / 1MB, 0)
+    if ($vram -gt $Peaks.Vram) { $Peaks.Vram = $vram }
+  }
+}
+
+# Runs a fennec-ai example while following llama-server.
+function Invoke-SemanticExample([string]$Name, [string[]]$ExampleArgs) {
+  $exe = "target/release/examples/$Name.exe"
+  $out = Join-Path ([System.IO.Path]::GetTempPath()) "fennec-$Name-$PID.txt"
+  $p = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList $ExampleArgs -RedirectStandardOutput $out -NoNewWindow -PassThru
+  $peaks = @{ Ram = 0; Vram = 0 }
+  $tick = 0
+  while (-not $p.HasExited) {
+    Update-ServerPeaks $peaks ($tick++ % 10 -eq 0)
+    Start-Sleep -Milliseconds 500
+  }
+  $text = Get-Content $out -Encoding utf8
+  Remove-Item $out -ErrorAction SilentlyContinue
+  $text | Where-Object { $_ -notlike "JSON *" -and $_ -notlike "``[llama-server``]*" } | ForEach-Object { Write-Host $_ }
+  $json = ($text | Where-Object { $_ -like "JSON *" } | Select-Object -Last 1)
+  if (-not $json) { throw "$Name printed no result" }
+  return @{ Data = ($json.Substring(5) | ConvertFrom-Json); ServerRamMb = $peaks.Ram; ServerVramMb = $peaks.Vram }
+}
+
+if ($Semantic) {
+  if (-not $SemanticProject) { throw "-Semantic needs -SemanticProject" }
+  $project = (Resolve-Path $SemanticProject).Path
+  $exampleArgs = @("`"$project`"")
+  if ($AiDir) { $exampleArgs += "`"$((Resolve-Path $AiDir).Path)`"" }
+  cargo build --release -q -p fennec-ai --examples
+  if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+  $date = Get-Date -Format yyyy-MM-dd
+  $prep = Invoke-SemanticExample "prepare_bench" $exampleArgs
+  $search = Invoke-SemanticExample "search_bench" $exampleArgs
+  $d = $prep.Data
+  $q = $search.Data
+  $kept = [math]::Round($d.private_idle_mb - $d.private_before_mb, 1)
+  $ram = [math]::Max($prep.ServerRamMb, $search.ServerRamMb)
+  $vram = [math]::Max($prep.ServerVramMb, $search.ServerVramMb)
+  Write-Host ""
+  Write-Host "Project: $project ($($d.files) files, $($d.symbols) symbols, index $($d.index_s) s)"
+  Write-Host "First pass: $($d.chunks) chunks in $($d.pass_s) s ($($d.chunks_per_s) chunks/s), $($d.db_mb) MB; nothing to embed: $($d.check_s) s"
+  Write-Host "Search: first query (model load) $($q.load_ms) ms, then median $($q.median_ms) ms, max $($q.max_ms) ms ($($q.queries) queries)"
+  Write-Host "llama-server: peak $ram MB RAM, peak $vram MB dedicated GPU memory (projected by the fit: $($d.vram_projected_mib) MiB)"
+  Write-Host "Kept by the pipeline once the model is unloaded: $kept MB private bytes"
+  Write-Host ""
+  Write-Host "| $date | $($d.chunks) | $([math]::Round($d.pass_s / 60, 1)) min | $($d.chunks_per_s) | $($q.load_ms) ms | $($q.median_ms) ms ($($q.max_ms) max) | $ram MB | $vram MB | $kept MB |"
+  return
 }
 
 if ($Index) {

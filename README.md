@@ -23,6 +23,7 @@ Fennec does the part of an IDE you use all day when you code elsewhere: pick a c
 - **Errors you cannot miss**: badges, colored lines, a toast on the first error of a session, and a system notification when Fennec is in the background. Crashes, asserts and ensures are their own level, with the call stack folded into one item. Errors repeated every frame are grouped with a counter.
 - **Problems panel** for build, editor and run problems (MSVC, clang, MSBuild/dotnet, Unreal Header Tool, Unreal logs). Click to open the file at the line in a built-in viewer, or in your editor (VS Code, Rider, Visual Studio, Notepad++, Sublime, custom).
 - **Talks to the running Unreal editor** (Python remote execution, enabled automatically on editors Fennec launches): open an asset from a log line, trigger a **Live Coding** compile (also used instead of a build when the editor is open), bring the editor to front. Plus regenerate project files and a deep clean that shows folder sizes first.
+- **Semantic code search, local and optional** (v0.7, module `ai`, off by default): search the code by meaning, in English or French ("where is the damage applied"), from the Search view. One click downloads a small embedding model (about 350 MB) that runs on your GPU or CPU in a separate process, loaded on demand and unloaded when idle. The project is read once ("Prepare semantic search", about 10 minutes for a large Unreal project), then kept up to date in the background, paused during builds and Play. Nothing leaves your machine.
 - **Modules** you can switch off (Unreal, .NET), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
 
 Not in v0.1: no debugger, no code editing (read-only viewer), no file index or AI. See the [roadmap](#roadmap).
@@ -68,7 +69,9 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
   - **2a**: sidebar with file tree, fuzzy file search, project-wide text search, viewer tabs and back/forward history.
   - **2b**: C++ symbol index with tree-sitter (go to definition with F12 or Ctrl+click, who includes this file, header/source toggle with Alt+O, go to symbol with Ctrl+T, file outline with Ctrl+Shift+O), incremental background indexing, optional engine headers. Done, in daily validation before v0.5.
   - **2c**: C# symbols (go to definition, go to symbol and file outline also work in `.cs` files, `*.Build.cs` and `*.Target.cs` included). Done, in daily validation before v0.6.
-- **Phase 3, optional local AI**: semantic code search and "explain this file" with a small local model, loaded on demand and unloaded when idle. Nothing leaves your machine.
+- **Phase 3, optional local AI**, with small local models loaded on demand and unloaded when idle. Nothing leaves your machine.
+  - **3a**: semantic code search in the Search view. Done, in daily validation before v0.7.
+  - **3b**: explanations ("explain this file", "explain this error") with a small local LLM in a side panel.
 
 ## Contributing
 

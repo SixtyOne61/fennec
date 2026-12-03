@@ -34,5 +34,12 @@ doc = false
 [dev-dependencies]
 tempfile.workspace = true
 
+# Used by `examples/prepare_bench.rs` (scripts/measure-perf.ps1) to read its own memory.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
 [lints]
 workspace = true

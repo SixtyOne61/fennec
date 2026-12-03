@@ -1,6 +1,7 @@
 //! Semantic queries on the vectors left by `prepare_bench` (ticket 07),
 //! with the real model: results and time per query (spec target: 150 ms
 //! with the model loaded).
+//! Ends with one `JSON {...}` line for `scripts/measure-perf.ps1 -Semantic`.
 //! `cargo run --release -p fennec-ai --example search_bench -- <project> [ai dir] [query...]`
 
 use fennec_ai::chunks::Chunk;
@@ -69,14 +70,21 @@ fn main() {
     };
     let t = Instant::now();
     pipeline.search("warm up").expect("search");
-    println!(
-        "first query (model load): {:.0} ms",
-        t.elapsed().as_secs_f64() * 1000.0
-    );
+    let load_ms = t.elapsed().as_secs_f64() * 1000.0;
+    println!("first query (model load): {load_ms:.0} ms");
+    let mut times = Vec::new();
     for q in queries {
+        // Three times each: the time of one query varies with the GPU.
+        for _ in 0..2 {
+            let t = Instant::now();
+            pipeline.search(q).expect("search");
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
         let t = Instant::now();
         let hits = pipeline.search(q).expect("search");
-        println!("\n{q}: {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        times.push(ms);
+        println!("\n{q}: {ms:.0} ms");
         for h in hits.iter().take(5) {
             println!(
                 "  {:.3} {} ({}) {}:{}  | {}",
@@ -89,5 +97,12 @@ fn main() {
             );
         }
     }
+    times.sort_by(f64::total_cmp);
+    println!(
+        "JSON {{\"queries\":{},\"load_ms\":{load_ms:.0},\"median_ms\":{:.0},\"max_ms\":{:.0}}}",
+        times.len(),
+        times[times.len() / 2],
+        times[times.len() - 1]
+    );
     server.stop();
 }

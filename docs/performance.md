@@ -105,6 +105,25 @@ Throwaway benchmark on Powerz (64,022 chunks), 2026-12-03, author's workstation 
 | Qwen3-Embedding-0.6B Q8 | GPU, editor closed | 72 | 9 ms | 2.0 s | 791 MB | 1.4 GB |
 | Qwen3-Embedding-0.6B Q8 | GPU, editor open | 51 | 12 ms | 1.6 s | 813 MB | 1.2 GB |
 
-Scan of 300,000 int8 vectors of 256 bytes from SQLite in Rust: 155 ms with one row per vector, 92 ms with blocks of 1,024 vectors per row. Fennec's own RAM with semantic search is measured by ticket 08.
+Scan of 300,000 int8 vectors of 256 bytes from SQLite in Rust: 155 ms with one row per vector, 92 ms with blocks of 1,024 vectors per row. Fennec's own measures are in the next section.
 
 Vector store of Fennec (ticket 05, `cargo run --release -p fennec-ai --example scan_bench [chunks]`): 100,000 chunks of 768 int8 values in blocks of 1,024, search with top 50 in 59 ms median (57-88 ms), 91 MB on disk; 64,022 chunks in 59-75 ms, 58 MB. Chunking Powerz (`Source`, `Plugins`, `Config`): 53,712 chunks, 2,595 of them text windows, 551 characters median, 8 % capped at the limit.
+
+## Semantic search (phase 3a)
+
+Targets (spec phase 3, "Performance targets"): a search on Powerz (query embedding with the model loaded, plus the scan) **< 150 ms**; Fennec's idle RAM with AI on and the model unloaded **unchanged against v0.6 (< 250 MB)**. The first pass, the model load and `llama-server`'s RAM and VRAM have no threshold: they are measured and reported.
+
+Measured with `scripts/measure-perf.ps1 -Semantic -SemanticProject <project>` (examples `prepare_bench` and `search_bench` of `fennec-ai`, release build): the project is indexed into a temporary database, the first pass embeds every chunk, a second pass finds nothing to embed, the model is stopped; then the first query (which loads the model) and 12 more (4 queries, 3 times each) are timed. The script follows `llama-server` meanwhile: peak working set, and peak dedicated GPU memory (Windows GPU counters, read every 5 s). "Kept by Fennec" is the growth of the measuring process's private bytes from before the pipeline starts to after the pass, with the model unloaded: what the pipeline holds while idle (its thread, its SQLite connections).
+
+Powerz (9,031 code files, 147,134 symbols; 61,283 chunks: symbols and text windows of every folder that is not excluded), author's workstation (RTX 4060 Ti 8 GB, i7-12700KF, 32 GB), llama.cpp `b12774` Vulkan, embeddinggemma-2 Q8, `--parallel 2`, requests of 32 chunks, GPU free:
+
+| Date | Chunks | First pass | Chunks/s | First query (model load) | Query (median, max) | llama-server RAM | llama-server VRAM | Kept by Fennec | Vectors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-04 | 61,283 | 11.6 min | 88 | 2.0 s | 68 ms (71 ms) | 692 MB | 546 MB | 20 MB | 64 MB |
+
+- **Search**: 68 ms, within the 150 ms target. The first query also loads the model (2.0 s); after the idle delay (5 min by default) the model is unloaded and the next query loads it again.
+- **First pass**: 11.6 minutes here; an earlier run of the same pass (ticket 06, without the measuring script) took 10.2 minutes (100 chunks/s). It runs in the background, pauses during builds and Play, and resumes where it stopped. 8 of the 61,283 chunks are refused by the server at full length (more than 2,048 tokens for 2,800 characters) and embedded from the first half of their text.
+- **A pass with nothing to embed** (project opened once prepared, watcher rescan) reads every file again and compares hashes: 22 s in the background (17.5 s in the ticket 06 run).
+- **`llama-server`**: 692 MB of RAM at its peak and 546 MB of video memory (the fit projected 484 MiB), all given back when it stops.
+- **Fennec's own memory** with the model unloaded grows by about 20 MB with semantic search on. The whole app was 172 MB on v0.5.1 with an indexed Unreal project (above), so the 250 MB target should hold; the whole-app reading with AI on, model unloaded, is left to the daily validation of v0.7 (`./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15` with the `ai` module on).
+- **With the Unreal editor open**: not measured here. The ticket 01 benchmark found 88 to 104 chunks/s on the GPU with the editor open (VRAM margin respected); the measure is to be repeated with the editor open during the daily validation of v0.7.

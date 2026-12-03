@@ -1,6 +1,6 @@
 # Glossary
 
-- **Module**: a feature that can be toggled in Settings, with a manifest and a settings schema (ADR-0002). A disabled module allocates nothing. Examples: `unreal`, `dotnet`, `external-editor`, `index`.
+- **Module**: a feature that can be toggled in Settings, with a manifest and a settings schema (ADR-0002). A disabled module allocates nothing. Examples: `unreal`, `dotnet`, `external-editor`, `index`, `ai`.
 - **Core**: what is always on: project opening, process runner, console, Problems, settings, and (Phase 2) the sidebar, file tree, fuzzy file search and text search.
 - **Problem**: a deduplicated diagnostic row in the Problems panel (source, severity, category, normalized message, count).
 - **Plain folder mode**: a project opened from a folder with no `.uproject`, `.sln` or project file; no build actions.
@@ -18,3 +18,10 @@
 - **Fuzzy file list**: the searchable files of a project kept in memory for Ctrl+P, built on first use and updated by the watcher.
 - **Recent files**: files recently opened in the viewer (up to 50 per project, in the project state); Go to file (Ctrl+P) ranks them first and lists them for an empty query.
 - **Cloud-only file**: a OneDrive placeholder whose content is not on disk; Fennec never opens it (reading would download it).
+- **Local AI**: the `ai` module (off by default): semantic search, then explanations, run on the user's machine by `llama-server` child processes (ADR-0008). Its files live under `%LOCALAPPDATA%\Fennec\ai` (server, models, vectors) and are deleted when the module or its options are turned off. Code never leaves the machine.
+- **Chunk**: a piece of a file that semantic search embeds: a symbol of the index with its comment and body (a class keeps its members' declarations, their bodies are left to their own chunks), or a window of 40 lines of a text file (`.md`, `.ini`, `.json`...). At most 2,800 characters; identified by a hash of its text.
+- **Embedding**: the vector of 768 numbers the embedding model (embeddinggemma) gives a chunk or a query; texts that mean close things get close vectors.
+- **Vectors**: the embeddings of a project's chunks, stored as int8 in a SQLite file per project under `ai\vectors` (ADR-0009). A cache, safe to delete; "Rebuild semantic search" recreates it.
+- **Semantic search**: searching code by meaning ("where is the damage applied") instead of by text: the query is embedded and compared with every vector; 50 closest chunks. Needs a first pass ("Prepare semantic search", about 10 min on Powerz), then follows file changes in the background and pauses during builds and Play.
+- **Idle unload**: a `llama-server` process is killed after `ai.idle_unload_minutes` (default 5) without a request, giving back its RAM and VRAM; the next request loads the model again (1 to 2 s).
+- **VRAM margin**: `ai.vram_margin_mb` (default 1,536 MB): video memory `llama-server` leaves free when it places a model, so the Unreal editor keeps room; what does not fit runs on the CPU.
