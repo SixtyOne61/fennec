@@ -11,6 +11,7 @@
 - **Engine headers**: the `Public/` and `Classes/` headers of `Engine/Source` and `Engine/Plugins`, indexed optionally (setting `engine_headers`, Unreal projects) into one database per engine build, shared by projects. Frozen: built once, never watched, rebuilt only when the engine build changes. Go to definition and Ctrl+T list them after the project's own symbols; text search covers them with "Include engine".
 - **Counterpart**: the header of a source file or the source of a header (Alt+O), found by name, in the same folder or in the mirrored `Public`/`Private` (`Classes`, `Internal`) folder of the module.
 - **Candidate**: a place where the name under the cursor may be defined. Go to definition jumps to the first one when it clearly wins (a class over its own constructors, the written scope, the same file...) and lists them otherwise.
+- **Local declaration**: the declaration of a local variable or parameter, found by go to definition by parsing the open file (the index never records locals). The closest one in scope wins; names reached through `.`, `->` or `::` are never locals.
 - **Macro masking**: replacing Unreal macros with spaces before tree-sitter parsing (ADR-0007).
 - **Exclusions**: paths left out of the tree searches and the index: `.gitignore`, `.ignore`, `.p4ignore`, default build output folders, user globs (`files.exclude`). The tree shows them dimmed.
 - **Fuzzy exclude globs**: setting `files.fuzzy_exclude` (default `*.uasset`, `*.umap`), applied to fuzzy file search only, on top of the exclusions.

@@ -277,6 +277,16 @@ impl Index {
             .unwrap_or_else(PoisonError::into_inner) = options;
     }
 
+    /// The macro names masked besides the built-in Unreal ones.
+    pub fn extra_macros(&self) -> Vec<String> {
+        self.inner
+            .options
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extra_macros
+            .clone()
+    }
+
     /// Empties the database and indexes the project again.
     pub fn rebuild(&self) {
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);

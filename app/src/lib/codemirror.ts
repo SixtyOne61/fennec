@@ -46,23 +46,31 @@ const theme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent-soft) 60%, transparent)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--accent)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--bg-active) !important" },
+  "&.cm-ctrl .cm-content, &.cm-ctrl .cm-line": { cursor: "pointer" },
   ".cm-cursor": { borderLeftColor: "var(--accent)" },
   ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)" },
 });
 
 /**
- * Ctrl+click (Cmd+click) on code calls `onDefinition` with the line's text
- * and the click's offset in it.
+ * Ctrl+click (Cmd+click) on code calls `onDefinition` with the line number
+ * (from 1), the line's text and the click's offset in it. While Ctrl is
+ * held the pointer turns into a hand, so the click looks possible.
  */
-function ctrlClick(onDefinition: (lineText: string, column: number) => void): Extension {
+function ctrlClick(onDefinition: (line: number, lineText: string, column: number) => void): Extension {
   return EditorView.domEventHandlers({
+    mousemove(e, view) {
+      view.dom.classList.toggle("cm-ctrl", e.ctrlKey || e.metaKey);
+    },
+    mouseleave(_e, view) {
+      view.dom.classList.remove("cm-ctrl");
+    },
     mousedown(e, view) {
       if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
       const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
       if (pos == null) return false;
       const line = view.state.doc.lineAt(pos);
       e.preventDefault();
-      onDefinition(line.text, pos - line.from);
+      onDefinition(line.number, line.text, pos - line.from);
       return true;
     },
   });
@@ -74,7 +82,7 @@ export function createViewer(
   content: string,
   line: number | null,
   column: number | null = null,
-  onDefinition?: (lineText: string, column: number) => void,
+  onDefinition?: (line: number, lineText: string, column: number) => void,
 ): EditorView {
   const state = EditorState.create({
     doc: content,

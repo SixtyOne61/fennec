@@ -117,7 +117,7 @@ See [ADR-0006](../../docs/adr/0006-sqlite-index-cache.md).
 
 ### Indexed symbols
 
-Classes, structs, unions, enums and their values, namespaces, functions and methods (declarations and definitions, so `AFoo::Bar` in the `.cpp` links to its declaration in the `.h`), class members (fields, `UPROPERTY`), typedefs and `using`, `#define`, and `#include` directives. Not indexed: local variables, parameters.
+Classes, structs, unions, enums and their values, namespaces, functions and methods (declarations and definitions, so `AFoo::Bar` in the `.cpp` links to its declaration in the `.h`), class members (fields, `UPROPERTY`), typedefs and `using`, `#define`, and `#include` directives. Not indexed: local variables, parameters. Go to definition still reaches them: it first parses the open file and jumps to the closest declaration in scope (the *local declaration* lookup), then falls back to the index.
 
 ### Include resolution
 

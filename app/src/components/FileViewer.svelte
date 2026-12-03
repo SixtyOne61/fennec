@@ -69,10 +69,10 @@
   $effect(() => () => view?.destroy());
 
   /** Ctrl+click: go to definition, with the code index loaded on first use. */
-  function onDefinition(lineText: string, column: number) {
+  function onDefinition(line: number, lineText: string, column: number) {
     if (!app.index || !loadedPath) return;
     const path = loadedPath;
-    void import("../lib/codeNav").then((m) => m.goToDefinition(path, lineText, column)).catch(showError);
+    void import("../lib/codeNav").then((m) => m.goToDefinition(path, line, lineText, column)).catch(showError);
   }
 
   // F12 reads what the cursor is on.
@@ -81,7 +81,7 @@
       if (!view || !loadedPath) return null;
       const head = view.state.selection.main.head;
       const line = view.state.doc.lineAt(head);
-      return { path: loadedPath, lineText: line.text, column: head - line.from };
+      return { path: loadedPath, line: line.number, lineText: line.text, column: head - line.from };
     });
     return () => setViewerCursor(null);
   });

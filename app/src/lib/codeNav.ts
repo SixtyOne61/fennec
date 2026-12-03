@@ -15,11 +15,13 @@ function open(c: IndexSymbol) {
 }
 
 /**
- * Go to the definition of what is at `column` of `lineText` in the file
- * `path` (absolute): an `#include` opens its file, an identifier jumps to
- * its best definition, or shows the candidates when it cannot choose.
+ * Go to the definition of what is at `column` of `lineText` (line `line`,
+ * from 1) in the file `path` (absolute): an `#include` opens its file, a
+ * local variable or parameter jumps to its declaration, any other identifier
+ * jumps to its best definition in the index, or shows the candidates when it
+ * cannot choose.
  */
-export async function goToDefinition(path: string, lineText: string, column: number) {
+export async function goToDefinition(path: string, line: number, lineText: string, column: number) {
   const include = isCSharp(path) ? null : includeAt(lineText);
   if (include) {
     const found = await api.indexResolveInclude(path, include);
@@ -29,6 +31,12 @@ export async function goToDefinition(path: string, lineText: string, column: num
   }
   const id = identifierAt(lineText, column, isCSharp(path));
   if (!id) return;
+  // The index holds no locals: look at the file itself first.
+  const local = await api.indexLocalDeclaration(path, id.name, line, column);
+  if (local) {
+    navigate(path, local.line, local.column + 1);
+    return;
+  }
   const found = await api.indexDefinitions(path, id.name, id.qualifier);
   if (!found) {
     toast({ severity: "info", title: t("codeNav.indexOff"), message: "" });
@@ -45,7 +53,7 @@ export async function goToDefinition(path: string, lineText: string, column: num
 /** F12: go to the definition of what the cursor is on in the viewer. */
 export async function goToDefinitionAtCursor() {
   const c = viewerCursor();
-  if (c) await goToDefinition(c.path, c.lineText, c.column);
+  if (c) await goToDefinition(c.path, c.line, c.lineText, c.column);
 }
 
 /** A candidate of the picker was chosen. */

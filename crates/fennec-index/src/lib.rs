@@ -8,6 +8,7 @@ mod counterpart;
 mod csharp;
 mod engine;
 mod indexer;
+mod locals;
 mod mask;
 mod module;
 mod query;
@@ -23,6 +24,7 @@ pub use indexer::{
 };
 pub use engine::{engine_database, engine_search_tree, forget_other_builds};
 pub use counterpart::{counterparts_among, counterpart_names};
+pub use locals::{LocalDeclaration, local_declaration};
 pub use mask::mask;
 pub use module::{
     IndexModule, MODULE_ID, engine_headers_wanted, options_from, parse_macros, settings,

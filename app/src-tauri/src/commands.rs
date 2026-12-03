@@ -478,6 +478,36 @@ pub async fn index_definitions(
     }))
 }
 
+#[derive(Serialize)]
+pub struct LocalDeclaration {
+    line: u32,
+    column: u32,
+}
+
+/// Where the local variable or parameter `name` used at (`line` from 1,
+/// `column` in characters) of `file` is declared; `None` when it is not one.
+#[tauri::command]
+pub async fn index_local_declaration(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+    file: PathBuf,
+    name: String,
+    line: u32,
+    column: u32,
+) -> Result<Option<LocalDeclaration>, String> {
+    let s = session(&window, &core, &sessions);
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        s.index_local_declaration(&file, &name, line, column)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(found.map(|d| LocalDeclaration {
+        line: d.line,
+        column: d.column,
+    }))
+}
+
 /// The file an `#include` of `file` means (absolute path; an engine header
 /// when those are indexed), if the index knows it.
 #[tauri::command]

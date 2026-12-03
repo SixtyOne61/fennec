@@ -142,6 +142,7 @@ pub fn run() {
             commands::index_status,
             commands::index_rebuild,
             commands::index_definitions,
+            commands::index_local_declaration,
             commands::index_resolve_include,
             commands::index_counterparts,
             commands::index_who_includes,

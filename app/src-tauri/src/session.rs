@@ -512,6 +512,22 @@ impl Session {
         }))
     }
 
+    /// Where the local variable or parameter `name` used at (`line` from 1,
+    /// `column` in characters) of `file` is declared. `None`: it is not a
+    /// local, the file cannot be read, or the index is off.
+    pub fn index_local_declaration(
+        &self,
+        file: &Path,
+        name: &str,
+        line: u32,
+        column: u32,
+    ) -> Option<fennec_index::LocalDeclaration> {
+        let index = self.index()?;
+        let source = std::fs::read_to_string(file).ok()?;
+        let csharp = fennec_index::is_csharp_file(file);
+        fennec_index::local_declaration(&source, csharp, name, line, column, &index.extra_macros())
+    }
+
     /// The file `#include "include"` means in `file`: a project file, or an
     /// engine header when those are on. Absolute path.
     pub fn index_resolve_include(&self, file: &Path, include: &str) -> Option<PathBuf> {

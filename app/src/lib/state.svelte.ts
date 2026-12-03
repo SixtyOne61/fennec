@@ -259,6 +259,8 @@ export function setViewerPosition(source: (() => Location | null) | null) {
 /** What the viewer's cursor is on, set by FileViewer while it is mounted (F12 reads it). */
 export interface ViewerCursor {
   path: string;
+  /** The cursor's line, from 1. */
+  line: number;
   /** Text of the cursor's line. */
   lineText: string;
   /** Cursor offset in `lineText`. */

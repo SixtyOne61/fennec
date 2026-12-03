@@ -347,6 +347,9 @@ export const api = {
   /** Where `name` used in `file` (absolute) may be defined; `qualifier` is the scope written before it. `null`: index off. */
   indexDefinitions: (file: string, name: string, qualifier: string) =>
     invoke<IndexDefinitions | null>("index_definitions", { file, name, qualifier }),
+  /** Where the local variable or parameter `name` used at `line` (from 1) / `column` of `file` is declared; `null`: not a local. */
+  indexLocalDeclaration: (file: string, name: string, line: number, column: number) =>
+    invoke<{ line: number; column: number } | null>("index_local_declaration", { file, name, line, column }),
   /** Go to symbol: builds the matching state; returns the number of symbols. */
   indexSymbolsOpen: () => invoke<number>("index_symbols_open"),
   indexSymbolsQuery: (query: string) => invoke<IndexSymbolMatch[]>("index_symbols_query", { query }),
