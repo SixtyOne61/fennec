@@ -170,6 +170,8 @@ Tickets 07 to 14 in `.scratch/phase-2/issues/`. Measured on the author's worksta
 
 ## 2c: C# symbols
 
+**Before starting 2c:** measure the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed, target < 250 MB (`./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`, with no other Fennec running). It was not measured for 2b.
+
 Same `index` module, tree-sitter C# grammar. Classes, structs, interfaces, enums, methods, properties, fields, namespaces. Go to definition and file outline, Ctrl+T. No "who includes" (C# has no includes). Covers .NET projects and Unreal `*.Build.cs` / `*.Target.cs`.
 
 ## Test projects (author's machine)

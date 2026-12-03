@@ -70,4 +70,4 @@ Engine headers (`Powerz_UE5.7`, `Public/` and `Classes/` of `Engine/Source` and 
 
 The engine is indexed once per engine build and then not looked at again, so the cost is paid once; progress shows in the status bar and turning the option off stops it. Two things to know: the peak RAM is the whole process while it builds and then builds the Ctrl+T list, and the first Ctrl+T with the engine attached takes about 1.4 s to build its list of 694,082 distinct names (without the engine it is a few milliseconds).
 
-**Not measured yet:** the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed. Fennec refuses a second instance, so it cannot be measured while another Fennec is running: close it, then `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`.
+**Not measured yet (to do before starting 2c):** the idle RAM of the whole app (WebView2 included) with an Unreal project open and indexed. Fennec refuses a second instance, so it cannot be measured while another Fennec is running: close it, then `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15`.
