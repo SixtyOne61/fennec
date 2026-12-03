@@ -265,6 +265,8 @@ pub struct Layout {
     /// Expanded folders of the file tree, `/`-separated, relative to the
     /// project root.
     pub expanded_folders: Vec<String>,
+    /// Search view mode (`text`, `semantic`); `None` means text.
+    pub search_mode: Option<String>,
 }
 
 /// One file viewer tab remembered per project.

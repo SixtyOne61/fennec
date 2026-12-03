@@ -732,6 +732,24 @@ pub fn semantic_status(
         .map(|p| p.status())
 }
 
+/// Semantic search in this window's project: the 50 closest chunks, best
+/// first. Loads the embedding model if needed.
+#[tauri::command]
+pub async fn semantic_search(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+    query: String,
+) -> Result<Vec<fennec_ai::SemanticHit>, String> {
+    let pipeline = session(&window, &core, &sessions)
+        .semantic()
+        .ok_or("semantic search is off")?;
+    tauri::async_runtime::spawn_blocking(move || pipeline.search(&query))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// "Prepare semantic search": the first pass (or its resumption).
 #[tauri::command]
 pub fn semantic_prepare(window: WebviewWindow, core: Core, sessions: State<Sessions>) {

@@ -16,6 +16,7 @@ describe("sanitizeLayout", () => {
     expect(l.sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
     expect(l.sidebarView).toBe("files");
     expect(l.expandedFolders).toEqual([]);
+    expect(l.searchMode).toBe("text");
   });
 
   it("keeps valid values", () => {
@@ -29,6 +30,7 @@ describe("sanitizeLayout", () => {
         sidebarWidth: 320,
         sidebarView: "search",
         expandedFolders: ["Source", "Source/Game"],
+        searchMode: "semantic",
       },
       unrealTabs,
       "editor",
@@ -42,6 +44,7 @@ describe("sanitizeLayout", () => {
       sidebarWidth: 320,
       sidebarView: "search",
       expandedFolders: ["Source", "Source/Game"],
+      searchMode: "semantic",
     });
   });
 
@@ -67,6 +70,7 @@ describe("sanitizeLayout", () => {
     expect(l.sidebarView).toBe("files");
     expect(l.sidebarVisible).toBe(true);
     expect(l.expandedFolders).toEqual(["Source"]);
+    expect(sanitizeLayout({ searchMode: "fuzzy" }, dotnetTabs, "build").searchMode).toBe("text");
     expect(sanitizeLayout({ sidebarWidth: Number.NaN }, dotnetTabs, "build").sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
   });
 });
@@ -90,5 +94,6 @@ describe("toSaved", () => {
     expect(back.sidebarWidth).toBe(251);
     expect(back.sidebarView).toBe("search");
     expect(back.expandedFolders).toEqual(["Source", "Source/Game"]);
+    expect(sanitizeLayout(toSaved({ ...l, searchMode: "semantic" }), dotnetTabs, "build").searchMode).toBe("semantic");
   });
 });

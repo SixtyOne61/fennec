@@ -60,6 +60,13 @@ impl ChunkSource for FakeSource {
     fn is_ready(&self) -> bool {
         !self.busy.load(Ordering::SeqCst)
     }
+
+    /// Line `n` of every file reads `{file} line {n}`.
+    fn text(&self, file: &str) -> Option<String> {
+        lock(&self.files)
+            .contains_key(file)
+            .then(|| (1..=500).map(|n| format!("{file} line {n}\n")).collect())
+    }
 }
 
 /// Answers each input with a vector derived from its text. Requests can be
@@ -77,6 +84,8 @@ struct FakeEmbedder {
     max_inputs: Mutex<Option<usize>>,
     /// Requests with an input longer than this fail as "too large".
     max_chars: Mutex<Option<usize>>,
+    /// Vector returned for a query (a request of one `task:` input).
+    answer: Mutex<Option<Vec<f32>>>,
     /// Size of the vectors, [`DIMS`] when zero.
     dims: AtomicUsize,
 }
@@ -163,6 +172,12 @@ impl Embedder for FakeEmbedder {
             0 => DIMS,
             n => n,
         };
+        if let Some(v) = lock(&self.answer).clone()
+            && inputs.len() == 1
+            && inputs[0].starts_with("task:")
+        {
+            return Ok(vec![v]);
+        }
         Ok(inputs.iter().map(|i| vector_with(i, dims)).collect())
     }
 }
@@ -665,4 +680,88 @@ fn a_project_is_embedded_and_followed_through_its_watcher() {
     });
     wait_state(&p, SemanticState::Ready);
     assert_eq!(embedder.embedded(), 3, "only AHero::Land is new");
+}
+
+#[test]
+fn search_finds_the_closest_chunks_with_an_excerpt() {
+    let source = FakeSource::with(&[("A.cpp", 5)]);
+    // Texts of B differ from A's (version 1).
+    source.set(
+        "B.cpp",
+        (0..5)
+            .map(|i| chunk("B.cpp", &format!("F{i}"), i * 10 + 1, 1))
+            .collect(),
+    );
+    let fx = Fixture::new(source, FakeEmbedder::new());
+    let p = fx.start();
+    assert!(
+        p.search("anything").unwrap().is_empty(),
+        "nothing embedded yet"
+    );
+    p.prepare();
+    wait_state(&p, SemanticState::Ready);
+
+    // The fake embeds the query to the vector of the chunk with the same
+    // prompted text: make the query the document of B.cpp F3.
+    let target = chunk("B.cpp", "F3", 31, 1);
+    let query_vector = vector_of(&target.document());
+    *lock(&fx.embedder.answer) = Some(query_vector);
+    let hits = p.search("where does B jump").unwrap();
+    assert_eq!(hits.len(), 10);
+    assert_eq!(
+        (hits[0].file.as_str(), hits[0].name.as_str()),
+        ("B.cpp", "F3")
+    );
+    assert_eq!((hits[0].line, hits[0].end_line), (31, 34));
+    assert_eq!(
+        hits[0].excerpt,
+        ["B.cpp line 31", "B.cpp line 32", "B.cpp line 33"]
+    );
+    assert!(hits.windows(2).all(|w| w[0].score >= w[1].score));
+    assert_eq!(
+        fx.embedder.texts().last().unwrap(),
+        "task: code retrieval | query: where does B jump"
+    );
+    assert!(p.search("   ").unwrap().is_empty());
+}
+
+#[test]
+fn search_reports_a_missing_model_and_asks_for_it() {
+    let fx = Fixture::new(FakeSource::with(&[("A.cpp", 2)]), FakeEmbedder::new());
+    let p = fx.start();
+    lock(&fx.embedder.failures).push(RuntimeError::NotInstalled);
+    assert!(matches!(
+        p.search("jump"),
+        Err(SearchError::Runtime(RuntimeError::NotInstalled))
+    ));
+    assert_eq!(fx.needs_model.load(Ordering::SeqCst), 1);
+    // A crash is retried once.
+    lock(&fx.embedder.failures).push(RuntimeError::Exited("gone".into()));
+    assert!(p.search("jump").is_ok());
+}
+
+#[test]
+fn excerpts_skip_blank_lines_and_shorten_long_ones() {
+    let lines: Vec<String> = ["", "  // Jumps.", "", "void Jump()", "{", "}"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(excerpt(&lines, 1, 6), ["// Jumps.", "void Jump()", "{"]);
+    assert_eq!(excerpt(&lines, 5, 99), ["{", "}"]);
+    assert!(excerpt(&lines, 50, 60).is_empty());
+    let noisy: Vec<String> = [
+        "/**",
+        " * Deals damage.",
+        " */",
+        "UFUNCTION(BlueprintCallable)",
+        "void Hit();",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert_eq!(excerpt(&noisy, 1, 5), ["* Deals damage.", "void Hit();"]);
+    let long = vec!["x".repeat(400)];
+    let e = excerpt(&long, 1, 1);
+    assert_eq!(e[0].chars().count(), 161);
+    assert!(e[0].ends_with('…'));
 }

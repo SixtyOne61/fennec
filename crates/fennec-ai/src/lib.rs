@@ -25,7 +25,7 @@ pub use assets::{ASSETS, Asset, AssetKind, EMBEDDING_MODEL, Feature, LLAMA_SERVE
 pub use download::DownloadError;
 pub use install::{FeatureStatus, InstallStatus, Installer, Progress, Wanted, cleanup};
 pub use layout::AiDir;
-pub use pipeline::{EmbeddingPipeline, SemanticState, SemanticStatus};
+pub use pipeline::{EmbeddingPipeline, SearchError, SemanticHit, SemanticState, SemanticStatus};
 pub use module::{AiModule, AiOptions, MODULE_ID, options_from, settings};
 pub use runtime::{
     Endpoint, ModelServer, Role, RuntimeError, ServerEvent, ServerOptions, ServerState,

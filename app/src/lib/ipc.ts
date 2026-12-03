@@ -82,6 +82,8 @@ export interface Layout {
   sidebarView?: string | null;
   /** Expanded tree folders, relative to the project root, `/`-separated. */
   expandedFolders?: string[];
+  /** Search view mode, `text` or `semantic` (absent in old state files). */
+  searchMode?: string | null;
 }
 
 export interface Candidate {
@@ -233,6 +235,22 @@ export interface SemanticStatus {
   error?: string;
 }
 
+/** A semantic search result (`semantic_search`), best first. */
+export interface SemanticHit {
+  /** Relative to the project root, `/`-separated. */
+  file: string;
+  /** First line of the chunk, 1-based. */
+  line: number;
+  endLine: number;
+  /** Qualified name, or the file name for a window of a text file. */
+  name: string;
+  /** A symbol kind, or `window`. */
+  kind: string;
+  score: number;
+  /** A few lines from the start of the chunk. */
+  excerpt: string[];
+}
+
 export type SymbolKind =
   | "class"
   | "struct"
@@ -380,6 +398,8 @@ export const api = {
   indexRebuild: () => invoke<void>("index_rebuild"),
   /** `null` when semantic search is off. */
   semanticStatus: () => invoke<SemanticStatus | null>("semantic_status"),
+  /** The 50 closest chunks, best first; rejects with the runtime error. */
+  semanticSearch: (query: string) => invoke<SemanticHit[]>("semantic_search", { query }),
   semanticPrepare: () => invoke<void>("semantic_prepare"),
   semanticRebuild: () => invoke<void>("semantic_rebuild"),
   semanticCancel: () => invoke<void>("semantic_cancel"),

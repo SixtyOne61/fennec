@@ -2,19 +2,23 @@
   // Search view: text search in the project's files. Results are
   // virtualized (only visible rows are in the DOM): up to 10,000 matches.
   import { t } from "../lib/i18n.svelte";
-  import { app } from "../lib/state.svelte";
+  import { api } from "../lib/ipc";
+  import { app, showError } from "../lib/state.svelte";
   import {
     absolute,
     allCollapsed,
     openMatch,
     resultRows,
     runSearch,
+    runSemantic,
     scheduleSearch,
     search,
+    semantic,
     syncProject,
     toggleAllFiles,
     toggleFile,
   } from "../lib/search.svelte";
+  import { effectiveMode, location, semanticBanner, semanticBody, type SearchMode } from "../lib/semanticView";
   import { MAX_RESULTS, segments, splitPath, type ResultRow } from "../lib/searchResults";
   import Icon from "./Icon.svelte";
 
@@ -28,6 +32,18 @@
   let selected = $state(-1);
 
   syncProject();
+
+  /** Semantic only while semantic search is on (`ai` and its option). */
+  const mode = $derived(effectiveMode(app.layout.searchMode, app.semantic));
+  const banner = $derived(semanticBanner(app.semantic, app.index?.symbols ?? 0, t));
+  const body = $derived(semanticBody(semantic, app.semantic, app.aiRuntime));
+  let semanticList: HTMLDivElement | undefined = $state();
+
+  function setMode(m: SearchMode) {
+    if (app.layout.searchMode === m) return;
+    app.layout.searchMode = m;
+    input?.focus();
+  }
 
   const rows = $derived((search.version, resultRows()));
   const total = $derived(rows.length);
@@ -99,6 +115,19 @@
   }
 
   function onQueryKey(e: KeyboardEvent) {
+    if (mode === "semantic") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void runSemantic();
+      } else if (e.key === "ArrowDown") {
+        const first = semanticList?.querySelector<HTMLButtonElement>("button.hit");
+        if (first) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       void runSearch();
@@ -106,6 +135,18 @@
       e.preventDefault();
       viewport?.focus();
       select(0);
+    }
+  }
+
+  /** Up / Down between semantic results. */
+  function onHitKey(e: KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const hits = [...(semanticList?.querySelectorAll<HTMLButtonElement>("button.hit") ?? [])];
+    const i = hits.indexOf(e.currentTarget as HTMLButtonElement);
+    const next = e.key === "ArrowDown" ? hits[i + 1] : i > 0 ? hits[i - 1] : input;
+    if (next) {
+      e.preventDefault();
+      next.focus();
     }
   }
 
@@ -117,24 +158,35 @@
 
 <div class="search">
   <div class="form">
+    {#if app.semantic}
+      <div class="modes" role="radiogroup" aria-label={t("search.mode")}>
+        {#each [["text", t("search.modeText")], ["semantic", t("search.modeSemantic")]] as [m, label] (m)}
+          <button class="mode" role="radio" aria-checked={mode === m} onclick={() => setMode(m as SearchMode)}>{label}</button>
+        {/each}
+      </div>
+    {/if}
     <div class="field">
       <input
         type="text"
         class="query"
+        class:semantic={mode === "semantic"}
         bind:this={input}
         bind:value={search.query}
-        oninput={scheduleSearch}
+        oninput={() => mode === "text" && scheduleSearch()}
         onkeydown={onQueryKey}
-        placeholder={t("search.query")}
+        placeholder={mode === "semantic" ? t("search.semanticQuery") : t("search.query")}
         aria-label={t("search.query")}
         spellcheck="false"
       />
+      {#if mode === "text"}
       <div class="options">
         <button class="option" aria-pressed={search.matchCase} title={t("search.matchCase")} aria-label={t("search.matchCase")} onclick={() => toggleOption("matchCase")}>Aa</button>
         <button class="option word" aria-pressed={search.wholeWord} title={t("search.wholeWord")} aria-label={t("search.wholeWord")} onclick={() => toggleOption("wholeWord")}>ab</button>
         <button class="option mono" aria-pressed={search.regex} title={t("search.regex")} aria-label={t("search.regex")} onclick={() => toggleOption("regex")}>.*</button>
       </div>
+      {/if}
     </div>
+    {#if mode === "text"}
     <div class="row-actions">
       <button class="btn ghost small" aria-expanded={search.showGlobs} onclick={() => (search.showGlobs = !search.showGlobs)}>
         <span class="twisty" class:open={search.showGlobs}><Icon name="chevron" size={12} /></span>{t("search.globs")}
@@ -162,8 +214,59 @@
         <input type="text" bind:value={search.exclude} oninput={scheduleSearch} placeholder={t("search.globsPlaceholder")} spellcheck="false" />
       </label>
     {/if}
+    {/if}
   </div>
 
+  {#if mode === "semantic"}
+    {#if banner?.kind === "prepare"}
+      <div class="banner">
+        <p class="faint">{t("search.semanticNone")}</p>
+        <button class="btn small" onclick={() => api.semanticPrepare().catch(showError)}>{t("search.semanticPrepare")}</button>
+        {#if banner.estimate}<p class="faint">{t("search.semanticEstimate", { eta: banner.estimate })}</p>{/if}
+        {#if banner.error}<p class="error-text">{banner.error}</p>{/if}
+      </div>
+    {:else if banner?.kind === "progress"}
+      <div class="banner progress">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>{banner.text}</span>
+      </div>
+      <p class="status faint">{t("search.semanticPartial")}</p>
+    {/if}
+    <div class="status" aria-live="polite">
+      {#if body.kind === "loading"}
+        <span class="faint"><span class="spinner" aria-hidden="true"></span>{t("search.semanticLoading")}</span>
+      {:else if body.kind === "searching"}
+        <span class="faint">{t("search.semanticSearching")}</span>
+      {:else if body.kind === "error"}
+        <div class="error">
+          <strong>{t("search.semanticFailed")}</strong>
+          <pre class="mono">{body.message}</pre>
+        </div>
+      {:else if body.kind === "hint"}
+        <span class="faint">{t("search.semanticHint")}</span>
+      {:else if body.kind === "noResults"}
+        <span class="faint">{t("search.noResults")}</span>
+      {:else if body.kind === "results"}
+        <span class="faint">{t("search.semanticCount", { count: body.hits.length })}</span>
+      {/if}
+    </div>
+    <div class="viewport hits" bind:this={semanticList}>
+      {#if body.kind === "results"}
+        {#each body.hits as hit (hit.file + ":" + hit.line + ":" + hit.name)}
+          <button class="hit" title={absolute(hit.file)} onclick={() => openMatch(hit.file, hit.line, 0)} onkeydown={onHitKey}>
+            <span class="hit-head">
+              <span class="hit-name">{hit.name}</span>
+              <span class="hit-kind">{hit.kind}</span>
+            </span>
+            <span class="hit-loc faint">{location(hit)}</span>
+            {#if hit.excerpt.length}
+              <span class="hit-excerpt mono">{hit.excerpt.join("\n")}</span>
+            {/if}
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {:else}
   <div class="status" aria-live="polite">
     {#if search.error}
       <div class="error">
@@ -237,6 +340,7 @@
       </div>
     </div>
   </div>
+  {/if}
 </div>
 
 <style>
@@ -260,6 +364,130 @@
   .query {
     flex: 1;
     padding-right: 84px;
+  }
+  .query.semantic {
+    padding-right: 6px;
+  }
+  .modes {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    align-self: flex-start;
+  }
+  .mode {
+    height: 20px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .mode:hover {
+    color: var(--text);
+  }
+  .mode[aria-checked="true"] {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .banner {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 8px 6px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+  }
+  .banner p {
+    margin: 0;
+  }
+  .banner.progress {
+    flex-direction: row;
+    align-items: center;
+  }
+  .error-text {
+    color: var(--err);
+  }
+  .hits {
+    display: flex;
+    flex-direction: column;
+  }
+  .hit {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .hit:hover {
+    background: var(--bg-hover);
+  }
+  .hit:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .hit-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .hit-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hit-kind {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--bg-active);
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .hit-loc {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hit-excerpt {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    vertical-align: -1px;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .options {
     position: absolute;

@@ -3,6 +3,7 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
+import type { SearchMode } from "./semanticView";
 import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
@@ -110,6 +111,8 @@ export const app = $state({
     sidebarView: "files" as SidebarView,
     /** Expanded tree folders as saved; kept in sync by `files.svelte.ts`. */
     expandedFolders: [] as string[],
+    /** Search view mode; Semantic applies only while semantic search is on. */
+    searchMode: "text" as SearchMode,
   },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,

@@ -146,6 +146,7 @@ pub fn run() {
             commands::index_status,
             commands::index_rebuild,
             commands::semantic_status,
+            commands::semantic_search,
             commands::semantic_prepare,
             commands::semantic_rebuild,
             commands::semantic_cancel,

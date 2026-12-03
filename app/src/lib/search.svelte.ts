@@ -2,7 +2,7 @@
 // search at a time (a new one cancels the last), streamed results.
 // Loaded with the Search view (or Ctrl+Shift+F), not at startup.
 import { toAbsolute } from "./fileTree";
-import { api, type SearchSummary } from "./ipc";
+import { api, type SearchSummary, type SemanticHit } from "./ipc";
 import { SearchResults, type ResultRow } from "./searchResults";
 import { currentProjectGeneration, navigate, onSearchEvent, projectRoot, type SearchEvent } from "./state.svelte";
 
@@ -31,6 +31,14 @@ export const search = $state({
   /** Bumped to make the view focus the query field. */
   focus: 0,
 });
+
+/** Semantic mode: one query at a time, sent on Enter. */
+export const semantic = $state({
+  running: false,
+  error: null as string | null,
+  hits: null as SemanticHit[] | null,
+});
+let semanticSeq = 0;
 
 const results = new SearchResults();
 
@@ -74,6 +82,35 @@ export function syncProject() {
   clearTimeout(timer);
   currentId = 0;
   reset();
+  semanticSeq++;
+  semantic.running = false;
+  semantic.error = null;
+  semantic.hits = null;
+}
+
+/** Sends the query as a semantic search (Enter in Semantic mode). */
+export async function runSemantic() {
+  syncProject();
+  const id = ++semanticSeq;
+  const query = search.query.trim();
+  semantic.error = null;
+  if (!query || !projectRoot()) {
+    semantic.running = false;
+    semantic.hits = null;
+    return;
+  }
+  semantic.running = true;
+  try {
+    const hits = await api.semanticSearch(query);
+    if (id !== semanticSeq) return;
+    semantic.hits = hits;
+  } catch (e) {
+    if (id !== semanticSeq) return;
+    semantic.hits = null;
+    semantic.error = String(e);
+  } finally {
+    if (id === semanticSeq) semantic.running = false;
+  }
 }
 
 /** Runs the search after the debounce delay (typing). */

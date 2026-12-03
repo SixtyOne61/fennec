@@ -2,6 +2,7 @@
 // hand-edited or outdated state file never breaks the workspace.
 import { sanitizeExpandedFolders } from "./fileTree";
 import type { Layout, Pane } from "./ipc";
+import { SEARCH_MODES, type SearchMode } from "./semanticView";
 import type { Tab } from "./tabs";
 
 export const SPLIT_MIN = 15;
@@ -28,6 +29,7 @@ export interface WorkspaceLayout {
   sidebarView: SidebarView;
   /** Expanded folders of the file tree, relative, parents first. */
   expandedFolders: string[];
+  searchMode: SearchMode;
 }
 
 export function clampSplit(n: number): number {
@@ -57,6 +59,7 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
     sidebarWidth: typeof width === "number" && Number.isFinite(width) ? clampSidebarWidth(width) : DEFAULT_SIDEBAR_WIDTH,
     sidebarView: SIDEBAR_VIEWS.find((v) => v === l?.sidebarView) ?? "files",
     expandedFolders: sanitizeExpandedFolders(l?.expandedFolders),
+    searchMode: SEARCH_MODES.find((m) => m === l?.searchMode) ?? "text",
   };
 }
 
@@ -71,5 +74,6 @@ export function toSaved(l: WorkspaceLayout): Layout {
     sidebarWidth: Math.round(l.sidebarWidth),
     sidebarView: l.sidebarView,
     expandedFolders: [...l.expandedFolders],
+    searchMode: l.searchMode,
   };
 }

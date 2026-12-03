@@ -66,6 +66,10 @@ pub trait ChunkSource: Send + Sync {
     /// Whether [`ChunkSource::chunks`] reflects the files (the index is up
     /// to date).
     fn is_ready(&self) -> bool;
+    /// The text of `file`, for the excerpts of search results.
+    fn text(&self, _file: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A project as the index and the file layer see it.
@@ -134,6 +138,16 @@ impl ChunkSource for ProjectSource {
     fn is_ready(&self) -> bool {
         self.index.is_up_to_date()
     }
+
+    fn text(&self, file: &str) -> Option<String> {
+        let path = self.files.root().join(file);
+        let meta = std::fs::metadata(&path).ok()?;
+        if !meta.is_file() || fennec_files::cloud::is_cloud_only(&meta) {
+            return None;
+        }
+        let bytes = std::fs::read(&path).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -177,6 +191,71 @@ pub struct SemanticStatus {
 type OnStatus = dyn Fn(&SemanticStatus) + Send + Sync;
 type OnNeedsModel = dyn Fn() + Send + Sync;
 
+/// A semantic search result.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticHit {
+    /// Relative to the project root, `/`-separated.
+    pub file: String,
+    /// First line of the chunk (its comment or macro above the name), 1-based.
+    pub line: u32,
+    pub end_line: u32,
+    /// Qualified name, or the file name for a window of a text file.
+    pub name: String,
+    /// `SymbolKind::as_str()` or `window`.
+    pub kind: String,
+    pub score: f32,
+    /// A few lines from the start of the chunk.
+    pub excerpt: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SearchError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeError),
+    #[error("vector store: {0}")]
+    Store(#[from] rusqlite::Error),
+}
+
+/// Lines shown under a result.
+pub const EXCERPT_LINES: usize = 3;
+const EXCERPT_CHARS: usize = 160;
+
+/// Lines that say nothing in an excerpt: comment delimiters (`/**`, `*/`)
+/// and Unreal reflection macros (`UCLASS(BlueprintType)`).
+fn is_noise(line: &str) -> bool {
+    if line.chars().all(|c| matches!(c, '/' | '*')) {
+        return true;
+    }
+    let head: String = line
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    head.len() > 1
+        && head.starts_with('U')
+        && head[1..].chars().all(|c| c.is_ascii_uppercase())
+        && line[head.len()..].trim_start().starts_with('(')
+}
+
+/// The first [`EXCERPT_LINES`] lines of `start..=end` (1-based) that say
+/// something, trimmed and shortened.
+pub fn excerpt(lines: &[String], start: u32, end: u32) -> Vec<String> {
+    let from = (start.max(1) - 1) as usize;
+    let to = (end as usize).min(lines.len());
+    lines
+        .get(from..to.max(from))
+        .unwrap_or_default()
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !is_noise(l))
+        .take(EXCERPT_LINES)
+        .map(|l| match l.char_indices().nth(EXCERPT_CHARS) {
+            Some((i, _)) => format!("{}…", &l[..i]),
+            None => l.to_string(),
+        })
+        .collect()
+}
+
 /// Work asked of the worker, merged while it is busy.
 #[derive(Default)]
 struct Queue {
@@ -207,6 +286,12 @@ struct Shared {
     status: Mutex<SemanticStatus>,
     on_status: Box<OnStatus>,
     on_needs_model: Box<OnNeedsModel>,
+    /// Where the store is, and a connection for searches (the worker has
+    /// its own).
+    store_path: std::path::PathBuf,
+    model: String,
+    dims: usize,
+    reader: Mutex<Option<VectorStore>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -262,6 +347,10 @@ impl EmbeddingPipeline {
             status: Mutex::new(status),
             on_status: Box::new(on_status),
             on_needs_model: Box::new(on_needs_model),
+            store_path: store_path.to_path_buf(),
+            model: model.to_string(),
+            dims,
+            reader: Mutex::new(None),
         });
         {
             let shared = shared.clone();
@@ -365,6 +454,71 @@ impl EmbeddingPipeline {
 
     pub fn status(&self) -> SemanticStatus {
         lock(&self.shared.status).clone()
+    }
+
+    /// The chunks closest to `query` (best first, [`crate::vectors::TOP_K`]
+    /// at most), from what is embedded so far: usable during the first
+    /// pass. Blocking: embeds the query (loading the model if needed), then
+    /// scans the store.
+    pub fn search(&self, query: &str) -> Result<Vec<SemanticHit>, SearchError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let input = [chunks::query_prompt(query)];
+        let mut retried = false;
+        let vector = loop {
+            match self.shared.embedder.embed(&input) {
+                Ok(mut v) if v.len() == 1 => break v.remove(0),
+                Ok(_) => {
+                    return Err(SearchError::Runtime(RuntimeError::Request(
+                        "unexpected embeddings reply".into(),
+                    )));
+                }
+                // The server died: the next request relaunches it.
+                Err(RuntimeError::Exited(_)) if !retried => retried = true,
+                Err(RuntimeError::NotInstalled) => {
+                    (self.shared.on_needs_model)();
+                    return Err(SearchError::Runtime(RuntimeError::NotInstalled));
+                }
+                Err(e) => return Err(SearchError::Runtime(e)),
+            }
+        };
+        let hits = {
+            let mut reader = lock(&self.shared.reader);
+            if reader.is_none() {
+                *reader = Some(VectorStore::open(
+                    &self.shared.store_path,
+                    &self.shared.model,
+                    self.shared.dims,
+                )?);
+            }
+            reader.as_ref().expect("reader").search(&vector)?
+        };
+        let mut texts: HashMap<String, Option<Vec<String>>> = HashMap::new();
+        Ok(hits
+            .into_iter()
+            .map(|h| {
+                let lines = texts.entry(h.chunk.file.clone()).or_insert_with(|| {
+                    self.shared
+                        .source
+                        .text(&h.chunk.file)
+                        .map(|t| t.lines().map(str::to_string).collect())
+                });
+                let excerpt = lines.as_deref().map_or_else(Vec::new, |l| {
+                    excerpt(l, h.chunk.start_line, h.chunk.end_line)
+                });
+                SemanticHit {
+                    file: h.chunk.file,
+                    line: h.chunk.start_line,
+                    end_line: h.chunk.end_line,
+                    name: h.chunk.name,
+                    kind: h.chunk.kind,
+                    score: h.score,
+                    excerpt,
+                }
+            })
+            .collect())
     }
 
     fn push(&self, f: impl FnOnce(&mut Queue)) {
