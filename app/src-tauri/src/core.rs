@@ -30,7 +30,11 @@ impl AppCore {
         let unreal = UnrealModule::default();
         let unreal_options = unreal.options.clone();
         let modules: Vec<Box<dyn Module>> =
-            vec![Box::new(unreal), Box::new(fennec_dotnet::DotnetModule)];
+            vec![
+            Box::new(unreal),
+            Box::new(fennec_dotnet::DotnetModule),
+            Box::new(fennec_index::IndexModule),
+        ];
         let mut registry = ModuleRegistry::new();
         for m in modules {
             registry.register(m);

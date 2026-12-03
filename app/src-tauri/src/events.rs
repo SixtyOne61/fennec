@@ -3,6 +3,7 @@
 
 use fennec_diagnostics::{Problem, ProblemSource, Severity};
 use fennec_files::{FileMatches, SearchSummary};
+use fennec_index::IndexStatus;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -101,6 +102,11 @@ pub enum UiEvent {
     SearchDone {
         id: u64,
         summary: SearchSummary,
+    },
+    /// Progress of the symbol index; `None` when the `index` module is off
+    /// or no project is open.
+    IndexStatus {
+        status: Option<IndexStatus>,
     },
     /// Something the user should know or act on (`key` is an i18n key).
     Notice {
@@ -205,6 +211,17 @@ fn coalesce(batch: Vec<UiEvent>) -> Vec<UiEvent> {
                 }
                 out.push(UiEvent::SearchResults { id, files });
             }
+            // Only the latest progress matters.
+            UiEvent::IndexStatus { status } => {
+                // In place: `problem_slot` holds positions in `out`.
+                match out
+                    .iter()
+                    .position(|e| matches!(e, UiEvent::IndexStatus { .. }))
+                {
+                    Some(i) => out[i] = UiEvent::IndexStatus { status },
+                    None => out.push(UiEvent::IndexStatus { status }),
+                }
+            }
             UiEvent::ProblemsCleared { .. } => {
                 problem_slot.clear();
                 out.push(e);
@@ -255,6 +272,38 @@ mod tests {
             first_seen: 0,
             last_seen: 0,
         }
+    }
+
+    fn status(done: usize) -> Option<fennec_index::IndexStatus> {
+        Some(fennec_index::IndexStatus {
+            state: fennec_index::IndexState::Indexing,
+            done,
+            total: 10,
+            files: 0,
+            symbols: 0,
+            engine: None,
+        })
+    }
+
+    #[test]
+    fn only_the_latest_index_status_is_kept_and_in_place() {
+        let batch = vec![
+            UiEvent::IndexStatus { status: status(1) },
+            UiEvent::Problem {
+                problem: problem(1, 1),
+            },
+            UiEvent::IndexStatus { status: status(5) },
+            UiEvent::Problem {
+                problem: problem(1, 2),
+            },
+            UiEvent::IndexStatus { status: None },
+        ];
+        let out = coalesce(batch);
+        // The status stays where the first one was, so the positions the
+        // problem updates remember are still right.
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(matches!(&out[0], UiEvent::IndexStatus { status: None }));
+        assert!(matches!(&out[1], UiEvent::Problem { problem } if problem.count == 2));
     }
 
     #[test]

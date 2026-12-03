@@ -11,6 +11,10 @@ use fennec_files::{
     ChangeKind, FolderEntry, FuzzyMatch, FuzzyPicker, MAX_RECENT_FILES, MAX_RESULTS, ProjectFiles,
     WatchEvent, touch_recent,
 };
+use fennec_index::{
+    DefinitionQuery, Definitions, Index, IndexStatus, MAX_SYMBOL_RESULTS, OutlineEntry, SymbolMatch,
+    SymbolPicker,
+};
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_settings::{Layout, ProjectState};
 use fennec_unreal::editor_process::editor_running;
@@ -18,11 +22,15 @@ use fennec_unreal::log_tail::{TailEvent, spawn_tail};
 use fennec_unreal::{UnrealProject, settings as ue};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+
+/// Engine header indexes in use, by database. Windows on projects of the
+/// same engine build share one, so it is built once.
+static ENGINE_INDEXES: Mutex<Option<HashMap<PathBuf, Weak<Index>>>> = Mutex::new(None);
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -76,6 +84,12 @@ struct State {
     /// Bumped when the picker opens or closes: a picker built for an older
     /// opening is dropped instead of stored.
     fuzzy_generation: u64,
+    /// Symbol index of the project, while the `index` module is on.
+    index: Option<Arc<Index>>,
+    /// Ctrl+T matching state while the symbol picker is shown.
+    symbol_picker: Option<Arc<Mutex<SymbolPicker>>>,
+    /// Like `fuzzy_generation`, for the symbol picker.
+    symbol_generation: u64,
 }
 
 pub struct Session {
@@ -210,6 +224,7 @@ impl Session {
             s.files = Some(self.new_project_files(&info.root));
             s.recent_files = saved.recent_files.clone();
         }
+        self.sync_index();
         *self.problems.lock().expect("problems") = ProblemStore::new();
 
         let mut remote_enabled = false;
@@ -249,6 +264,8 @@ impl Session {
         s.files = Some(self.new_project_files(&root));
         s.recent_files = saved.recent_files;
         s.plain_root = Some(root);
+        drop(s);
+        self.sync_index();
         layout
     }
 
@@ -269,13 +286,20 @@ impl Session {
         s.run = None;
         s.pending_play = None;
         s.alerted.clear();
+        // Before the files: the index follows their watcher.
+        let had_index = s.index.take().is_some();
         if let Some(files) = s.files.take() {
             files.close();
+        }
+        if had_index {
+            self.bus.send(UiEvent::IndexStatus { status: None });
         }
         s.files_forwarded = false;
         s.recent_files.clear();
         s.fuzzy = None;
         s.fuzzy_generation += 1;
+        s.symbol_picker = None;
+        s.symbol_generation += 1;
     }
 
     // --------------------------------------------------------------- files
@@ -324,6 +348,277 @@ impl Session {
     pub fn set_file_exclusions(&self, exclude: &[String], fuzzy_exclude: &[String]) {
         if let Some(files) = self.project_files() {
             files.set_exclusions(exclude, fuzzy_exclude);
+        }
+    }
+
+    // --------------------------------------------------------------- index
+
+    /// Starts, stops or reconfigures the symbol index to match the `index`
+    /// module (on or off) and its settings. Called when a project opens and
+    /// when the module changes.
+    pub fn sync_index(&self) {
+        let (enabled, options, engine_wanted) = {
+            let registry = self.core.registry.lock().expect("registry");
+            let values = registry
+                .settings(fennec_index::MODULE_ID)
+                .cloned()
+                .unwrap_or_default();
+            (
+                registry.is_enabled(fennec_index::MODULE_ID),
+                fennec_index::options_from(&values),
+                fennec_index::engine_headers_wanted(&values),
+            )
+        };
+        let (files, current) = {
+            let s = self.st();
+            (s.files.clone(), s.index.clone())
+        };
+        let Some(files) = files else { return };
+        match (enabled, current) {
+            (true, Some(index)) => {
+                index.set_options(options);
+                self.sync_engine(&index, engine_wanted);
+            }
+            (true, None) => {
+                let Some(db) = fennec_index::project_database(files.root()) else {
+                    eprintln!("no local data folder: the symbol index is off");
+                    return;
+                };
+                let bus = self.bus.clone();
+                let started = Index::open(files.clone(), &db, options, move |status| {
+                    bus.send(UiEvent::IndexStatus {
+                        status: Some(status.clone()),
+                    });
+                });
+                match started {
+                    Ok(index) => {
+                        let index = Arc::new(index);
+                        self.st().index = Some(index.clone());
+                        self.sync_engine(&index, engine_wanted);
+                    }
+                    Err(e) => eprintln!("{}: symbol index unavailable: {e}", files.root().display()),
+                }
+            }
+            (false, Some(_)) => {
+                self.st().index = None;
+                self.bus.send(UiEvent::IndexStatus { status: None });
+            }
+            (false, None) => {}
+        }
+    }
+
+    /// The folder that contains `Engine/` for an Unreal project.
+    fn engine_root(&self) -> Option<PathBuf> {
+        self.project()?
+            .as_any()
+            .downcast_ref::<UnrealProject>()
+            .map(|p| p.engine.root.clone())
+    }
+
+    /// Attaches (or detaches) the engine headers to `index`, to match the
+    /// `engine_headers` setting. Only Unreal projects have an engine.
+    fn sync_engine(&self, index: &Arc<Index>, wanted: bool) {
+        let root = if wanted { self.engine_root() } else { None };
+        match (root, index.engine()) {
+            (Some(root), Some(current)) if current.root() == root => {}
+            (Some(root), _) => {
+                let Some(db) = fennec_index::engine_database(&root) else {
+                    eprintln!("no local data folder: the engine headers are off");
+                    return;
+                };
+                if let Some(dir) = db.parent() {
+                    fennec_index::forget_other_builds(&root, dir);
+                }
+                let options = {
+                    let registry = self.core.registry.lock().expect("registry");
+                    fennec_index::options_from(
+                        &registry
+                            .settings(fennec_index::MODULE_ID)
+                            .cloned()
+                            .unwrap_or_default(),
+                    )
+                };
+                // Progress goes out as the project index's status (which
+                // carries the engine's).
+                let (bus, project) = (self.bus.clone(), Arc::downgrade(index));
+                let shared = {
+                    let mut all = ENGINE_INDEXES.lock().expect("engine indexes");
+                    let all = all.get_or_insert_with(HashMap::new);
+                    match all.get(&db).and_then(Weak::upgrade) {
+                        Some(found) => Ok(found),
+                        None => Index::open_engine(&root, &db, options, move |_| {
+                            if let Some(p) = project.upgrade() {
+                                bus.send(UiEvent::IndexStatus {
+                                    status: Some(p.status()),
+                                });
+                            }
+                        })
+                        .map(|opened| {
+                            let opened = Arc::new(opened);
+                            all.insert(db.clone(), Arc::downgrade(&opened));
+                            opened
+                        }),
+                    }
+                };
+                match shared {
+                    Ok(engine) => index.set_engine(Some(engine)),
+                    Err(e) => eprintln!("{}: engine headers unavailable: {e}", root.display()),
+                }
+                self.bus.send(UiEvent::IndexStatus {
+                    status: Some(index.status()),
+                });
+            }
+            (None, Some(_)) => {
+                // Dropping the last handle stops the indexing.
+                index.set_engine(None);
+                self.bus.send(UiEvent::IndexStatus {
+                    status: Some(index.status()),
+                });
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// Where relative paths of the index resolve: the project, and the
+    /// engine when its headers are attached.
+    pub fn index_roots(&self) -> Option<(PathBuf, Option<PathBuf>)> {
+        let project = self.project_files()?.root().to_path_buf();
+        let engine = self.index()?.engine().map(|e| e.root().to_path_buf());
+        Some((project, engine))
+    }
+
+    /// The symbol index, while the module is on and a project is open.
+    pub fn index(&self) -> Option<Arc<Index>> {
+        self.st().index.clone()
+    }
+
+    pub fn index_status(&self) -> Option<IndexStatus> {
+        self.index().map(|i| i.status())
+    }
+
+    /// Where the identifier `name` (with the scope written before it) used in
+    /// the file `file` may be defined. `None` when the index is off.
+    pub fn index_definitions(&self, file: &Path, name: &str, qualifier: &str) -> Option<Definitions> {
+        let index = self.index()?;
+        // A file outside the project (opened from elsewhere) has no context.
+        let rel = self
+            .project_files()
+            .and_then(|f| f.relative(file))
+            .unwrap_or_default();
+        Some(index.definitions(&DefinitionQuery {
+            file: &rel,
+            name,
+            qualifier,
+        }))
+    }
+
+    /// The file `#include "include"` means in `file`: a project file, or an
+    /// engine header when those are on. Absolute path.
+    pub fn index_resolve_include(&self, file: &Path, include: &str) -> Option<PathBuf> {
+        let rel = self.project_files()?.relative(file).unwrap_or_default();
+        let (project, engine) = self.index_roots()?;
+        let (found, in_engine) = self.index()?.resolve_include_or_engine(&rel, include)?;
+        let root = if in_engine { engine? } else { project };
+        Some(root.join(found))
+    }
+
+    /// The source of a header or the header of a source file (relative
+    /// paths, best first). Uses the index; without it, the file list.
+    pub fn index_counterparts(&self, file: &Path) -> Vec<String> {
+        let Some(files) = self.project_files() else {
+            return Vec::new();
+        };
+        let Some(rel) = files.relative(file) else {
+            return Vec::new();
+        };
+        if let Some(index) = self.index() {
+            return index.counterparts(&rel);
+        }
+        let names = fennec_index::counterpart_names(&rel);
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let mut named = Vec::new();
+        files.with_fuzzy_list(|list| {
+            list.for_each(|p| {
+                let name = p.rsplit('/').next().unwrap_or(p).to_lowercase();
+                if names.contains(&name) {
+                    named.push(p.to_string());
+                }
+            });
+        });
+        fennec_index::counterparts_among(&rel, named.iter().map(String::as_str))
+    }
+
+    /// The `#include` lines that mean `file`. `None` when the index is off.
+    pub fn index_who_includes(&self, file: &Path) -> Option<Vec<fennec_index::IncludeRef>> {
+        let index = self.index()?;
+        let rel = self.project_files()?.relative(file)?;
+        Some(index.who_includes(&rel))
+    }
+
+    /// Opens the Ctrl+T matching state: a snapshot of the symbols of the
+    /// project (blocking: call it off the main thread). Returns how many.
+    pub fn symbols_open(&self) -> Result<usize, String> {
+        let (index, generation) = {
+            let mut s = self.st();
+            s.symbol_picker = None;
+            s.symbol_generation += 1;
+            (
+                s.index.clone().ok_or("the code index is off")?,
+                s.symbol_generation,
+            )
+        };
+        let picker = index.symbol_picker();
+        let len = picker.len();
+        let mut s = self.st();
+        // Closed (or reopened) meanwhile: drop it.
+        if s.symbol_generation == generation {
+            s.symbol_picker = Some(Arc::new(Mutex::new(picker)));
+        }
+        Ok(len)
+    }
+
+    /// Best symbols for `query`. Empty when the picker is not open.
+    pub fn symbols_query(&self, query: &str) -> Vec<SymbolMatch> {
+        let (index, picker) = {
+            let s = self.st();
+            (s.index.clone(), s.symbol_picker.clone())
+        };
+        let (Some(index), Some(picker)) = (index, picker) else {
+            return Vec::new();
+        };
+        let mut p = picker.lock().expect("symbol picker");
+        index.search_symbols(&mut p, query, MAX_SYMBOL_RESULTS)
+    }
+
+    /// Frees the Ctrl+T matching state.
+    pub fn symbols_close(&self) {
+        let mut s = self.st();
+        s.symbol_picker = None;
+        s.symbol_generation += 1;
+    }
+
+    /// The symbols of `file` in file order. `None` when the index is off.
+    pub fn index_outline(&self, file: &Path) -> Option<Vec<OutlineEntry>> {
+        let index = self.index()?;
+        if let Some(rel) = self.project_files()?.relative(file) {
+            return Some(index.outline(&rel));
+        }
+        // An engine header opened from go to definition.
+        let engine = index.engine()?;
+        let rel = file
+            .strip_prefix(engine.root())
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
+        Some(engine.outline(&rel))
+    }
+
+    /// Pauses parsing while a build runs, so it does not compete with it.
+    fn pause_index(&self, paused: bool) {
+        if let Some(index) = self.index() {
+            index.set_paused(paused);
         }
     }
 
@@ -619,6 +914,7 @@ impl Session {
                 );
                 // Start a pending Play first: the UI then never sees a moment
                 // where nothing runs, so Play cannot be clicked again.
+                me.pause_index(false);
                 me.after_build(ok);
                 me.bus.send(UiEvent::Process {
                     pane: Pane::Build,
@@ -631,6 +927,7 @@ impl Session {
         })
         .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
         self.st().build = Some(handle);
+        self.pause_index(true);
         self.bus.send(UiEvent::Process {
             pane: Pane::Build,
             running: true,
