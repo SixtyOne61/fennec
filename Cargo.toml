@@ -17,6 +17,7 @@ fennec-settings = { path = "crates/fennec-settings" }
 fennec-unreal = { path = "crates/fennec-unreal" }
 fennec-dotnet = { path = "crates/fennec-dotnet" }
 fennec-files = { path = "crates/fennec-files" }
+fennec-index = { path = "crates/fennec-index" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
@@ -33,6 +34,11 @@ ignore = "0.4.35"
 nucleo-matcher = "0.3.1"
 # 9.x reports ReadDirectoryChangesW buffer overflows as a rescan (8.x did not).
 notify = { version = "9", default-features = false }
+# C++ symbol parsing for the `index` module (no preprocessor, see ADR-0005).
+# SQLite is the index cache (ADR-0006): `bundled` so nothing needs installing.
+rusqlite = { version = "0.43", features = ["bundled"] }
+tree-sitter = "0.27"
+tree-sitter-cpp = "0.23"
 socket2 ={ version = "0.6", features = ["all"] }
 
 [workspace.lints.rust]

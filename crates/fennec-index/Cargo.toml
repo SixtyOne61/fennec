@@ -1,0 +1,30 @@
+[package]
+name = "fennec-index"
+description = "Symbol index (module `index`): macro masking, tree-sitter parsing, SQLite cache, lookups"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+directories.workspace = true
+fennec-core.workspace = true
+fennec-files.workspace = true
+log.workspace = true
+nucleo-matcher.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tree-sitter.workspace = true
+tree-sitter-cpp.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
