@@ -93,3 +93,16 @@ Adding C# changes nothing measurable: SpaceL takes the same time as on v0.5.1 an
 **Powerz reopens slowly, and did before 2c.** With nothing to parse (`0 files parsed`) v0.5.1 takes 38.6 s to be ready on Powerz and this version 37.9 s: the time is the walk of its 291,857 files (with `.p4ignore` and the exclusions) that compares dates and sizes, not parsing. The spec's "open with an up-to-date index < 300 ms" target was set for SpaceL; on a Perforce workspace of this size it is not met. A cheaper reopen (trust the watcher journal, or walk only the source folders) is not done.
 
 Idle RAM of the whole app is not remeasured for 2c: the reference reading (172 MB, v0.5.1) is above.
+
+## Semantic search (phase 3a, ticket 01 benchmark)
+
+Throwaway benchmark on Powerz (64,022 chunks), 2026-12-03, author's workstation (RTX 4060 Ti 8 GB, i7-12700KF, 32 GB), llama.cpp `b12774` Vulkan, `--parallel 2`, batch 2048. Details and quality numbers in `.scratch/phase-3/issues/01-embedding-benchmark.md`.
+
+| Model | Where | Chunks/s | Query | Load | Server RAM | VRAM |
+| --- | --- | --- | --- | --- | --- | --- |
+| embeddinggemma-2 Q8 (chosen) | GPU, Unreal editor open | 88-104 | ~10 ms | 1.6-2.4 s | 441-547 MB | 0.6-1.0 GB |
+| embeddinggemma-2 Q8 (chosen) | CPU only | 17 | 46 ms | 1.4 s | 454 MB | - |
+| Qwen3-Embedding-0.6B Q8 | GPU, editor closed | 72 | 9 ms | 2.0 s | 791 MB | 1.4 GB |
+| Qwen3-Embedding-0.6B Q8 | GPU, editor open | 51 | 12 ms | 1.6 s | 813 MB | 1.2 GB |
+
+Scan of 300,000 int8 vectors of 256 bytes from SQLite in Rust: 155 ms with one row per vector, 92 ms with blocks of 1,024 vectors per row. Fennec's own RAM with semantic search is measured by ticket 08.
