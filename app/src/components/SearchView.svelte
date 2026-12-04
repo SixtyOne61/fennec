@@ -45,11 +45,12 @@
     input?.focus();
   }
 
-  const rows = $derived((search.version, resultRows()));
-  const total = $derived(rows.length);
+  // The rows array is appended to in place (same reference): every derived
+  // value reads `search.version` itself, or it would not see new rows.
+  const total = $derived((search.version, resultRows().length));
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
   const end = $derived(Math.min(total, Math.ceil((scrollTop + height) / ROW) + OVERSCAN));
-  const visible = $derived(rows.slice(start, end).map((row, i) => ({ row, index: start + i })));
+  const visible = $derived((search.version, resultRows().slice(start, end).map((row, i) => ({ row, index: start + i }))));
 
   // A new search starts at the top.
   $effect(() => {
@@ -87,7 +88,7 @@
   }
 
   function onListKey(e: KeyboardEvent) {
-    const row = rows[selected];
+    const row = resultRows()[selected];
     switch (e.key) {
       case "ArrowDown":
         select(selected + 1);
