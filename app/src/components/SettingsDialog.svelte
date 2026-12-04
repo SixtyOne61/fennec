@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { AGENT_LABELS, agentTemplate } from "../lib/agent";
   import { language, t } from "../lib/i18n.svelte";
-  import { api, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
+  import { api, type AgentPreset, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
   import { comboFromEvent } from "../lib/keys";
   import { app, showError } from "../lib/state.svelte";
 
@@ -18,6 +19,7 @@
     sublime: "Sublime Text",
     custom: "Custom",
   };
+  const agentPresets: Exclude<AgentPreset, "none">[] = ["claude", "codex", "custom"];
 
   async function save() {
     try {
@@ -176,6 +178,27 @@
             <input type="checkbox" checked={s.general.mcp} onchange={(e) => setMcp(e.currentTarget.checked)} />
             {t("settings.mcp")}
           </label>
+          <label class="field">
+            <span>{t("settings.agent")}</span>
+            <select bind:value={s.general.external_agent.preset} onchange={save}>
+              <option value="none">{t("settings.agentNone")}</option>
+              {#each agentPresets as p (p)}<option value={p}>{AGENT_LABELS[p]}</option>{/each}
+            </select>
+          </label>
+          {#if s.general.external_agent.preset === "custom"}
+            <label class="field">
+              <span>{t("settings.agentCommand")}</span>
+              <input type="text" class="mono" bind:value={s.general.external_agent.command} onchange={save} placeholder={'"C:\\Tools\\agent.exe" --message-file {contextFile}'} />
+            </label>
+          {/if}
+          {#if s.general.external_agent.preset !== "none"}
+            <div class="stack">
+              <small class="muted">{t("settings.agentHint")}</small>
+              {#if s.general.external_agent.preset !== "custom"}
+                <input type="text" class="mono" readonly value={agentTemplate(s.general.external_agent)} onfocus={(e) => e.currentTarget.select()} />
+              {/if}
+            </div>
+          {/if}
           {#if s.general.mcp && mcpInfo}
             <div class="stack">
               <small class="muted">{t("settings.mcpHint")}</small>

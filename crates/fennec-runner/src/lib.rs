@@ -1,6 +1,7 @@
 //! Runs a [`CommandSpec`], streams its output line by line, and stops the
 //! whole process tree on request (Windows Job Object, Unix process group).
 
+pub mod terminal;
 mod tree;
 
 use fennec_core::CommandSpec;

@@ -3,6 +3,8 @@
   // the same to render as 50.
   import { untrack } from "svelte";
   import { CategoryCounts, FilteredView, NewMarker, filterKey, type LineFilter } from "../lib/console";
+  import { problemLocation } from "../lib/agent";
+  import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
   import { explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { isErrorLine, lineError } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
@@ -127,6 +129,24 @@
     void explainTarget(lineError(l, l.p != null ? problems.get(l.p) : undefined));
   }
 
+  const withContext = $derived(contextAvailable());
+  const withAgent = $derived(agentAvailable());
+  // Buttons at the end of an error line (copy context, external agent, ✨).
+  const actions = $derived(Number(withContext) + Number(withAgent) + Number(explainable));
+  // The "new" tab stays left of those buttons.
+  const newRight = $derived(Math.max(32, 10 + 22 * actions));
+
+  function copyLineContext(e: MouseEvent, l: Line) {
+    e.stopPropagation();
+    void copyContext(lineError(l, l.p != null ? problems.get(l.p) : undefined));
+  }
+
+  function askAboutLine(e: MouseEvent, l: Line) {
+    e.stopPropagation();
+    const p = l.p != null ? problems.get(l.p) : undefined;
+    void askAgent(lineError(l, p), problemLocation(p));
+  }
+
   function clearPane() {
     consoles[pane].clear();
     marker.reset();
@@ -189,9 +209,13 @@
         <!-- Keyed by the line object: rows survive old lines being dropped. -->
         {#each rows as l (l)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="row lvl-{l.l}" class:link={l.p != null} class:fresh={l === markerLine} onclick={() => clickLine(l)}>{#if l === markerLine}<span class="new" title={t("console.newLines")}>{t("console.new")}</span>{/if}{l.t}{#if explainable && isErrorLine(l)}<button
-                class="explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
-              ><Icon name="sparkles" size={12} /></button>{/if}</div>
+          <div class="row lvl-{l.l}" class:link={l.p != null} class:fresh={l === markerLine} onclick={() => clickLine(l)}>{#if l === markerLine}<span class="new" style:right="{newRight}px" title={t("console.newLines")}>{t("console.new")}</span>{/if}{l.t}{#if actions > 0 && isErrorLine(l)}<span class="acts">{#if withContext}<button
+                class="act" title={t("agent.copyContext")} aria-label={t("agent.copyContext")} onclick={(e) => copyLineContext(e, l)}
+              ><Icon name="copy" size={12} /></button>{/if}{#if withAgent}<button
+                class="act" title={t("agent.ask")} aria-label={t("agent.ask")} onclick={(e) => askAboutLine(e, l)}
+              ><Icon name="terminal" size={12} /></button>{/if}{#if explainable}<button
+                class="act explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
+              ><Icon name="sparkles" size={12} /></button>{/if}</span>{/if}</div>
         {/each}
       </div>
     </div>
@@ -325,10 +349,14 @@
     position: relative;
   }
   /* Over the end of the line, which is cut there anyway. */
-  .explain {
+  .acts {
     position: absolute;
     right: 4px;
     top: 1px;
+    display: inline-flex;
+    gap: 2px;
+  }
+  .act {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -338,10 +366,13 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg-elev);
-    color: var(--accent);
+    color: var(--text-muted);
     cursor: pointer;
   }
-  .explain:hover {
+  .act.explain {
+    color: var(--accent);
+  }
+  .act:hover {
     background: var(--bg-hover);
   }
   /* Divider above the first line that arrived while away: a rule on the row's

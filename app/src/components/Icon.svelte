@@ -35,6 +35,8 @@
     files: "M5.5 1.5h4.5l2.5 2.5v8.5h-7zM10 1.5V4h2.5M3.5 4.5v10h6",
     // Two sparks: the AI panel and "explain".
     sparkles: "M6.5 2l1.1 3.4L11 6.5 7.6 7.6 6.5 11 5.4 7.6 2 6.5l3.4-1.1zM12 9l.6 1.7 1.7.6-1.7.6L12 13.6l-.6-1.7-1.7-.6 1.7-.6z",
+    // A terminal window with a prompt: "Ask the external agent".
+    terminal: "M2 3h12v10H2zM4.5 6.5L6.5 8l-2 1.5M8 10h3",
     // Push pin, head up-right, needle down-left.
     pin: "M9.5 1.5l5 5-1.5.5-3 3 .5 3-1 1-7-7 1-1 3 .5 3-3zM5 11l-3.5 3.5",
   };

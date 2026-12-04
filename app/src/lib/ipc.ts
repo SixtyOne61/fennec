@@ -116,6 +116,23 @@ export interface ModuleView {
 
 export type EditorPreset = "vscode" | "rider" | "visualstudio" | "notepadplusplus" | "sublime" | "custom";
 
+/** External agent of the hand-off: Claude Code, Codex CLI or a command template. */
+export type AgentPreset = "none" | "claude" | "codex" | "custom";
+
+/** Where an error is, for the `{file}` and `{line}` of an agent command. */
+export interface ErrorLocation {
+  file: string;
+  line: number;
+}
+
+/** What `agent_handoff` opened. */
+export interface Handoff {
+  /** The agent's program, by name. */
+  agent: string;
+  /** In Windows Terminal (else a new console window). */
+  windowsTerminal: boolean;
+}
+
 export interface Settings {
   general: {
     language: "auto" | "en" | "fr";
@@ -125,6 +142,8 @@ export interface Settings {
     context_menu: boolean;
     /** Serve the read-only MCP pipe to `fennec mcp` (off by default). */
     mcp: boolean;
+    /** "Ask the external agent" (`none` by default: no button). */
+    external_agent: { preset: AgentPreset; command: string };
   };
   notifications: { toast: boolean; os: boolean; os_min_severity: "error" | "warning" };
   /** Exclusions (`.gitignore` syntax, relative to the project root). */
@@ -498,6 +517,12 @@ export const api = {
     explain: (id: number, target: ExplainTarget, lang: string) => invoke<void>("explain", { id, target, lang }),
     /** Stops the answer being generated. */
     explainCancel: () => invoke<void>("explain_cancel"),
+  },
+  agent: {
+    /** The context of `target` as Markdown (header, then the context the model would see). */
+    context: (target: ExplainTarget) => invoke<string>("agent_context", { target }),
+    /** Writes the context to a file and opens the configured agent on it in a new terminal. */
+    handoff: (target: ExplainTarget, location: ErrorLocation | null) => invoke<Handoff>("agent_handoff", { target, location }),
   },
   unreal: {
     openAsset: (asset: string) => invoke<void>("unreal_open_asset", { asset }),

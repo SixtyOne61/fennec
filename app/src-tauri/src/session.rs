@@ -293,6 +293,10 @@ impl Session {
 
     pub fn shutdown(&self) {
         self.searches.cancel();
+        // The context files handed to an external agent for this project.
+        if let Some(root) = self.project_root() {
+            crate::handoff::remove_project_files(&crate::handoff::context_dir(), &root);
+        }
         let mut s = self.st();
         for flag in [s.editor_tail.take(), s.run_tail.take(), s.monitor.take()]
             .into_iter()

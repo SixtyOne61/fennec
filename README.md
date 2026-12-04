@@ -50,6 +50,7 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
   ```
 
   Fennec only answers: it never calls the agent, and no tool changes anything. The connection is a local pipe open to your Windows user only, and only while the setting is on. See [ADR-0010](docs/adr/0010-mcp-server.md).
+- **Hand-off and Copy context**: pick Claude Code, Codex CLI or your own command in Settings > General > "External agent", then click "Ask the external agent" on a problem or a console error, or right-click a selection or a symbol in the viewer. Fennec writes the same context its local explanations use (the code, plus the declarations it uses) to a Markdown file and opens the agent on it in a new terminal at the project root; then it is out of the loop, it never reads the answer. "Copy context" puts that Markdown on the clipboard, with or without an agent. See [ADR-0011](docs/adr/0011-agent-handoff-without-a-shell.md).
 
 ### Other
 
