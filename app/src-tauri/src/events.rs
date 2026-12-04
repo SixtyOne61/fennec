@@ -154,6 +154,8 @@ const MAX_BUFFERED: usize = 200_000;
 pub struct EventBus {
     tx: Sender<UiEvent>,
     channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>>,
+    /// Build/run lines kept for the MCP `build_output` tool (ADR-0010).
+    pub output: crate::mcp::OutputTap,
 }
 
 impl EventBus {
@@ -164,7 +166,11 @@ impl EventBus {
         let _ = std::thread::Builder::new()
             .name("fennec-events".into())
             .spawn(move || pump(rx, ch));
-        Self { tx, channel }
+        Self {
+            tx,
+            channel,
+            output: Default::default(),
+        }
     }
 
     pub fn subscribe(&self, channel: Channel<Vec<UiEvent>>) {
@@ -172,6 +178,7 @@ impl EventBus {
     }
 
     pub fn send(&self, e: UiEvent) {
+        self.output.observe(&e);
         let _ = self.tx.send(e);
     }
 

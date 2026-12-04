@@ -6,6 +6,7 @@ mod context_menu;
 mod core;
 mod events;
 mod logging;
+pub mod mcp;
 mod search;
 mod session;
 
@@ -129,6 +130,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             crate::core::set_app_handle(app.handle().clone());
+            crate::mcp::sync(app.handle());
             Ok(())
         })
         .manage(core)
@@ -214,6 +216,7 @@ pub fn run() {
             commands::unreal_clean_plan,
             commands::unreal_clean,
             commands::unreal_enable_remote,
+            mcp::mcp_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fennec");

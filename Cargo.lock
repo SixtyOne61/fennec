@@ -1064,6 +1064,7 @@ dependencies = [
  "fennec-dotnet",
  "fennec-files",
  "fennec-index",
+ "fennec-mcp",
  "fennec-runner",
  "fennec-settings",
  "fennec-unreal",
@@ -1143,6 +1144,16 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-c-sharp",
  "tree-sitter-cpp",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "fennec-mcp"
+version = "0.8.0"
+dependencies = [
+ "fennec-diagnostics",
+ "serde_json",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 

@@ -28,6 +28,7 @@ fennec-dotnet.workspace = true
 fennec-files.workspace = true
 fennec-index.workspace = true
 fennec-ai.workspace = true
+fennec-mcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true

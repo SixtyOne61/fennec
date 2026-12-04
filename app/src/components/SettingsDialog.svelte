@@ -1,6 +1,6 @@
 <script lang="ts">
   import { language, t } from "../lib/i18n.svelte";
-  import { api, type EditorPreset, type ModuleView, type Settings } from "../lib/ipc";
+  import { api, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
   import { comboFromEvent } from "../lib/keys";
   import { app, showError } from "../lib/state.svelte";
 
@@ -25,6 +25,25 @@
     } catch (e) {
       showError(e);
     }
+  }
+
+  let mcpInfo = $state<McpInfo | null>(null);
+  $effect(() => {
+    if (section === "general" && s.general.mcp && !mcpInfo) void refreshMcp();
+  });
+
+  async function refreshMcp() {
+    try {
+      mcpInfo = await api.mcpInfo();
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function setMcp(enabled: boolean) {
+    s.general.mcp = enabled;
+    await save();
+    await refreshMcp();
   }
 
   async function setContextMenu(enabled: boolean) {
@@ -152,6 +171,17 @@
               <input type="checkbox" checked={app.contextMenu} onchange={(e) => setContextMenu(e.currentTarget.checked)} />
               {t("settings.contextMenu")}
             </label>
+          {/if}
+          <label class="check">
+            <input type="checkbox" checked={s.general.mcp} onchange={(e) => setMcp(e.currentTarget.checked)} />
+            {t("settings.mcp")}
+          </label>
+          {#if s.general.mcp && mcpInfo}
+            <div class="stack">
+              <small class="muted">{t("settings.mcpHint")}</small>
+              <input type="text" class="mono" readonly value={mcpInfo.command} onfocus={(e) => e.currentTarget.select()} />
+              {#if mcpInfo.error}<small class="error">{t("settings.mcpError", { error: mcpInfo.error })}</small>{/if}
+            </div>
           {/if}
         {:else if section === "files"}
           <label class="stack">
@@ -292,6 +322,9 @@
   }
   .stack small {
     font-size: 12px;
+  }
+  .stack small.error {
+    color: var(--err);
   }
   textarea {
     resize: vertical;
