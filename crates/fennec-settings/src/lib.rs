@@ -681,7 +681,10 @@ mod tests {
         assert_eq!(old.layout.sidebar_width, None);
         assert_eq!(old.layout.sidebar_visible, None);
         assert_eq!(old.layout.sidebar_view, None);
-        assert_eq!((old.layout.ai_panel_open, old.layout.ai_panel_width), (None, None));
+        assert_eq!(
+            (old.layout.ai_panel_open, old.layout.ai_panel_width),
+            (None, None)
+        );
         assert!(old.layout.expanded_folders.is_empty());
 
         // Folders that are gone, or that point outside the project, are dropped.

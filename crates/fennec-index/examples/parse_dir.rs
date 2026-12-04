@@ -4,12 +4,17 @@ use std::path::Path;
 use std::time::Instant;
 
 fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
         if p.is_dir() {
-            if !matches!(name.as_str(), "Binaries" | "Intermediate" | "Saved" | "DerivedDataCache" | ".git" | ".claude") {
+            if !matches!(
+                name.as_str(),
+                "Binaries" | "Intermediate" | "Saved" | "DerivedDataCache" | ".git" | ".claude"
+            ) {
                 walk(&p, out);
             }
         } else if matches!(
@@ -26,7 +31,10 @@ fn main() {
     let mut files = Vec::new();
     walk(Path::new(&root), &mut files);
     let started = Instant::now();
-    let sources: Vec<String> = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect();
+    let sources: Vec<String> = files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
     let read = started.elapsed();
     let bytes: usize = sources.iter().map(String::len).sum();
     let started = Instant::now();

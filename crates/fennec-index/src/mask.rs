@@ -62,7 +62,11 @@ pub fn mask(source: &str, extra_macros: &[String]) -> String {
             b'\'' => {
                 line_start = false;
                 // `1'000'000`: a digit separator, not a character literal.
-                i = if is_digit_separator(src, i) { i + 1 } else { skip_quoted(src, i, b'\'') };
+                i = if is_digit_separator(src, i) {
+                    i + 1
+                } else {
+                    skip_quoted(src, i, b'\'')
+                };
             }
             _ if is_ident(b) => {
                 line_start = false;
@@ -227,7 +231,11 @@ fn matching_paren(src: &[u8], open: usize) -> Option<usize> {
             }
             b'"' => i = skip_quoted(src, i, b'"'),
             b'\'' => {
-                i = if is_digit_separator(src, i) { i + 1 } else { skip_quoted(src, i, b'\'') };
+                i = if is_digit_separator(src, i) {
+                    i + 1
+                } else {
+                    skip_quoted(src, i, b'\'')
+                };
             }
             b'/' if src.get(i + 1) == Some(&b'/') => i = skip_line_comment(src, i),
             b'/' if src.get(i + 1) == Some(&b'*') => i = skip_block_comment(src, i),
@@ -303,8 +311,17 @@ public:
     fn columns_of_what_remains_do_not_move() {
         let m = run(BASTION_DATA_ASSET);
         let find = |s: &str, needle: &str| s.find(needle).unwrap();
-        for needle in ["UCB_EnemyDefinition", "MaxHealth", "EnemyTags", "UPrimaryDataAsset"] {
-            assert_eq!(find(&m, needle), find(BASTION_DATA_ASSET, needle), "{needle}");
+        for needle in [
+            "UCB_EnemyDefinition",
+            "MaxHealth",
+            "EnemyTags",
+            "UPrimaryDataAsset",
+        ] {
+            assert_eq!(
+                find(&m, needle),
+                find(BASTION_DATA_ASSET, needle),
+                "{needle}"
+            );
         }
     }
 
@@ -373,7 +390,9 @@ enum class EFoo : uint8
             assert_eq!(squeeze(&run(&src)), "class A { int x; };", "{body}");
         }
         assert_eq!(
-            squeeze(&run("UINTERFACE(MinimalAPI)\nclass UFoo : public UInterface {};")),
+            squeeze(&run(
+                "UINTERFACE(MinimalAPI)\nclass UFoo : public UInterface {};"
+            )),
             "class UFoo : public UInterface {};"
         );
     }

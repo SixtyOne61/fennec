@@ -101,7 +101,13 @@ fn found(index: &Index, picker: &mut SymbolPicker, q: &str) -> Vec<String> {
     index
         .search_symbols(picker, q, MAX_SYMBOL_RESULTS)
         .iter()
-        .map(|m| format!("{} {}", m.hit.symbol.kind.as_str(), m.hit.symbol.qualified_name))
+        .map(|m| {
+            format!(
+                "{} {}",
+                m.hit.symbol.kind.as_str(),
+                m.hit.symbol.qualified_name
+            )
+        })
         .collect()
 }
 
@@ -127,7 +133,13 @@ fn a_scoped_query_matches_the_qualified_name() {
     let r = found(&index, &mut picker, "AHero::Ju");
     assert_eq!(r, ["method AHero::Jump"]);
     let r = found(&index, &mut picker, "AHero::EMode::");
-    assert_eq!(r, ["enum_value AHero::EMode::On", "enum_value AHero::EMode::Off"]);
+    assert_eq!(
+        r,
+        [
+            "enum_value AHero::EMode::On",
+            "enum_value AHero::EMode::Off"
+        ]
+    );
 }
 
 #[test]
@@ -170,7 +182,9 @@ fn the_outline_of_a_header_and_of_its_source() {
     let (_dir, index) = project();
     assert_eq!(
         labels(&index.outline("Source/Game/Public/Hero.h")),
-        ["AHero", "  Jump", "  Health", "  EMode", "    On", "    Off"]
+        [
+            "AHero", "  Jump", "  Health", "  EMode", "    On", "    Off"
+        ]
     );
     assert_eq!(
         labels(&index.outline("Source/Game/Private/Hero.cpp")),
@@ -239,9 +253,19 @@ fn csharp_symbols_are_found_by_their_dotted_name() {
     let r = found(&index, &mut picker, "Invoice.Tot");
     assert_eq!(r, ["property Acme.Billing.Invoice.Total"]);
     let r = found(&index, &mut picker, "ipay");
-    assert_eq!(r.first().map(String::as_str), Some("interface Acme.Billing.IPayable"));
+    assert_eq!(
+        r.first().map(String::as_str),
+        Some("interface Acme.Billing.IPayable")
+    );
     assert_eq!(
         labels(&index.outline("Billing/Invoice.cs")),
-        ["Acme.Billing", "  Invoice", "    Total", "    Pay", "  IPayable", "    Pay"]
+        [
+            "Acme.Billing",
+            "  Invoice",
+            "    Total",
+            "    Pay",
+            "  IPayable",
+            "    Pay"
+        ]
     );
 }

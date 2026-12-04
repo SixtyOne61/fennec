@@ -24,7 +24,11 @@ thread_local! {
     static CSHARP: RefCell<Option<Parser>> = const { RefCell::new(None) };
 }
 
-fn parse(cell: &'static std::thread::LocalKey<RefCell<Option<Parser>>>, language: Language, text: &str) -> Option<tree_sitter::Tree> {
+fn parse(
+    cell: &'static std::thread::LocalKey<RefCell<Option<Parser>>>,
+    language: Language,
+    text: &str,
+) -> Option<tree_sitter::Tree> {
     cell.with(|p| {
         let mut p = p.borrow_mut();
         let parser = p.get_or_insert_with(|| {
@@ -240,8 +244,13 @@ fn cpp_declarator_name<'t>(mut d: Node<'t>) -> Option<Node<'t>> {
 fn cpp_declared<'t>(n: Node<'t>, src: &[u8], name: &str, out: &mut Vec<Declared<'t>>) {
     match n.kind() {
         // A parameter belongs to the function, lambda or `catch` it is in.
-        "parameter_declaration" | "optional_parameter_declaration" | "variadic_parameter_declaration" => {
-            let scope = ancestor_of(n, &["function_definition", "lambda_expression", "catch_clause"]);
+        "parameter_declaration"
+        | "optional_parameter_declaration"
+        | "variadic_parameter_declaration" => {
+            let scope = ancestor_of(
+                n,
+                &["function_definition", "lambda_expression", "catch_clause"],
+            );
             let id = n
                 .child_by_field_name("declarator")
                 .and_then(cpp_declarator_name)
@@ -255,7 +264,9 @@ fn cpp_declared<'t>(n: Node<'t>, src: &[u8], name: &str, out: &mut Vec<Declared<
             if ancestor_of(n, &["function_definition"]).is_none() {
                 return;
             }
-            let Some(scope) = ancestor_of(n, CPP_BLOCKS) else { return };
+            let Some(scope) = ancestor_of(n, CPP_BLOCKS) else {
+                return;
+            };
             let mut cursor = n.walk();
             for d in n.children_by_field_name("declarator", &mut cursor) {
                 if let Some(id) = cpp_declarator_name(d).and_then(|d| named(d, src, name)) {
@@ -291,10 +302,9 @@ fn csharp_declared<'t>(n: Node<'t>, src: &[u8], name: &str, out: &mut Vec<Declar
     match n.kind() {
         // `int a = 1, b;` (not a field: those are indexed).
         "variable_declarator" => {
-            let in_field = n
-                .parent()
-                .and_then(|p| p.parent())
-                .is_some_and(|g| matches!(g.kind(), "field_declaration" | "event_field_declaration"));
+            let in_field = n.parent().and_then(|p| p.parent()).is_some_and(|g| {
+                matches!(g.kind(), "field_declaration" | "event_field_declaration")
+            });
             if in_field {
                 return;
             }
@@ -326,9 +336,9 @@ fn csharp_declared<'t>(n: Node<'t>, src: &[u8], name: &str, out: &mut Vec<Declar
         }
         // `x => ...`: the parameter is a bare identifier.
         "lambda_expression" => {
-            let id = n
-                .child_by_field_name("parameters")
-                .filter(|p| p.kind() == "implicit_parameter" && &src[p.byte_range()] == name.as_bytes());
+            let id = n.child_by_field_name("parameters").filter(|p| {
+                p.kind() == "implicit_parameter" && &src[p.byte_range()] == name.as_bytes()
+            });
             if let Some(name) = id {
                 out.push(Declared { name, scope: n });
             }

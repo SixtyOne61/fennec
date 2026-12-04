@@ -418,7 +418,8 @@ pub fn set_module_setting(
     if id == fennec_ai::MODULE_ID && key == fennec_ai::settings::CUSTOM_ENDPOINT {
         // A custom endpoint replaces the pinned LLM (its files go); clearing
         // it with explanations checked brings the pinned LLM back.
-        let back = core.ai_options().explanations && v.as_str().is_some_and(|e| e.trim().is_empty());
+        let back =
+            core.ai_options().explanations && v.as_str().is_some_and(|e| e.trim().is_empty());
         core.sync_ai(back);
     }
     Ok(v)
@@ -492,7 +493,11 @@ pub struct IndexSymbol {
 impl IndexSymbol {
     /// `roots`: the project root and the engine root, as `index_roots` gives.
     fn new(h: fennec_index::SymbolHit, roots: &(PathBuf, Option<PathBuf>)) -> Self {
-        let root = if h.engine { roots.1.as_ref() } else { Some(&roots.0) };
+        let root = if h.engine {
+            roots.1.as_ref()
+        } else {
+            Some(&roots.0)
+        };
         let absolute = root
             .map(|r| r.join(&h.file).to_string_lossy().into_owned())
             .unwrap_or_else(|| h.file.clone());
@@ -676,11 +681,10 @@ pub async fn index_symbols_query(
     query: String,
 ) -> Result<Vec<IndexSymbolMatch>, String> {
     let s = session(&window, &core, &sessions);
-    let (found, roots) = tauri::async_runtime::spawn_blocking(move || {
-        (s.symbols_query(&query), s.index_roots())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let (found, roots) =
+        tauri::async_runtime::spawn_blocking(move || (s.symbols_query(&query), s.index_roots()))
+            .await
+            .map_err(|e| e.to_string())?;
     let Some(roots) = roots else {
         return Ok(Vec::new());
     };
@@ -799,10 +803,17 @@ pub fn semantic_cancel(window: WebviewWindow, core: Core, sessions: State<Sessio
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ExplainTarget {
     /// The definition at `line` of `file` (cursor or outline).
-    Symbol { file: String, line: u32 },
-    File { file: String },
+    Symbol {
+        file: String,
+        line: u32,
+    },
+    File {
+        file: String,
+    },
     /// An error or a log line, as text.
-    Error { message: String },
+    Error {
+        message: String,
+    },
 }
 
 /// Event of an explanation, sent to the window that asked (`ai-explain`).
@@ -819,13 +830,24 @@ pub enum ExplainEvent {
         truncated: bool,
     },
     /// A piece of the answer, in order.
-    Token { id: u64, text: String },
-    Done { id: u64 },
-    Cancelled { id: u64 },
+    Token {
+        id: u64,
+        text: String,
+    },
+    Done {
+        id: u64,
+    },
+    Cancelled {
+        id: u64,
+    },
     /// `code`: `explanationsOff` (the option is unchecked: offer the
     /// download), `notInstalled` (the model is not downloaded yet),
     /// `noContext` (nothing to explain there), `invalidEndpoint`, `failed`.
-    Error { id: u64, code: &'static str, message: String },
+    Error {
+        id: u64,
+        code: &'static str,
+        message: String,
+    },
 }
 
 const EXPLAIN_EVENT: &str = "ai-explain";
@@ -845,7 +867,12 @@ pub fn explain(
     let session = session(&window, &core, &sessions);
     let core = core.inner().clone();
     let token = fennec_ai::explain::CancelToken::default();
-    if let Some((_, previous)) = core.explanation.lock().expect("explanation").replace((id, token.clone())) {
+    if let Some((_, previous)) = core
+        .explanation
+        .lock()
+        .expect("explanation")
+        .replace((id, token.clone()))
+    {
         previous.cancel();
     }
     let spawned = std::thread::Builder::new()
@@ -884,10 +911,17 @@ fn run_explanation(
     token: &fennec_ai::explain::CancelToken,
     send: &dyn Fn(ExplainEvent),
 ) {
-    use fennec_ai::explain::{Backend, ExplainError, Explainer, Lang, Outcome, ProjectCode, Target};
-    let fail = |code: &'static str, message: String| send(ExplainEvent::Error { id, code, message });
+    use fennec_ai::explain::{
+        Backend, ExplainError, Explainer, Lang, Outcome, ProjectCode, Target,
+    };
+    let fail =
+        |code: &'static str, message: String| send(ExplainEvent::Error { id, code, message });
     let options = core.ai_options();
-    let module_on = core.registry.lock().expect("registry").is_enabled(fennec_ai::MODULE_ID);
+    let module_on = core
+        .registry
+        .lock()
+        .expect("registry")
+        .is_enabled(fennec_ai::MODULE_ID);
     if !module_on || !options.explanations {
         return fail("explanationsOff", "explanations are off".into());
     }
@@ -931,10 +965,15 @@ fn run_explanation(
         Ok(Outcome::Finished) => send(ExplainEvent::Done { id }),
         Ok(Outcome::Cancelled) => send(ExplainEvent::Cancelled { id }),
         Err(ExplainError::Runtime(fennec_ai::RuntimeError::NotInstalled)) => {
-            fail("notInstalled", "the explanation model is not downloaded".into());
+            fail(
+                "notInstalled",
+                "the explanation model is not downloaded".into(),
+            );
         }
         // Stopped on purpose (the option was unchecked, or "Stop" in the status bar).
-        Err(ExplainError::Runtime(fennec_ai::RuntimeError::Stopped)) => send(ExplainEvent::Cancelled { id }),
+        Err(ExplainError::Runtime(fennec_ai::RuntimeError::Stopped)) => {
+            send(ExplainEvent::Cancelled { id })
+        }
         Err(e) => fail("failed", e.to_string()),
     }
 }

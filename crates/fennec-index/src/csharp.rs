@@ -235,7 +235,10 @@ impl Extractor<'_> {
     }
 
     fn scope_path(&self) -> String {
-        self.scope.last().map(|s| s.path.clone()).unwrap_or_default()
+        self.scope
+            .last()
+            .map(|s| s.path.clone())
+            .unwrap_or_default()
     }
 
     fn push(&mut self, at: Node, name: &str, kind: SymbolKind, is_definition: bool) {

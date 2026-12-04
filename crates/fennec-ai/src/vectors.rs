@@ -252,9 +252,8 @@ impl VectorStore {
         }
         let tx = self.conn.transaction()?;
         {
-            let mut set = tx.prepare_cached(
-                "UPDATE chunks SET start_line = ?2, end_line = ?3 WHERE id = ?1",
-            )?;
+            let mut set = tx
+                .prepare_cached("UPDATE chunks SET start_line = ?2, end_line = ?3 WHERE id = ?1")?;
             for &(id, start, end) in moves {
                 set.execute(params![id, start, end])?;
             }

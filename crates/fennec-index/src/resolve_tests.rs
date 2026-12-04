@@ -5,7 +5,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-fn hit(file: &str, container: &str, name: &str, kind: SymbolKind, line: u32, def: bool) -> SymbolHit {
+fn hit(
+    file: &str,
+    container: &str,
+    name: &str,
+    kind: SymbolKind,
+    line: u32,
+    def: bool,
+) -> SymbolHit {
     SymbolHit {
         file: file.into(),
         engine: false,
@@ -104,9 +111,19 @@ fn an_included_file_beats_a_file_that_is_not_included() {
     let hits = vec![
         hit("Far/Thing.h", "", "FThing", SymbolKind::Struct, 1, true),
         hit("Near/Thing.h", "", "FThing", SymbolKind::Struct, 1, true),
-        hit("Indirect/Thing.h", "", "FThing", SymbolKind::Struct, 1, true),
+        hit(
+            "Indirect/Thing.h",
+            "",
+            "FThing",
+            SymbolKind::Struct,
+            1,
+            true,
+        ),
     ];
-    let included = HashMap::from([("Near/Thing.h".to_string(), 2), ("Indirect/Thing.h".to_string(), 1)]);
+    let included = HashMap::from([
+        ("Near/Thing.h".to_string(), 2),
+        ("Indirect/Thing.h".to_string(), 1),
+    ]);
     let d = rank_definitions(hits, &query("A.cpp", "FThing", ""), &included);
     assert_eq!(
         files(&d),
@@ -134,16 +151,32 @@ fn a_scope_matches_the_end_of_the_container() {
         hit("b.h", "Other::AHero", "Jump", SymbolKind::Method, 1, true),
         hit("c.h", "Game::Hero2", "Jump", SymbolKind::Method, 1, true),
     ];
-    let d = rank_definitions(hits.clone(), &query("x.cpp", "Jump", "AHero"), &HashMap::new());
+    let d = rank_definitions(
+        hits.clone(),
+        &query("x.cpp", "Jump", "AHero"),
+        &HashMap::new(),
+    );
     assert_eq!(files(&d).len(), 2, "AHero in both namespaces");
     assert!(!d.decisive);
-    let d = rank_definitions(hits.clone(), &query("x.cpp", "Jump", "Game::AHero"), &HashMap::new());
+    let d = rank_definitions(
+        hits.clone(),
+        &query("x.cpp", "Jump", "Game::AHero"),
+        &HashMap::new(),
+    );
     assert_eq!(files(&d), ["a.h:1"]);
-    let d = rank_definitions(hits.clone(), &query("x.cpp", "Jump", "::Game::AHero"), &HashMap::new());
+    let d = rank_definitions(
+        hits.clone(),
+        &query("x.cpp", "Jump", "::Game::AHero"),
+        &HashMap::new(),
+    );
     assert_eq!(files(&d), ["a.h:1"]);
     // `Hero` is not the end of `AHero`.
     let d = rank_definitions(hits, &query("x.cpp", "Jump", "Hero"), &HashMap::new());
-    assert_eq!(d.candidates.len(), 3, "no scope matches: nothing is filtered");
+    assert_eq!(
+        d.candidates.len(),
+        3,
+        "no scope matches: nothing is filtered"
+    );
 }
 
 #[test]
@@ -207,10 +240,21 @@ fn the_same_name_for_different_things_is_not_decisive() {
 
 #[test]
 fn the_project_comes_before_the_engine() {
-    let mut engine = hit("Engine/Public/Actor.h", "", "AActor", SymbolKind::Class, 1, true);
+    let mut engine = hit(
+        "Engine/Public/Actor.h",
+        "",
+        "AActor",
+        SymbolKind::Class,
+        1,
+        true,
+    );
     engine.engine = true;
     let project = hit("Source/Actor.h", "", "AActor", SymbolKind::Class, 1, true);
-    let d = rank_definitions(vec![engine, project], &query("x.cpp", "AActor", ""), &HashMap::new());
+    let d = rank_definitions(
+        vec![engine, project],
+        &query("x.cpp", "AActor", ""),
+        &HashMap::new(),
+    );
     assert_eq!(d.candidates[0].file, "Source/Actor.h");
     assert!(d.decisive);
 }
@@ -224,16 +268,28 @@ fn nothing_found_is_not_decisive() {
 #[test]
 fn includes_are_made_relative_to_the_including_file() {
     assert_eq!(normalize_include("Source/G/Private/A.cpp", "A.h"), "A.h");
-    assert_eq!(normalize_include("Source/G/Private/A.cpp", "../Public/A.h"), "Source/G/Public/A.h");
-    assert_eq!(normalize_include("Source/G/Private/A.cpp", "./Sub/B.h"), "Source/G/Private/Sub/B.h");
+    assert_eq!(
+        normalize_include("Source/G/Private/A.cpp", "../Public/A.h"),
+        "Source/G/Public/A.h"
+    );
+    assert_eq!(
+        normalize_include("Source/G/Private/A.cpp", "./Sub/B.h"),
+        "Source/G/Private/Sub/B.h"
+    );
     assert_eq!(normalize_include("A.cpp", "Sub\\B.h"), "Sub/B.h");
     assert_eq!(normalize_include("A.cpp", "../B.h"), "B.h");
 }
 
 #[test]
 fn a_module_is_the_folder_after_source() {
-    assert_eq!(module_of("Source/MyGame/Public/Foo.h"), Some("Source/MyGame"));
-    assert_eq!(module_of("Plugins/P/Source/PMod/Private/a.cpp"), Some("Plugins/P/Source/PMod"));
+    assert_eq!(
+        module_of("Source/MyGame/Public/Foo.h"),
+        Some("Source/MyGame")
+    );
+    assert_eq!(
+        module_of("Plugins/P/Source/PMod/Private/a.cpp"),
+        Some("Plugins/P/Source/PMod")
+    );
     assert_eq!(module_of("source/mygame/a.h"), Some("source/mygame"));
     assert_eq!(module_of("Tools/a.h"), None);
     assert_eq!(module_of("Source"), None);
@@ -292,8 +348,16 @@ fn project() -> (tempfile::TempDir, Index) {
         "Source/Game/Public/Util/Base.h",
         "#pragma once\n#include \"Deep.h\"\nclass ABase { public: void Jump(); };\n",
     );
-    write(&root, "Source/Game/Public/Util/Deep.h", "struct FDeep { int x; };\n");
-    write(&root, "Source/Other/Public/Hero.h", "class AOtherHero {};\n");
+    write(
+        &root,
+        "Source/Game/Public/Util/Deep.h",
+        "struct FDeep { int x; };\n",
+    );
+    write(
+        &root,
+        "Source/Other/Public/Hero.h",
+        "class AOtherHero {};\n",
+    );
     write(
         &root,
         "Source/Other/Private/Use.cpp",
@@ -310,30 +374,49 @@ fn project() -> (tempfile::TempDir, Index) {
 fn an_include_resolves_by_suffix_inside_the_project() {
     let (_dir, index) = project();
     assert_eq!(
-        index.resolve_include("Source/Game/Public/Hero.h", "Util/Base.h").as_deref(),
+        index
+            .resolve_include("Source/Game/Public/Hero.h", "Util/Base.h")
+            .as_deref(),
         Some("Source/Game/Public/Util/Base.h")
     );
     // Case does not matter on Windows.
     assert_eq!(
-        index.resolve_include("Source/Game/Public/Hero.h", "util/base.h").as_deref(),
+        index
+            .resolve_include("Source/Game/Public/Hero.h", "util/base.h")
+            .as_deref(),
         Some("Source/Game/Public/Util/Base.h")
     );
-    assert_eq!(index.resolve_include("Source/Game/Public/Hero.h", "CoreMinimal.h"), None);
-    assert_eq!(index.resolve_include("Source/Game/Private/Hero.cpp", "Missing.generated.h"), None);
+    assert_eq!(
+        index.resolve_include("Source/Game/Public/Hero.h", "CoreMinimal.h"),
+        None
+    );
+    assert_eq!(
+        index.resolve_include("Source/Game/Private/Hero.cpp", "Missing.generated.h"),
+        None
+    );
 }
 
 #[test]
 fn an_include_with_several_matches_prefers_the_including_module() {
     let (_dir, index) = project();
     assert_eq!(
-        index.resolve_include("Source/Game/Private/Hero.cpp", "Hero.h").as_deref(),
+        index
+            .resolve_include("Source/Game/Private/Hero.cpp", "Hero.h")
+            .as_deref(),
         Some("Source/Game/Public/Hero.h")
     );
     assert_eq!(
-        index.resolve_include("Source/Other/Private/Use.cpp", "Hero.h").as_deref(),
+        index
+            .resolve_include("Source/Other/Private/Use.cpp", "Hero.h")
+            .as_deref(),
         Some("Source/Other/Public/Hero.h")
     );
-    assert_eq!(index.resolve_include_all("Source/Other/Private/Use.cpp", "Hero.h").len(), 2);
+    assert_eq!(
+        index
+            .resolve_include_all("Source/Other/Private/Use.cpp", "Hero.h")
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -386,9 +469,18 @@ fn who_includes_lists_the_lines_that_mean_this_file() {
     };
     // `Hero.h` written in the Game module means the Game header, in the
     // Other module its own: each is listed under the right file.
-    assert_eq!(refs("Source/Game/Public/Hero.h"), ["Source/Game/Private/Hero.cpp:1 Hero.h"]);
-    assert_eq!(refs("Source/Other/Public/Hero.h"), ["Source/Other/Private/Use.cpp:1 Hero.h"]);
-    assert_eq!(refs("Source/Game/Public/Util/Base.h"), ["Source/Game/Public/Hero.h:2 Util/Base.h"]);
+    assert_eq!(
+        refs("Source/Game/Public/Hero.h"),
+        ["Source/Game/Private/Hero.cpp:1 Hero.h"]
+    );
+    assert_eq!(
+        refs("Source/Other/Public/Hero.h"),
+        ["Source/Other/Private/Use.cpp:1 Hero.h"]
+    );
+    assert_eq!(
+        refs("Source/Game/Public/Util/Base.h"),
+        ["Source/Game/Public/Hero.h:2 Util/Base.h"]
+    );
     assert!(refs("Source/Other/Private/Use.cpp").is_empty());
 }
 
@@ -403,13 +495,24 @@ fn a_header_and_its_source_are_found_through_the_index() {
         index.counterparts("Source/Game/Private/Hero.cpp"),
         ["Source/Game/Public/Hero.h", "Source/Other/Public/Hero.h"]
     );
-    assert!(index.counterparts("Source/Other/Private/Use.cpp").is_empty());
+    assert!(
+        index
+            .counterparts("Source/Other/Private/Use.cpp")
+            .is_empty()
+    );
     assert!(index.counterparts("README.md").is_empty());
 }
 
 // C# scopes are joined with `.`; the ranking treats it like `::`.
 
-fn cs_hit(file: &str, container: &str, name: &str, kind: SymbolKind, line: u32, def: bool) -> SymbolHit {
+fn cs_hit(
+    file: &str,
+    container: &str,
+    name: &str,
+    kind: SymbolKind,
+    line: u32,
+    def: bool,
+) -> SymbolHit {
     let mut h = hit(file, container, name, kind, line, def);
     h.symbol.qualified_name = if container.is_empty() {
         name.into()
@@ -422,23 +525,56 @@ fn cs_hit(file: &str, container: &str, name: &str, kind: SymbolKind, line: u32, 
 #[test]
 fn a_dotted_qualifier_picks_the_type_it_names() {
     let hits = vec![
-        cs_hit("Billing/Invoice.cs", "Acme.Billing.Invoice", "Total", SymbolKind::Property, 5, true),
-        cs_hit("Sales/Order.cs", "Acme.Sales.Order", "Total", SymbolKind::Property, 8, true),
+        cs_hit(
+            "Billing/Invoice.cs",
+            "Acme.Billing.Invoice",
+            "Total",
+            SymbolKind::Property,
+            5,
+            true,
+        ),
+        cs_hit(
+            "Sales/Order.cs",
+            "Acme.Sales.Order",
+            "Total",
+            SymbolKind::Property,
+            8,
+            true,
+        ),
     ];
-    let d = rank_definitions(hits.clone(), &query("Other.cs", "Total", "Order"), &HashMap::new());
+    let d = rank_definitions(
+        hits.clone(),
+        &query("Other.cs", "Total", "Order"),
+        &HashMap::new(),
+    );
     assert_eq!(files(&d), ["Sales/Order.cs:8"]);
     assert!(d.decisive);
-    let d = rank_definitions(hits.clone(), &query("Other.cs", "Total", "Acme.Billing.Invoice"), &HashMap::new());
+    let d = rank_definitions(
+        hits.clone(),
+        &query("Other.cs", "Total", "Acme.Billing.Invoice"),
+        &HashMap::new(),
+    );
     assert_eq!(files(&d), ["Billing/Invoice.cs:5"]);
     // A variable (`invoice.Total`) names no scope: both stay, no jump.
-    let d = rank_definitions(hits, &query("Other.cs", "Total", "invoice"), &HashMap::new());
+    let d = rank_definitions(
+        hits,
+        &query("Other.cs", "Total", "invoice"),
+        &HashMap::new(),
+    );
     assert_eq!(d.candidates.len(), 2);
     assert!(!d.decisive);
 }
 
 #[test]
 fn a_dotted_qualifier_does_not_match_a_longer_name() {
-    let hits = vec![cs_hit("A.cs", "Acme.MyOrder", "Total", SymbolKind::Property, 1, true)];
+    let hits = vec![cs_hit(
+        "A.cs",
+        "Acme.MyOrder",
+        "Total",
+        SymbolKind::Property,
+        1,
+        true,
+    )];
     let d = rank_definitions(hits, &query("B.cs", "Total", "Order"), &HashMap::new());
     // No scope matches: the only candidate is still offered.
     assert_eq!(d.candidates.len(), 1);
@@ -456,7 +592,14 @@ fn a_csharp_class_beats_its_constructor_and_an_interface_is_a_type() {
 
     let hits = vec![
         cs_hit("IHero.cs", "Game", "IHero", SymbolKind::Interface, 2, true),
-        cs_hit("IHero.cs", "Game.IHero", "IHero", SymbolKind::Method, 3, true),
+        cs_hit(
+            "IHero.cs",
+            "Game.IHero",
+            "IHero",
+            SymbolKind::Method,
+            3,
+            true,
+        ),
     ];
     let d = rank_definitions(hits, &query("Use.cs", "IHero", ""), &HashMap::new());
     assert_eq!(files(&d), ["IHero.cs:2"]);

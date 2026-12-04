@@ -108,7 +108,10 @@ fn a_header_lists_its_includes() {
 
 #[test]
 fn system_includes_are_flagged() {
-    let f = parse_cpp("#include <vector>\n#include \"a/b.h\"\n#include MACRO\n", &[]);
+    let f = parse_cpp(
+        "#include <vector>\n#include \"a/b.h\"\n#include MACRO\n",
+        &[],
+    );
     assert_eq!(f.includes.len(), 2);
     assert!(f.includes[0].system && f.includes[0].path == "vector");
     assert!(!f.includes[1].system && f.includes[1].path == "a/b.h");
@@ -390,7 +393,10 @@ class B { void ok2(); };
 ";
     let names = list(src);
     assert!(names.contains(&"class A 1 d".to_string()), "{names:?}");
-    assert!(names.contains(&"method A::ok1 1 -".to_string()), "{names:?}");
+    assert!(
+        names.contains(&"method A::ok1 1 -".to_string()),
+        "{names:?}"
+    );
     assert!(names.contains(&"class B 3 d".to_string()), "{names:?}");
 }
 

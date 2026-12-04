@@ -26,12 +26,20 @@ fn main() {
 
     // Folders to leave out, as in the setting `files.exclude`: INDEX_EXCLUDE=".claude/worktrees/,Saved/"
     let exclude: Vec<String> = std::env::var("INDEX_EXCLUDE")
-        .map(|v| v.split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect())
+        .map(|v| {
+            v.split(',')
+                .map(|g| g.trim().to_string())
+                .filter(|g| !g.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     let files = Arc::new(ProjectFiles::new(&root, &exclude, &[]));
     let started = Instant::now();
     let index = Index::open(files.clone(), &db, options.clone(), |_| {}).expect("open");
-    assert!(index.wait_until_ready(Duration::from_secs(600)), "never ready");
+    assert!(
+        index.wait_until_ready(Duration::from_secs(600)),
+        "never ready"
+    );
     let s = index.status();
     let full = started.elapsed();
     // The write-ahead log holds what is not checkpointed yet: count it.
@@ -46,7 +54,10 @@ fn main() {
     // Second open: nothing changed.
     let started = Instant::now();
     let index = Index::open(files, &db, options, |_| {}).expect("reopen");
-    assert!(index.wait_until_ready(Duration::from_secs(600)), "never ready");
+    assert!(
+        index.wait_until_ready(Duration::from_secs(600)),
+        "never ready"
+    );
     let reopen = started.elapsed();
     println!(
         "reopen with an up-to-date index: ready after {reopen:?}, {} files parsed",
@@ -69,7 +80,10 @@ fn main() {
         });
         let took = started.elapsed();
         slowest = slowest.max(took);
-        println!("\n{name} (from {file}) in {took:?}, decisive: {}", d.decisive);
+        println!(
+            "\n{name} (from {file}) in {took:?}, decisive: {}",
+            d.decisive
+        );
         for c in d.candidates.iter().take(5) {
             println!(
                 "  {} {}:{} {} {}",
@@ -77,7 +91,11 @@ fn main() {
                 c.file,
                 c.symbol.line,
                 c.symbol.qualified_name,
-                if c.symbol.is_definition { "" } else { "(declaration)" }
+                if c.symbol.is_definition {
+                    ""
+                } else {
+                    "(declaration)"
+                }
             );
         }
         if d.candidates.len() > 5 {

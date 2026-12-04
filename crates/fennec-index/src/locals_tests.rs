@@ -58,7 +58,8 @@ fn a_cpp_declaration_is_not_visible_before_it_or_after_its_block() {
 fn cpp_loop_variables_and_pointers() {
     let src = "void F()\n{\n\tfor (int i = 0; i < 3; ++i)\n\t{\n\t\tUse(‸i);\n\t}\n}\n";
     assert_eq!(cpp(src), Some((3, 10)));
-    let src = "void F(TArray<int>& Xs)\n{\n\tfor (const auto& Item : Xs)\n\t{\n\t\tUse(‸Item);\n\t}\n}\n";
+    let src =
+        "void F(TArray<int>& Xs)\n{\n\tfor (const auto& Item : Xs)\n\t{\n\t\tUse(‸Item);\n\t}\n}\n";
     assert_eq!(cpp(src), Some((3, 18)));
     let src = "void F()\n{\n\tAFoo* Actor = nullptr, *Other = nullptr;\n\tUse(‸Other);\n}\n";
     assert_eq!(cpp(src), Some((3, 25)));
@@ -101,7 +102,13 @@ fn a_column_after_the_name_still_finds_it() {
     let src = "void F(int Count)\n{\n\treturn Count;\n}\n";
     // Right after the last `t` of the use on line 3.
     let found = local_declaration(src, false, "Count", 3, 13, &[]);
-    assert_eq!(found, Some(LocalDeclaration { line: 1, column: 11 }));
+    assert_eq!(
+        found,
+        Some(LocalDeclaration {
+            line: 1,
+            column: 11
+        })
+    );
 }
 
 #[test]
@@ -116,7 +123,8 @@ fn columns_count_characters() {
 fn a_csharp_local_and_parameter() {
     let src = "class A\n{\n\tvoid F(int count)\n\t{\n\t\tvar total = 0;\n\t\ttotal += ‸count;\n\t\tUse(‸total);\n\t}\n}\n";
     assert_eq!(cs(src), Some((3, 12)));
-    let src = "class A\n{\n\tvoid F(int count)\n\t{\n\t\tvar total = 0;\n\t\tUse(‸total);\n\t}\n}\n";
+    let src =
+        "class A\n{\n\tvoid F(int count)\n\t{\n\t\tvar total = 0;\n\t\tUse(‸total);\n\t}\n}\n";
     assert_eq!(cs(src), Some((5, 6)));
 }
 
@@ -128,11 +136,14 @@ fn csharp_loops_catch_lambda_and_patterns() {
     assert_eq!(cs(src), Some((6, 19)));
     let src = "class A\n{\n\tvoid F(List<int> xs)\n\t{\n\t\txs.Select(x => ‸x + 1);\n\t}\n}\n";
     assert_eq!(cs(src), Some((5, 12)));
-    let src = "class A\n{\n\tvoid F(List<int> xs)\n\t{\n\t\txs.Select((int x) => ‸x + 1);\n\t}\n}\n";
+    let src =
+        "class A\n{\n\tvoid F(List<int> xs)\n\t{\n\t\txs.Select((int x) => ‸x + 1);\n\t}\n}\n";
     assert_eq!(cs(src), Some((5, 17)));
-    let src = "class A\n{\n\tvoid F(object o)\n\t{\n\t\tif (o is string s)\n\t\t\tUse(‸s);\n\t}\n}\n";
+    let src =
+        "class A\n{\n\tvoid F(object o)\n\t{\n\t\tif (o is string s)\n\t\t\tUse(‸s);\n\t}\n}\n";
     assert_eq!(cs(src), Some((5, 18)));
-    let src = "class A\n{\n\tvoid F()\n\t{\n\t\tint.TryParse(\"1\", out var n);\n\t\tUse(‸n);\n\t}\n}\n";
+    let src =
+        "class A\n{\n\tvoid F()\n\t{\n\t\tint.TryParse(\"1\", out var n);\n\t\tUse(‸n);\n\t}\n}\n";
     assert_eq!(cs(src), Some((5, 28)));
 }
 

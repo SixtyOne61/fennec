@@ -172,9 +172,8 @@ pub(crate) fn apply(
         )?;
         for r in records {
             let basename = r.path.rsplit('/').next().unwrap_or(&r.path).to_lowercase();
-            let id: i64 = upsert.query_row(params![r.path, basename, r.mtime, r.size], |row| {
-                row.get(0)
-            })?;
+            let id: i64 =
+                upsert.query_row(params![r.path, basename, r.mtime, r.size], |row| row.get(0))?;
             del_symbols.execute([id])?;
             del_includes.execute([id])?;
             for s in &r.parsed.symbols {
@@ -191,7 +190,12 @@ pub(crate) fn apply(
                 ])?;
             }
             for i in &r.parsed.includes {
-                let basename = i.path.rsplit(['/', '\\']).next().unwrap_or(&i.path).to_lowercase();
+                let basename = i
+                    .path
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&i.path)
+                    .to_lowercase();
                 add_include.execute(params![id, i.path, basename, i.line, i.system])?;
             }
         }

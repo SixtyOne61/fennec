@@ -25,7 +25,10 @@ fn main() {
 
     let started = Instant::now();
     let index = Index::open_engine(&root, &db, options.clone(), |_| {}).expect("open");
-    assert!(index.wait_until_ready(Duration::from_secs(1800)), "never ready");
+    assert!(
+        index.wait_until_ready(Duration::from_secs(1800)),
+        "never ready"
+    );
     let s = index.status();
     let built = started.elapsed();
     // The write-ahead log holds what is not checkpointed yet: count it.
@@ -39,7 +42,10 @@ fn main() {
 
     let started = Instant::now();
     let index = Index::open_engine(&root, &db, options, |_| {}).expect("reopen");
-    assert!(index.wait_until_ready(Duration::from_secs(600)), "never ready");
+    assert!(
+        index.wait_until_ready(Duration::from_secs(600)),
+        "never ready"
+    );
     let reopen = started.elapsed();
     println!(
         "reopen (frozen): ready after {reopen:?}, {} files parsed",

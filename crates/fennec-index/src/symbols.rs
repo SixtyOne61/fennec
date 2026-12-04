@@ -208,7 +208,9 @@ impl Extractor<'_> {
             // `DECLARE_LOG_CATEGORY_EXTERN(LogX, Log, All);`
             "expression_statement" => {
                 let mut c = n.walk();
-                if let Some(call) = n.named_children(&mut c).find(|k| k.kind() == "call_expression")
+                if let Some(call) = n
+                    .named_children(&mut c)
+                    .find(|k| k.kind() == "call_expression")
                     && let Some(f) = call.child_by_field_name("function")
                     && is_declare_macro(&self.text(f))
                     && let Some(arg) = call
@@ -252,10 +254,7 @@ impl Extractor<'_> {
         };
         let (text, system) = match path.kind() {
             "string_literal" => (self.text(path).trim_matches('"').to_string(), false),
-            "system_lib_string" => (
-                self.text(path).trim_matches(['<', '>']).to_string(),
-                true,
-            ),
+            "system_lib_string" => (self.text(path).trim_matches(['<', '>']).to_string(), true),
             // `#include MACRO`: nothing to resolve.
             _ => return,
         };
@@ -286,7 +285,8 @@ impl Extractor<'_> {
 
     fn class(&mut self, n: Node, kind: SymbolKind) {
         // `class A;` and `struct B* p;` name a type without declaring it.
-        let (Some(name), Some(body)) = (n.child_by_field_name("name"), n.child_by_field_name("body"))
+        let (Some(name), Some(body)) =
+            (n.child_by_field_name("name"), n.child_by_field_name("body"))
         else {
             return;
         };
@@ -446,9 +446,10 @@ impl Extractor<'_> {
     }
 
     fn looks_like_macro(&self, name: &str) -> bool {
-        let constructor = self.scope.last().is_some_and(|s| {
-            s.is_class && s.name.rsplit("::").next().is_some_and(|n| n == name)
-        });
+        let constructor = self
+            .scope
+            .last()
+            .is_some_and(|s| s.is_class && s.name.rsplit("::").next().is_some_and(|n| n == name));
         !constructor
             && name.len() >= 3
             && name.contains('_')
@@ -474,7 +475,10 @@ impl Extractor<'_> {
     /// The identifier a declarator names (`*p[3]` -> `p`).
     fn declarator_name<'t>(&self, mut d: Node<'t>) -> Option<Node<'t>> {
         for _ in 0..8 {
-            if matches!(d.kind(), "identifier" | "field_identifier" | "type_identifier") {
+            if matches!(
+                d.kind(),
+                "identifier" | "field_identifier" | "type_identifier"
+            ) {
                 return Some(d);
             }
             if d.kind() == "function_declarator" || WRAPPERS.contains(&d.kind()) {
@@ -524,10 +528,20 @@ impl Extractor<'_> {
 
     /// Names of the enclosing scopes joined (each scope stores its full path).
     fn scope_path(&self) -> String {
-        self.scope.last().map(|s| s.name.clone()).unwrap_or_default()
+        self.scope
+            .last()
+            .map(|s| s.name.clone())
+            .unwrap_or_default()
     }
 
-    fn push(&mut self, at: Node, qualifier: &str, name: &str, kind: SymbolKind, is_definition: bool) {
+    fn push(
+        &mut self,
+        at: Node,
+        qualifier: &str,
+        name: &str,
+        kind: SymbolKind,
+        is_definition: bool,
+    ) {
         if name.is_empty() {
             return;
         }
@@ -592,7 +606,12 @@ fn inner(d: Node) -> Option<Node> {
     d.child_by_field_name("declarator").or_else(|| {
         let mut c = d.walk();
         d.named_children(&mut c)
-            .filter(|n| !matches!(n.kind(), "type_qualifier" | "ms_pointer_modifier" | "comment"))
+            .filter(|n| {
+                !matches!(
+                    n.kind(),
+                    "type_qualifier" | "ms_pointer_modifier" | "comment"
+                )
+            })
             .last()
     })
 }

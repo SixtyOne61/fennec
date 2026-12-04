@@ -24,8 +24,8 @@ pub use fuzzy::{FuzzyMatch, FuzzyPicker, MAX_RECENT_FILES, MAX_RESULTS, touch_re
 pub use listing::FolderEntry;
 pub use project::{ProjectFiles, SubscriptionId};
 pub use search::{
-    CancelToken, ExtraTree, FileMatches, LineMatch, MAX_FILE_SIZE, MAX_MATCHES, SearchError, SearchQuery,
-    SearchSummary, TextSearch,
+    CancelToken, ExtraTree, FileMatches, LineMatch, MAX_FILE_SIZE, MAX_MATCHES, SearchError,
+    SearchQuery, SearchSummary, TextSearch,
 };
 
 /// Errors from [`ProjectFiles`].

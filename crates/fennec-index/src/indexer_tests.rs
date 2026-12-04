@@ -85,7 +85,9 @@ fn a_new_project_is_indexed_in_the_background() {
     let jump = index.symbols_named("Jump");
     assert_eq!(jump.len(), 2);
     assert_eq!(
-        jump.iter().map(|h| (h.file.as_str(), h.symbol.is_definition)).collect::<Vec<_>>(),
+        jump.iter()
+            .map(|h| (h.file.as_str(), h.symbol.is_definition))
+            .collect::<Vec<_>>(),
         [
             ("Source/Game/Private/Hero.cpp", true),
             ("Source/Game/Public/Hero.h", false)
@@ -104,7 +106,11 @@ fn a_new_project_is_indexed_in_the_background() {
 #[test]
 fn excluded_folders_are_not_indexed() {
     let p = Project::new();
-    write(&p.root(), "Intermediate/Gen/Generated.h", "struct FGenerated {};\n");
+    write(
+        &p.root(),
+        "Intermediate/Gen/Generated.h",
+        "struct FGenerated {};\n",
+    );
     write(&p.root(), "Binaries/Win64/Dll.h", "struct FDll {};\n");
     let index = open(&p.root(), &p.db);
     assert!(index.symbols_named("FGenerated").is_empty());
@@ -125,14 +131,28 @@ fn a_reopened_index_only_parses_what_changed() {
 
     // One file edited, one added, one deleted while Fennec was closed.
     std::thread::sleep(Duration::from_millis(30));
-    write(&p.root(), "Source/Game/Public/Core.h", "struct FCore {};\nstruct FMore {};\n");
-    write(&p.root(), "Source/Game/Public/New.h", "enum class ENew { A };\n");
+    write(
+        &p.root(),
+        "Source/Game/Public/Core.h",
+        "struct FCore {};\nstruct FMore {};\n",
+    );
+    write(
+        &p.root(),
+        "Source/Game/Public/New.h",
+        "enum class ENew { A };\n",
+    );
     fs::remove_file(p.root().join("Source/Game/Private/Hero.cpp")).unwrap();
 
     let index = open(&p.root(), &p.db);
     assert_eq!(index.parsed_in_last_run(), 2);
-    assert_eq!(names(&index, "Source/Game/Public/Core.h"), ["FCore", "FMore"]);
-    assert_eq!(names(&index, "Source/Game/Public/New.h"), ["ENew", "ENew::A"]);
+    assert_eq!(
+        names(&index, "Source/Game/Public/Core.h"),
+        ["FCore", "FMore"]
+    );
+    assert_eq!(
+        names(&index, "Source/Game/Public/New.h"),
+        ["ENew", "ENew::A"]
+    );
     assert!(names(&index, "Source/Game/Private/Hero.cpp").is_empty());
     assert_eq!(index.status().files, 3);
     // The deleted file's symbols are gone, not just hidden.
@@ -144,11 +164,19 @@ fn the_index_follows_the_watcher() {
     let p = Project::new();
     let index = open(&p.root(), &p.db);
 
-    write(&p.root(), "Source/Game/Public/Later.h", "class ALater {};\n");
+    write(
+        &p.root(),
+        "Source/Game/Public/Later.h",
+        "class ALater {};\n",
+    );
     eventually("created file", || !index.symbols_named("ALater").is_empty());
 
     std::thread::sleep(Duration::from_millis(30));
-    write(&p.root(), "Source/Game/Public/Later.h", "class ALater {};\nclass ALater2 {};\n");
+    write(
+        &p.root(),
+        "Source/Game/Public/Later.h",
+        "class ALater {};\nclass ALater2 {};\n",
+    );
     eventually("edited file", || !index.symbols_named("ALater2").is_empty());
 
     fs::remove_file(p.root().join("Source/Game/Public/Later.h")).unwrap();
@@ -164,7 +192,9 @@ fn a_deleted_folder_takes_its_files_with_it() {
 
     fs::remove_dir_all(p.root().join("Source")).unwrap();
     eventually("deleted folder", || index.symbols_named("AHero").is_empty());
-    eventually("no files left", || index.wait_until_ready(WAIT) && index.status().files == 0);
+    eventually("no files left", || {
+        index.wait_until_ready(WAIT) && index.status().files == 0
+    });
 }
 
 #[test]
@@ -214,10 +244,19 @@ fn parsing_waits_while_paused() {
     let index = open(&p.root(), &p.db);
 
     index.set_paused(true);
-    write(&p.root(), "Source/Game/Public/Paused.h", "class APaused {};\n");
-    eventually("paused state", || index.status().state == IndexState::Paused);
+    write(
+        &p.root(),
+        "Source/Game/Public/Paused.h",
+        "class APaused {};\n",
+    );
+    eventually("paused state", || {
+        index.status().state == IndexState::Paused
+    });
     std::thread::sleep(Duration::from_millis(400));
-    assert!(index.symbols_named("APaused").is_empty(), "parsed while paused");
+    assert!(
+        index.symbols_named("APaused").is_empty(),
+        "parsed while paused"
+    );
     assert_eq!(index.status().state, IndexState::Paused);
 
     index.set_paused(false);
@@ -230,7 +269,11 @@ fn parsing_waits_while_paused() {
 fn progress_is_reported_and_ends_ready() {
     let p = Project::new();
     for i in 0..40 {
-        write(&p.root(), &format!("Source/Many/F{i}.h"), &format!("class AMany{i} {{}};\n"));
+        write(
+            &p.root(),
+            &format!("Source/Many/F{i}.h"),
+            &format!("class AMany{i} {{}};\n"),
+        );
     }
     let seen = Arc::new(Mutex::new(Vec::new()));
     let files = Arc::new(ProjectFiles::new(p.root(), &[], &[]));
@@ -244,7 +287,10 @@ fn progress_is_reported_and_ends_ready() {
     assert!(index.wait_until_ready(WAIT));
     drop(index);
     let seen = lock(&seen);
-    assert!(seen.iter().any(|s| s.state == IndexState::Indexing && s.total == 43));
+    assert!(
+        seen.iter()
+            .any(|s| s.state == IndexState::Indexing && s.total == 43)
+    );
     let last = seen.last().unwrap();
     assert_eq!(last.state, IndexState::Ready);
     assert_eq!(last.files, 43);
@@ -254,10 +300,23 @@ fn progress_is_reported_and_ends_ready() {
 fn lookups_work_while_the_index_is_still_writing() {
     let p = Project::new();
     for i in 0..300 {
-        write(&p.root(), &format!("Source/Many/F{i}.h"), &format!("class AMany{i} {{ void M(); }};\n"));
+        write(
+            &p.root(),
+            &format!("Source/Many/F{i}.h"),
+            &format!("class AMany{i} {{ void M(); }};\n"),
+        );
     }
     let files = Arc::new(ProjectFiles::new(p.root(), &[], &[]));
-    let index = Index::open(files, &p.db, IndexOptions { threads: 1, ..Default::default() }, |_| {}).unwrap();
+    let index = Index::open(
+        files,
+        &p.db,
+        IndexOptions {
+            threads: 1,
+            ..Default::default()
+        },
+        |_| {},
+    )
+    .unwrap();
     // Queries never fail or block for long, whatever the stage.
     let mut seen_partial = false;
     while index.status().state != IndexState::Ready {
@@ -273,13 +332,20 @@ fn lookups_work_while_the_index_is_still_writing() {
 #[test]
 fn extra_macros_apply_to_new_files() {
     let p = Project::new();
-    write(&p.root(), "Source/Game/Public/Custom.h", "class MYEXPORT ACustom { MY_BODY(ACustom) int x; };\n");
+    write(
+        &p.root(),
+        "Source/Game/Public/Custom.h",
+        "class MYEXPORT ACustom { MY_BODY(ACustom) int x; };\n",
+    );
     let options = IndexOptions {
         threads: 1,
         extra_macros: vec!["MYEXPORT".into(), "MY_BODY".into()],
     };
     let index = open_with(&p.root(), &p.db, options);
-    assert_eq!(names(&index, "Source/Game/Public/Custom.h"), ["ACustom", "ACustom::x"]);
+    assert_eq!(
+        names(&index, "Source/Game/Public/Custom.h"),
+        ["ACustom", "ACustom::x"]
+    );
 }
 
 #[test]
@@ -301,19 +367,33 @@ fn big_generated_files_are_recorded_without_symbols() {
 #[test]
 fn csharp_files_are_indexed_next_to_cpp_ones() {
     let p = Project::new();
-    write(&p.root(), "Source/Game/Game.Build.cs", "public class Game : ModuleRules { public Game(ReadOnlyTargetRules t) : base(t) { } }\n");
-    write(&p.root(), "Tools/Util.cs", "namespace Tools { class Util { } }\n");
+    write(
+        &p.root(),
+        "Source/Game/Game.Build.cs",
+        "public class Game : ModuleRules { public Game(ReadOnlyTargetRules t) : base(t) { } }\n",
+    );
+    write(
+        &p.root(),
+        "Tools/Util.cs",
+        "namespace Tools { class Util { } }\n",
+    );
     // .NET output folders are excluded like Unreal's.
     write(&p.root(), "obj/Debug/Gen.cs", "class Generated { }\n");
     write(&p.root(), "bin/Debug/Gen2.cs", "class Generated2 { }\n");
     let index = open(&p.root(), &p.db);
 
-    assert_eq!(names(&index, "Source/Game/Game.Build.cs"), ["Game", "Game.Game"]);
+    assert_eq!(
+        names(&index, "Source/Game/Game.Build.cs"),
+        ["Game", "Game.Game"]
+    );
     assert_eq!(names(&index, "Tools/Util.cs"), ["Tools", "Tools.Util"]);
     assert!(index.symbols_named("Generated").is_empty());
     assert!(index.symbols_named("Generated2").is_empty());
     // C++ is untouched, and C# files have no includes.
-    assert_eq!(names(&index, "Source/Game/Public/Hero.h"), ["AHero", "AHero::Jump"]);
+    assert_eq!(
+        names(&index, "Source/Game/Public/Hero.h"),
+        ["AHero", "AHero::Jump"]
+    );
     assert!(index.includes_of_file("Tools/Util.cs").is_empty());
     assert_eq!(index.status().files, 5);
 }
@@ -323,7 +403,11 @@ fn a_csharp_file_changed_while_open_is_reindexed() {
     let p = Project::new();
     let index = open(&p.root(), &p.db);
     write(&p.root(), "Tools/New.cs", "class Fresh { }\n");
-    eventually("the new C# file is indexed", || !index.symbols_named("Fresh").is_empty());
+    eventually("the new C# file is indexed", || {
+        !index.symbols_named("Fresh").is_empty()
+    });
     std::fs::remove_file(p.root().join("Tools/New.cs")).unwrap();
-    eventually("the removed C# file is gone", || index.symbols_named("Fresh").is_empty());
+    eventually("the removed C# file is gone", || {
+        index.symbols_named("Fresh").is_empty()
+    });
 }

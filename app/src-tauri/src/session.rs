@@ -12,8 +12,8 @@ use fennec_files::{
     WatchEvent, touch_recent,
 };
 use fennec_index::{
-    DefinitionQuery, Definitions, Index, IndexStatus, MAX_SYMBOL_RESULTS, OutlineEntry, SymbolMatch,
-    SymbolPicker,
+    DefinitionQuery, Definitions, Index, IndexStatus, MAX_SYMBOL_RESULTS, OutlineEntry,
+    SymbolMatch, SymbolPicker,
 };
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_settings::{Layout, ProjectState};
@@ -413,7 +413,9 @@ impl Session {
                         self.st().index = Some(index.clone());
                         self.sync_engine(&index, engine_wanted);
                     }
-                    Err(e) => eprintln!("{}: symbol index unavailable: {e}", files.root().display()),
+                    Err(e) => {
+                        eprintln!("{}: symbol index unavailable: {e}", files.root().display())
+                    }
                 }
             }
             (false, Some(_)) => {
@@ -474,7 +476,10 @@ impl Session {
                             status: Some(status),
                         });
                     }
-                    Err(e) => eprintln!("{}: semantic search unavailable: {e}", files.root().display()),
+                    Err(e) => eprintln!(
+                        "{}: semantic search unavailable: {e}",
+                        files.root().display()
+                    ),
                 }
             }
             (true, Some(_), Some(_), true) => {}
@@ -595,7 +600,12 @@ impl Session {
 
     /// Where the identifier `name` (with the scope written before it) used in
     /// the file `file` may be defined. `None` when the index is off.
-    pub fn index_definitions(&self, file: &Path, name: &str, qualifier: &str) -> Option<Definitions> {
+    pub fn index_definitions(
+        &self,
+        file: &Path,
+        name: &str,
+        qualifier: &str,
+    ) -> Option<Definitions> {
         let index = self.index()?;
         // A file outside the project (opened from elsewhere) has no context.
         let rel = self

@@ -244,7 +244,9 @@ impl TextSearch {
                             return WalkState::Quit;
                         }
                         match entry {
-                            Ok(e) => self.visit(&tree.root, Some(tree), &e, cancel, counters, on_file),
+                            Ok(e) => {
+                                self.visit(&tree.root, Some(tree), &e, cancel, counters, on_file)
+                            }
                             Err(_) => WalkState::Continue,
                         }
                     })

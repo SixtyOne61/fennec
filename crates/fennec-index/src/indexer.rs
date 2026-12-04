@@ -7,8 +7,8 @@
 //! follows the project watcher. Lookups ([`crate::query`]) use their own
 //! connection, so partial results are usable while indexing.
 
-use crate::store::{self, FileRecord};
 use crate::csharp::parse_csharp;
+use crate::store::{self, FileRecord};
 use crate::symbols::{FileSymbols, parse_cpp};
 use fennec_files::{ChangeKind, ProjectFiles, SubscriptionId, WatchEvent, cloud};
 use rusqlite::Connection;
@@ -22,7 +22,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Files the C++ grammar is run on.
-pub const CPP_EXTENSIONS: &[&str] = &["h", "hh", "hpp", "hxx", "inl", "ipp", "c", "cc", "cpp", "cxx"];
+pub const CPP_EXTENSIONS: &[&str] = &[
+    "h", "hh", "hpp", "hxx", "inl", "ipp", "c", "cc", "cpp", "cxx",
+];
 
 /// Larger files (generated code) are recorded without symbols.
 const MAX_SOURCE: u64 = 4 * 1024 * 1024;
@@ -220,12 +222,9 @@ impl Index {
             files.subscribe(move |event| {
                 let cmd = match event {
                     WatchEvent::Rescan => Cmd::Sync,
-                    WatchEvent::Changes(changes) => Cmd::Changes(
-                        changes
-                            .iter()
-                            .map(|c| (c.path.clone(), c.kind))
-                            .collect(),
-                    ),
+                    WatchEvent::Changes(changes) => {
+                        Cmd::Changes(changes.iter().map(|c| (c.path.clone(), c.kind)).collect())
+                    }
                 };
                 inner.pending.fetch_add(1, Ordering::SeqCst);
                 if tx.send(cmd).is_err() {

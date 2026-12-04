@@ -17,13 +17,13 @@ mod store;
 mod symbol_picker;
 mod symbols;
 
+pub use counterpart::{counterpart_names, counterparts_among};
 pub use csharp::parse_csharp;
+pub use engine::{engine_database, engine_search_tree, forget_other_builds};
 pub use indexer::{
     CPP_EXTENSIONS, CSHARP_EXTENSIONS, Index, IndexError, IndexOptions, IndexState, IndexStatus,
     is_cpp_file, is_csharp_file, is_indexed_file,
 };
-pub use engine::{engine_database, engine_search_tree, forget_other_builds};
-pub use counterpart::{counterparts_among, counterpart_names};
 pub use locals::{LocalDeclaration, local_declaration};
 pub use mask::mask;
 pub use module::{
@@ -76,6 +76,9 @@ mod tests {
     #[test]
     fn the_database_is_in_the_local_index_folder() {
         let p = project_database(Path::new(r"C:\Game")).expect("local dir");
-        assert!(p.ends_with(format!("Fennec/index/{}.db", path_hash(Path::new(r"C:\Game")))));
+        assert!(p.ends_with(format!(
+            "Fennec/index/{}.db",
+            path_hash(Path::new(r"C:\Game"))
+        )));
     }
 }

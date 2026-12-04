@@ -51,8 +51,7 @@ impl AppCore {
         let settings = store.load_settings();
         let unreal = UnrealModule::default();
         let unreal_options = unreal.options.clone();
-        let modules: Vec<Box<dyn Module>> =
-            vec![
+        let modules: Vec<Box<dyn Module>> = vec![
             Box::new(unreal),
             Box::new(fennec_dotnet::DotnetModule),
             Box::new(fennec_index::IndexModule),
@@ -145,7 +144,10 @@ impl AppCore {
         self.ai_embeddings.set_options(server_options);
         self.ai_llm.set_options(server_options);
         let wanted = self.ai_wanted();
-        if !wanted.features.contains(&fennec_ai::Feature::SemanticSearch) {
+        if !wanted
+            .features
+            .contains(&fennec_ai::Feature::SemanticSearch)
+        {
             self.ai_embeddings.stop();
         }
         // Off, or served by a custom endpoint: no local LLM.
@@ -206,9 +208,8 @@ impl AppCore {
 }
 
 fn new_ai_installer() -> fennec_ai::Installer {
-    let dir = fennec_ai::AiDir::system().unwrap_or_else(|| {
-        fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai"))
-    });
+    let dir = fennec_ai::AiDir::system()
+        .unwrap_or_else(|| fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai")));
     fennec_ai::Installer::new(dir, fennec_ai::ASSETS, |status| {
         if let Some(handle) = APP_HANDLE.get() {
             let _ = handle.emit(AI_INSTALL_EVENT, status);
@@ -228,9 +229,8 @@ pub struct AiRuntimeEvent {
 }
 
 fn ai_dir() -> fennec_ai::AiDir {
-    fennec_ai::AiDir::system().unwrap_or_else(|| {
-        fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai"))
-    })
+    fennec_ai::AiDir::system()
+        .unwrap_or_else(|| fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai")))
 }
 
 fn new_embedding_server() -> fennec_ai::ModelServer {
@@ -243,7 +243,9 @@ fn new_llm_server() -> fennec_ai::ModelServer {
 
 fn on_ai_event(event: fennec_ai::ServerEvent) {
     match event {
-        fennec_ai::ServerEvent::Log(role, line) => eprintln!("[llama-server {}] {line}", role.name()),
+        fennec_ai::ServerEvent::Log(role, line) => {
+            eprintln!("[llama-server {}] {line}", role.name())
+        }
         fennec_ai::ServerEvent::State(role, state) => {
             if let Some(handle) = APP_HANDLE.get() {
                 let _ = handle.emit(AI_RUNTIME_EVENT, AiRuntimeEvent { role, state });

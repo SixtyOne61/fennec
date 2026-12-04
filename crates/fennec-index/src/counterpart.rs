@@ -190,7 +190,9 @@ mod tests {
     fn names_follow_the_extension() {
         assert_eq!(
             counterpart_names("Source/G/Public/Hero.h"),
-            ["hero.cpp", "hero.cc", "hero.cxx", "hero.c", "hero.inl", "hero.ipp"]
+            [
+                "hero.cpp", "hero.cc", "hero.cxx", "hero.c", "hero.inl", "hero.ipp"
+            ]
         );
         assert_eq!(counterpart_names("a/Hero.CPP")[0], "hero.h");
         assert!(counterpart_names("a/Hero.inl").contains(&"hero.h".to_string()));
@@ -207,7 +209,10 @@ mod tests {
         ];
         assert_eq!(
             among("Source/Game/Public/Hero.h", &files),
-            ["Source/Game/Private/Hero.cpp", "Source/Other/Private/Hero.cpp"]
+            [
+                "Source/Game/Private/Hero.cpp",
+                "Source/Other/Private/Hero.cpp"
+            ]
         );
         assert_eq!(
             among("Source/Game/Private/Hero.cpp", &files),
@@ -218,8 +223,14 @@ mod tests {
     #[test]
     fn classes_headers_go_with_private_sources() {
         let files = ["Source/G/Classes/Hero.h", "Source/G/Private/Hero.cpp"];
-        assert_eq!(among("Source/G/Classes/Hero.h", &files), ["Source/G/Private/Hero.cpp"]);
-        assert_eq!(among("Source/G/Private/Hero.cpp", &files), ["Source/G/Classes/Hero.h"]);
+        assert_eq!(
+            among("Source/G/Classes/Hero.h", &files),
+            ["Source/G/Private/Hero.cpp"]
+        );
+        assert_eq!(
+            among("Source/G/Private/Hero.cpp", &files),
+            ["Source/G/Classes/Hero.h"]
+        );
     }
 
     #[test]
@@ -231,14 +242,20 @@ mod tests {
         ];
         assert_eq!(
             among("Source/G/Private/Combat/Hit.cpp", &files),
-            ["Source/G/Public/Combat/Hit.h", "Source/G/Public/Other/Hit.h"]
+            [
+                "Source/G/Public/Combat/Hit.h",
+                "Source/G/Public/Other/Hit.h"
+            ]
         );
     }
 
     #[test]
     fn the_same_folder_comes_first() {
         let files = ["Src/Hero.h", "Src/Hero.cpp", "Src/Old/Hero.cpp"];
-        assert_eq!(among("Src/Hero.h", &files), ["Src/Hero.cpp", "Src/Old/Hero.cpp"]);
+        assert_eq!(
+            among("Src/Hero.h", &files),
+            ["Src/Hero.cpp", "Src/Old/Hero.cpp"]
+        );
     }
 
     #[test]
@@ -263,8 +280,14 @@ mod tests {
 
     #[test]
     fn mirrored_folders_swap_the_layout_segment() {
-        assert_eq!(mirrored_dirs("Source/G/Public/Sub"), ["Source/G/Private/Sub", "Source/G/Internal/Sub"]);
-        assert_eq!(mirrored_dirs("Source/G/Private"), ["Source/G/Public", "Source/G/Classes", "Source/G/Internal"]);
+        assert_eq!(
+            mirrored_dirs("Source/G/Public/Sub"),
+            ["Source/G/Private/Sub", "Source/G/Internal/Sub"]
+        );
+        assert_eq!(
+            mirrored_dirs("Source/G/Private"),
+            ["Source/G/Public", "Source/G/Classes", "Source/G/Internal"]
+        );
         assert!(mirrored_dirs("Src/Game").is_empty());
     }
 }

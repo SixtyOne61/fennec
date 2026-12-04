@@ -91,10 +91,7 @@ const SERVICE_CS: &str = r#"namespace Acme.Billing
 fn an_unreal_module_rules_file_has_its_class_and_constructor() {
     assert_eq!(
         list(BUILD_CS),
-        [
-            "class Bastion 3 d",
-            "method Bastion.Bastion 5 d",
-        ]
+        ["class Bastion 3 d", "method Bastion.Bastion 5 d",]
     );
 }
 
@@ -182,13 +179,18 @@ fn nested_types_and_generics_use_the_plain_name() {
     let src = "class Outer<T> where T : class\n{\n    class Inner { }\n    public T Get<U>(U u) => default;\n}\n";
     assert_eq!(
         list(src),
-        ["class Outer 1 d", "class Outer.Inner 3 d", "method Outer.Get 4 d"]
+        [
+            "class Outer 1 d",
+            "class Outer.Inner 3 d",
+            "method Outer.Get 4 d"
+        ]
     );
 }
 
 #[test]
 fn declarations_inside_conditional_compilation_are_found() {
-    let src = "class A\n{\n#if DEBUG\n    void Trace() { }\n#else\n    void Quiet() { }\n#endif\n}\n";
+    let src =
+        "class A\n{\n#if DEBUG\n    void Trace() { }\n#else\n    void Quiet() { }\n#endif\n}\n";
     assert_eq!(
         list(src),
         ["class A 1 d", "method A.Trace 4 d", "method A.Quiet 6 d"]
@@ -221,7 +223,11 @@ fn a_byte_order_mark_does_not_hide_the_first_declaration() {
 
 #[test]
 fn there_are_no_includes_and_empty_files_are_fine() {
-    assert!(parse_csharp("using System;\nusing static System.Math;\n").includes.is_empty());
+    assert!(
+        parse_csharp("using System;\nusing static System.Math;\n")
+            .includes
+            .is_empty()
+    );
     assert_eq!(parse_csharp(""), FileSymbols::default());
     assert_eq!(parse_csharp("// nothing\n"), FileSymbols::default());
 }
