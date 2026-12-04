@@ -36,6 +36,15 @@
   Unreal editor open. The idle memory of the whole app with AI on is the
   normal mode with -Open, the `ai` module on and the model unloaded.
 
+  With -Explain, measures instead explanations (spec phase 3b) on
+  -ExplainProject, with the LLM installed in -AiDir: the `explain_bench`
+  example of fennec-ai indexes the project, loads the model, then explains
+  in French a few symbols (common Unreal overrides), their files, and a
+  compiler and a linker error made up at their location, timing the first
+  token and the tokens per second of each answer. The script follows the
+  `llama-server` it launches, as with -Semantic. Run it once with the GPU
+  free and once with the Unreal editor open.
+
 .EXAMPLE
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe
   ./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open C:\Projects\Game
@@ -43,6 +52,7 @@
   ./scripts/measure-perf.ps1 -FuzzyList -FuzzyProject C:\Projects\Powerz
   ./scripts/measure-perf.ps1 -Index -IndexProject C:\Projects\SpaceL -Engine D:\Powerz\Engine\Windows
   ./scripts/measure-perf.ps1 -Semantic -SemanticProject C:\Projects\Powerz
+  ./scripts/measure-perf.ps1 -Explain -ExplainProject C:\Projects\Powerz
 #>
 param(
   [string]$Exe = "target/release/fennec.exe",
@@ -63,7 +73,10 @@ param(
   [switch]$Semantic,
   # Project for -Semantic.
   [string]$SemanticProject = "",
-  # Folder holding the installed model for -Semantic (bin\, models\).
+  [switch]$Explain,
+  # Project for -Explain.
+  [string]$ExplainProject = "",
+  # Folder holding the installed models for -Semantic and -Explain (bin\, models\).
   [string]$AiDir = ""
 )
 
@@ -145,19 +158,26 @@ function Invoke-Example([string]$Name, [string[]]$ExampleArgs) {
   return @{ Data = ($json.Substring(5) | ConvertFrom-Json); PeakMb = [math]::Round($peak / 1MB, 0) }
 }
 
-# Peak working set and dedicated GPU memory of the running llama-server
-# processes, kept in $Peaks (MB).
-# The GPU counters are read every 10th call only: WMI costs CPU, which would
-# slow the measured run.
-function Update-ServerPeaks($Peaks, [bool]$ReadGpu) {
-  foreach ($p in Get-Process llama-server -ErrorAction SilentlyContinue) {
+# Peak working set and dedicated GPU memory of the llama-server processes
+# started by the example $ParentId (not those of a Fennec running meanwhile),
+# kept in $Peaks (MB).
+# The children and the GPU counters are looked up every 10th call only: WMI
+# costs CPU, which would slow the measured run.
+function Update-ServerPeaks($Peaks, [int]$ParentId, [bool]$Lookup) {
+  if ($Lookup) {
+    $Peaks.Ids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ParentId AND Name = 'llama-server.exe'" -ErrorAction SilentlyContinue |
+      ForEach-Object { [int]$_.ProcessId })
+  }
+  foreach ($id in $Peaks.Ids) {
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if (-not $p) { continue }
     try {
       $ws = [math]::Round($p.PeakWorkingSet64 / 1MB, 0)
       if ($ws -gt $Peaks.Ram) { $Peaks.Ram = $ws }
     } catch {}
-    if (-not $ReadGpu) { continue }
+    if (-not $Lookup) { continue }
     $gpu = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -like "pid_$($p.Id)_*" } | Measure-Object -Property DedicatedUsage -Sum
+      Where-Object { $_.Name -like "pid_$($id)_*" } | Measure-Object -Property DedicatedUsage -Sum
     $vram = [math]::Round($gpu.Sum / 1MB, 0)
     if ($vram -gt $Peaks.Vram) { $Peaks.Vram = $vram }
   }
@@ -168,10 +188,10 @@ function Invoke-SemanticExample([string]$Name, [string[]]$ExampleArgs) {
   $exe = "target/release/examples/$Name.exe"
   $out = Join-Path ([System.IO.Path]::GetTempPath()) "fennec-$Name-$PID.txt"
   $p = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList $ExampleArgs -RedirectStandardOutput $out -NoNewWindow -PassThru
-  $peaks = @{ Ram = 0; Vram = 0 }
+  $peaks = @{ Ram = 0; Vram = 0; Ids = @() }
   $tick = 0
   while (-not $p.HasExited) {
-    Update-ServerPeaks $peaks ($tick++ % 10 -eq 0)
+    Update-ServerPeaks $peaks $p.Id ($tick++ % 10 -eq 0)
     Start-Sleep -Milliseconds 500
   }
   $text = Get-Content $out -Encoding utf8
@@ -205,6 +225,28 @@ if ($Semantic) {
   Write-Host "Kept by the pipeline once the model is unloaded: $kept MB private bytes"
   Write-Host ""
   Write-Host "| $date | $($d.chunks) | $([math]::Round($d.pass_s / 60, 1)) min | $($d.chunks_per_s) | $($q.load_ms) ms | $($q.median_ms) ms ($($q.max_ms) max) | $ram MB | $vram MB | $kept MB |"
+  return
+}
+
+if ($Explain) {
+  if (-not $ExplainProject) { throw "-Explain needs -ExplainProject" }
+  $project = (Resolve-Path $ExplainProject).Path
+  $exampleArgs = @("`"$project`"")
+  if ($AiDir) { $exampleArgs += "`"$((Resolve-Path $AiDir).Path)`"" }
+  cargo build --release -q -p fennec-ai --examples
+  if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+  $r = Invoke-SemanticExample "explain_bench" $exampleArgs
+  $d = $r.Data
+  $kept = [math]::Round($d.private_idle_mb - $d.private_before_mb, 1)
+  Write-Host ""
+  Write-Host "Project: $project ($($d.tasks) answers, median context $($d.context_chars) characters)"
+  Write-Host "Model load: $($d.load_ms) ms"
+  Write-Host "First token (model loaded): median $($d.first_token_ms) ms, max $($d.first_token_max_ms) ms"
+  Write-Host "Generation: median $($d.tokens_per_s) tokens/s, min $($d.tokens_per_s_min)"
+  Write-Host "llama-server: peak $($r.ServerRamMb) MB RAM, peak $($r.ServerVramMb) MB dedicated GPU memory (projected by the fit: $($d.vram_projected_mib) MiB)"
+  Write-Host "Kept by the explainer once the model is unloaded: $kept MB private bytes"
+  Write-Host ""
+  Write-Host "| $(Get-Date -Format yyyy-MM-dd) | $($d.tasks) | $([math]::Round($d.load_ms / 1000, 1)) s | $($d.first_token_ms) ms ($($d.first_token_max_ms) max) | $($d.tokens_per_s) ($($d.tokens_per_s_min) min) | $($r.ServerRamMb) MB | $($r.ServerVramMb) MB | $kept MB |"
   return
 }
 

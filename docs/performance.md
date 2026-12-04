@@ -127,3 +127,23 @@ Powerz (9,031 code files, 147,134 symbols; 61,283 chunks: symbols and text windo
 - **`llama-server`**: 692 MB of RAM at its peak and 546 MB of video memory (the fit projected 484 MiB), all given back when it stops.
 - **Fennec's own memory** with the model unloaded grows by about 20 MB with semantic search on. The whole app was 172 MB on v0.5.1 with an indexed Unreal project (above), so the 250 MB target should hold; the whole-app reading with AI on, model unloaded, is left to the daily validation of v0.7 (`./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15` with the `ai` module on).
 - **With the Unreal editor open**: not measured here. The ticket 01 benchmark found 88 to 104 chunks/s on the GPU with the editor open (VRAM margin respected); the measure is to be repeated with the editor open during the daily validation of v0.7.
+
+## Explanations (phase 3b)
+
+Targets (spec phase 3, "Performance targets"): time to first token with the model loaded, tokens per second, load time, peak RAM and VRAM of the LLM, with and without the Unreal editor open, are measured and reported, no threshold; Fennec's idle RAM with AI on and the model unloaded stays **< 250 MB**.
+
+Measured with `scripts/measure-perf.ps1 -Explain -ExplainProject <project>` (example `explain_bench` of `fennec-ai`, release build): the project is indexed into a temporary database, the LLM is loaded (`ModelServer::llm`, the app's flags, default VRAM margin), then 8 answers are asked in French, one after the other, through `Explainer` as the app does: 4 symbols (the first project definition, by path, of common Unreal overrides such as `BeginPlay` or `Tick`, 10 to 200 lines), the files of the first two, a compiler error at a line of the first and a linker error naming the second. "First token" runs from the request to the first piece of text, the model being loaded; tokens per second are counted from the first token to the end (`llama-server` sends one event per token). The script follows the `llama-server` started by the example (not one of a Fennec running meanwhile): peak working set, and peak dedicated GPU memory (Windows GPU counters, read every 5 s). "Kept by Fennec" is the growth of the measuring process's private bytes from before the model is launched to after it is stopped.
+
+Powerz (9,031 code files, 147,134 symbols), author's workstation (RTX 4060 Ti 8 GB, i7-12700KF, 32 GB), llama.cpp `b12774` Vulkan, Qwen3-4B-Instruct-2507 Q4_K_M:
+
+| Date | GPU | Answers | Model load | First token (median, max) | Tokens/s (median, min) | llama-server RAM | llama-server VRAM | Kept by Fennec |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-04 | Unreal editor open on Powerz, idle (3.3 GB of VRAM in use before) | 8 | 4.2 s | 284 ms (2.1 s) | 65 (50) | 3,519 MB | 3,951 MB | 1.2 MB |
+| | GPU free | | | | | | | to be measured by the author |
+
+- **First token**: 0.1 to 0.4 s for a symbol or an error (contexts of 1,200 to 3,500 characters). The slowest, 2.1 s, is a large file cut at the 24,000-character budget: the whole prompt is read before the first token (about 4,900 tokens/s in ticket 09). One answer at 0.9 s was the second request after the load (Vulkan pipelines, ticket 09).
+- **Generation**: 62 to 66 tokens/s, 50 for the long file prompt; answers of 290 to 410 tokens, so about 6 s each. Ticket 09 found 72 (editor open) and 86 (editor closed) with its own harness.
+- **Load**: 4.2 s (ticket 09: 3.4 s editor closed, 4.3 s open). After the idle delay (5 min by default) the model is unloaded, and the next explanation pays the load again.
+- **`llama-server`**: 3.5 GB of RAM at its peak and 3.9 GB of video memory, all layers on the GPU (the fit projected 3,902 MiB); everything is given back when it stops. With the embedding model loaded too, add the figures of the semantic search section.
+- **Fennec's own memory**: about 1 MB more once the model is unloaded (the HTTP client and the explainer); the whole-app reading with AI on, model unloaded, is still the one left to the daily validation (see the semantic search section, the explanations add nothing measurable to it).
+- **With the GPU free**: not measured here (the editor was open). To be repeated with the editor closed during the daily validation of v0.8: `./scripts/measure-perf.ps1 -Explain -ExplainProject <Powerz>`.
