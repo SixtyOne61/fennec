@@ -19,6 +19,7 @@ fennec-dotnet = { path = "crates/fennec-dotnet" }
 fennec-files = { path = "crates/fennec-files" }
 fennec-index = { path = "crates/fennec-index" }
 fennec-ai = { path = "crates/fennec-ai" }
+fennec-mcp = { path = "crates/fennec-mcp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"

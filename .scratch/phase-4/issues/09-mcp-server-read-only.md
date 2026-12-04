@@ -1,6 +1,6 @@
 # Read-only MCP server (`fennec mcp`)
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit §2, opening 1. The author debugs by talking with an external agent (Claude Code or another). Fennec knows what that agent does not see: the live editor log, deduplicated problems, the build output, the symbol index, semantic search. An MCP server lets the agent ask Fennec; nothing is added inside Fennec's UI and Fennec does not depend on the agent.
@@ -26,3 +26,15 @@ Audit §2, opening 1. The author debugs by talking with an external agent (Claud
 - The design above, with tests: protocol framing and dispatch (unit), each tool against a fake app state, pipe refused when the setting is off, `fennec mcp` with no Fennec running.
 - A new ADR (`docs/adr/0010-mcp-server.md`): why a separate stdio process plus a pipe, read-only first, off by default, no agent embedded.
 - `docs/architecture.md` updated. Actions (`build`, `live_coding`) are out of scope (later, behind their own setting).
+
+## Answer
+
+Done on 2026-12-04.
+
+- New crate `crates/fennec-mcp` (only `serde_json`, `fennec-diagnostics` and `windows-sys`, already in the workspace): `protocol.rs` (hand-written JSON-RPC 2.0, one message per line: `initialize` with version negotiation among 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, `ping`, `tools/list`, `tools/call`; notifications and responses ignored, old-style batches answered; tool errors are `isError` results), `tools.rs` (the eight read-only tools with JSON schemas and `readOnlyHint`, the `Workspace` trait they read, project defaulting, Markdown with `path:line`, 20,000-character cap with a note; log and output tails keep the most recent lines that fit), `editor_log.rs` (last 16 MB of `Saved/Logs/<Project>.log`, `UnrealLogParser`, filters `min_level`, `category`, `contains`), `output.rs` (`OutputRing`, 5,000 lines), `pipe.rs` (named pipe `\.\pipe\fennec-mcp-<FNV hash of the user SID>`, `FENNEC_MCP_PIPE` overrides it for tests; DACL for the current user SID only, `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, client opens with `SECURITY_IDENTIFICATION` and checks that the server process has the same user SID; one thread per connection, each `fennec mcp` call opens the pipe anew).
+- `main.rs` branches on `fennec mcp` (exactly that argument) before `run()`, so before the Tauri builder and the single-instance plugin. Nothing else is touched in that process.
+- `app/src-tauri/src/mcp.rs`: `sync` starts or drops the `PipeServer` from the `general.mcp` setting (at setup and when `save_settings` changes it); `AppWorkspace` answers from the open windows (problem store, `UnrealProject::log_file` / `editor_running`, index definitions / includes / outline, semantic pipeline, which must be prepared and loads its model like the Search view); `OutputTap` on each window's `EventBus` records build and run lines only while the pipe is served and frees them when it stops; `mcp_info` command for the Settings help.
+- Setting `general.mcp` (default off) in `fennec-settings`; Settings > General checkbox "Allow external agents (MCP)" with help text and the `claude mcp add fennec -- "<exe>" mcp` line for this exe, plus the error if the pipe could not be served (en, fr).
+- README section "For your coding agent", ADR-0010, `docs/architecture.md` (crate list and a "MCP server" key idea).
+- Tests: protocol framing and dispatch (7), tools against a fake workspace (11, every tool, project defaulting, cap), editor log reader (3), ring (1), pipe round trip / several clients / stopped server refused / name taken / bad request (6), settings default (1), app: the pipe follows the setting (off refuses with the "not reachable" text) and the output tap (2), and `tests/mcp_cli.rs` spawning `fennec mcp` with piped stdin/stdout and no Fennec serving: initialize, notification, ping, tools/list, a tool call answering the error text, clean exit. It also passes with `cargo test --release` (GUI-subsystem exe, inherited redirected handles); CI runs it in debug only.
+- Left: actions (`build`, `live_coding`) are out of scope. Errors when the pipe cannot be served go to `eprintln!` (this branch predates the file logger of ticket 01; switch to `log::warn!` on merge).

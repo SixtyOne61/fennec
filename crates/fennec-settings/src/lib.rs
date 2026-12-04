@@ -35,6 +35,9 @@ pub struct General {
     pub external_editor: ExternalEditor,
     /// Explorer "Open with Fennec" entry (Windows).
     pub context_menu: bool,
+    /// Serve the read-only MCP pipe to `fennec mcp` (ADR-0010). Off by
+    /// default: nothing is listening until the user turns it on.
+    pub mcp: bool,
 }
 
 impl Default for General {
@@ -45,6 +48,7 @@ impl Default for General {
             accent: "blue".into(),
             external_editor: ExternalEditor::default(),
             context_menu: true,
+            mcp: false,
         }
     }
 }
@@ -508,6 +512,17 @@ mod tests {
         settings.files.exclude.push("Content/Movies/".into());
         s.save_settings(&settings).unwrap();
         assert_eq!(s.load_settings(), settings);
+    }
+
+    #[test]
+    fn mcp_is_off_by_default_and_in_old_files() {
+        assert!(!Settings::default().general.mcp);
+        let (_t, s) = store();
+        std::fs::create_dir_all(s.settings_path().parent().unwrap()).unwrap();
+        std::fs::write(s.settings_path(), "[general]\nlanguage = \"fr\"\n").unwrap();
+        assert!(!s.load_settings().general.mcp);
+        std::fs::write(s.settings_path(), "[general]\nmcp = true\n").unwrap();
+        assert!(s.load_settings().general.mcp);
     }
 
     #[test]

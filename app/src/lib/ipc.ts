@@ -123,12 +123,20 @@ export interface Settings {
     accent: "blue" | "klein" | "teal" | "indigo";
     external_editor: { preset: EditorPreset; command: string };
     context_menu: boolean;
+    /** Serve the read-only MCP pipe to `fennec mcp` (off by default). */
+    mcp: boolean;
   };
   notifications: { toast: boolean; os: boolean; os_min_severity: "error" | "warning" };
   /** Exclusions (`.gitignore` syntax, relative to the project root). */
   files: { exclude: string[]; fuzzy_exclude: string[] };
   keybindings: Record<string, string>;
   modules: Record<string, Record<string, unknown>>;
+}
+
+export interface McpInfo {
+  command: string;
+  serving: boolean;
+  error: string | null;
 }
 
 export interface RecentProject {
@@ -457,6 +465,8 @@ export const api = {
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   forgetRecent: (path: string) => invoke<RecentProject[]>("forget_recent", { path }),
   setContextMenu: (enabled: boolean, label: string) => invoke<boolean>("set_context_menu", { enabled, label }),
+  /** The `claude mcp add` command for this exe, and whether the MCP pipe is served. */
+  mcpInfo: () => invoke<McpInfo>("mcp_info"),
   ai: {
     installStatus: () => invoke<AiInstallStatus>("ai_install_status"),
     download: () => invoke<void>("ai_download"),

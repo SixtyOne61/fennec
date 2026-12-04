@@ -996,13 +996,21 @@ pub fn index_rebuild(window: WebviewWindow, core: Core, sessions: State<Sessions
 
 #[tauri::command]
 pub fn save_settings(
+    app: AppHandle,
     core: Core,
     sessions: State<Sessions>,
     settings: Settings,
 ) -> Result<(), String> {
-    let old_files = core.settings.lock().expect("settings").files.clone();
+    let (old_files, old_mcp) = {
+        let s = core.settings.lock().expect("settings");
+        (s.files.clone(), s.general.mcp)
+    };
     let new_files = settings.files.clone();
+    let new_mcp = settings.general.mcp;
     core.save_settings(settings)?;
+    if new_mcp != old_mcp {
+        crate::mcp::sync(&app);
+    }
     // Exclusions apply to every open window at once.
     if new_files != old_files {
         for s in sessions.all() {

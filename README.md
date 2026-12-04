@@ -41,6 +41,16 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 - **Semantic code search** (v0.7, module `ai`): search the code by meaning, in English or French ("where is the damage applied"), from the Search view. One click downloads a small embedding model (about 350 MB) that runs on your GPU or CPU in a separate process, loaded on demand and unloaded when idle. The project is read once ("Prepare semantic search", about 10 minutes for a large Unreal project), then kept up to date in the background, paused during builds and Play. Nothing leaves your machine.
 - **Explanations** (v0.8, module `ai`, option "Explanations"): right-click in the viewer to explain a symbol or a file, or click ✨ on a problem or a console error. A small local model (Qwen3-4B, 2.5 GB, downloaded on the first request) answers in a side panel, in your UI language, with clickable `file:line` references, from the code and the declarations the index finds around it. Or point it at a model you already run with Ollama or LM Studio on your machine. Nothing leaves your machine.
 
+### For your coding agent (optional, off by default)
+
+- **Read-only MCP server**: an external agent such as Claude Code can ask the running Fennec what it knows: open projects, deduplicated problems, the Unreal editor log, the last build output, go to definition, who includes a file, a file outline and semantic search. Turn on Settings > General > "Allow external agents (MCP)", then register it once with the command shown there, for example:
+
+  ```sh
+  claude mcp add fennec -- "C:\Users\<you>\AppData\Local\Fennec\fennec.exe" mcp
+  ```
+
+  Fennec only answers: it never calls the agent, and no tool changes anything. The connection is a local pipe open to your Windows user only, and only while the setting is on. See [ADR-0010](docs/adr/0010-mcp-server.md).
+
 ### Other
 
 - **Modules** you can switch off (Unreal, .NET, AI), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
