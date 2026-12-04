@@ -340,6 +340,7 @@ fn extra_macros_apply_to_new_files() {
     let options = IndexOptions {
         threads: 1,
         extra_macros: vec!["MYEXPORT".into(), "MY_BODY".into()],
+        ..Default::default()
     };
     let index = open_with(&p.root(), &p.db, options);
     assert_eq!(
@@ -410,4 +411,135 @@ fn a_csharp_file_changed_while_open_is_reindexed() {
     eventually("the removed C# file is gone", || {
         index.symbols_named("Fresh").is_empty()
     });
+}
+
+/// An Unreal-shaped project: code in `Source/` and a plugin, and C++-looking
+/// files where no Unreal code lives.
+fn unreal_project() -> Project {
+    let p = Project::new();
+    let root = p.root();
+    write(&root, "Game.uproject", "{}\n");
+    write(
+        &root,
+        "Plugins/X/Source/X/Public/Plug.h",
+        "class UPlug {};\n",
+    );
+    write(&root, "Plugins/X/X.Build.cs", "class XBuild { }\n");
+    write(
+        &root,
+        "Plugins/X/Content/fake.h",
+        "class UFakeContent {};\n",
+    );
+    write(
+        &root,
+        "Plugins/X/Resources/res.h",
+        "class UFakeResource {};\n",
+    );
+    write(
+        &root,
+        "Plugins/Group/Y/Content/deep.h",
+        "class UFakeDeep {};\n",
+    );
+    write(&root, "Content/fake.cpp", "class UFakeRoot {};\n");
+    write(&root, "Tools/Util.cs", "class Util { }\n");
+    // User exclusions still apply inside the roots.
+    write(&root, "Source/.gitignore", "Ignored/\n");
+    write(&root, "Source/Ignored/Skip.h", "class UIgnored {};\n");
+    p
+}
+
+fn open_unreal(root: &Path, db: &Path) -> Index {
+    let options = IndexOptions {
+        code_roots: Some(unreal_code_roots(root)),
+        ..Default::default()
+    };
+    open_with(root, db, options)
+}
+
+const OUTSIDE_THE_ROOTS: [&str; 6] = [
+    "UFakeContent",
+    "UFakeResource",
+    "UFakeDeep",
+    "UFakeRoot",
+    "Util",
+    "UIgnored",
+];
+
+#[test]
+fn an_unreal_index_walks_only_the_code_roots() {
+    let p = unreal_project();
+    let index = open_unreal(&p.root(), &p.db);
+    assert_eq!(index.symbols_named("UPlug").len(), 1);
+    assert_eq!(index.symbols_named("XBuild").len(), 1);
+    assert_eq!(index.symbols_named("AHero").len(), 1);
+    for name in OUTSIDE_THE_ROOTS {
+        assert!(index.symbols_named(name).is_empty(), "{name}");
+    }
+    assert_eq!(index.status().files, 5);
+}
+
+#[test]
+fn other_projects_keep_the_whole_walk() {
+    let p = unreal_project();
+    let index = open(&p.root(), &p.db);
+    for name in &OUTSIDE_THE_ROOTS[..5] {
+        assert_eq!(index.symbols_named(name).len(), 1, "{name}");
+    }
+    assert!(index.symbols_named("UIgnored").is_empty());
+    assert_eq!(index.status().files, 10);
+}
+
+#[test]
+fn watcher_changes_outside_the_code_roots_are_ignored() {
+    let p = unreal_project();
+    let root = p.root();
+    let index = open_unreal(&root, &p.db);
+    write(&root, "Content/Later.h", "class ULaterContent {};\n");
+    write(
+        &root,
+        "Plugins/X/Content/Later.h",
+        "class ULaterPlugin {};\n",
+    );
+    write(&root, "Tools/Later.cs", "class LaterTool { }\n");
+    write(
+        &root,
+        "Plugins/X/Source/X/Later.cpp",
+        "class ULaterCode {};\n",
+    );
+    eventually("the code file is indexed", || {
+        !index.symbols_named("ULaterCode").is_empty()
+    });
+    assert!(index.wait_until_ready(WAIT));
+    for name in ["ULaterContent", "ULaterPlugin", "LaterTool"] {
+        assert!(index.symbols_named(name).is_empty(), "{name}");
+    }
+    assert_eq!(index.status().files, 6);
+}
+
+#[test]
+fn an_index_built_with_the_whole_walk_drops_the_files_outside_the_roots() {
+    let p = unreal_project();
+    drop(open(&p.root(), &p.db));
+    let index = open_unreal(&p.root(), &p.db);
+    // Kept as they were: nothing parsed again.
+    assert_eq!(index.parsed_in_last_run(), 0);
+    assert_eq!(index.symbols_named("UPlug").len(), 1);
+    for name in OUTSIDE_THE_ROOTS {
+        assert!(index.symbols_named(name).is_empty(), "{name}");
+    }
+    assert_eq!(index.status().files, 5);
+}
+
+#[test]
+fn code_roots_are_matched_without_case() {
+    let p = unreal_project();
+    let index = open_unreal(&p.root(), &p.db);
+    let inner = &index.inner;
+    assert!(inner.in_code_roots("source/Game/A.h"));
+    assert!(inner.in_code_roots("PLUGINS/X/Source/A.h"));
+    assert!(!inner.in_code_roots("Plugins/X/content/A.h"));
+    assert!(!inner.in_code_roots("Plugins/A/B/Resources/C/A.h"));
+    assert!(!inner.in_code_roots("SourceCode/A.h"));
+    assert!(!inner.in_code_roots("Source"));
+    assert!(!inner.in_code_roots("Content/A.h"));
 }

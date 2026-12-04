@@ -90,6 +90,7 @@ pub fn options_from(values: &Map<String, Value>) -> IndexOptions {
             .and_then(Value::as_str)
             .map(parse_macros)
             .unwrap_or_default(),
+        code_roots: None,
     }
 }
 

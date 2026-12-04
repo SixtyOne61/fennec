@@ -4,6 +4,8 @@
 //! `cargo run --release -p fennec-index --example index_project -- <folder> [file:name[:qualifier]]...`
 //!
 //! Each lookup prints the candidates of go to definition and its duration.
+//! A folder with a `.uproject` file is walked like Fennec walks an Unreal
+//! project: its code folders only (`Source/`, `Plugins/`).
 use fennec_files::ProjectFiles;
 use fennec_index::{DefinitionQuery, Index, IndexOptions};
 use std::sync::Arc;
@@ -19,8 +21,16 @@ fn main() {
         .ok()
         .and_then(|t| t.parse().ok())
         .unwrap_or(2);
+    let is_unreal = std::fs::read_dir(&root).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("uproject"))
+        })
+    });
     let options = IndexOptions {
         threads,
+        code_roots: is_unreal.then(|| fennec_index::unreal_code_roots(&root)),
         ..Default::default()
     };
 
