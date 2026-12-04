@@ -19,7 +19,7 @@ mod watcher;
 
 pub use debounce::{Change, ChangeKind, WatchEvent};
 pub use exclusions::{DEFAULT_EXCLUDED_DIRS, DEFAULT_FUZZY_EXCLUDES, Exclusions, IGNORE_FILES};
-pub use file_list::FileList;
+pub use file_list::{FileList, FileUse};
 pub use fuzzy::{FuzzyMatch, FuzzyPicker, MAX_RECENT_FILES, MAX_RESULTS, touch_recent};
 pub use listing::FolderEntry;
 pub use project::{ProjectFiles, SubscriptionId};

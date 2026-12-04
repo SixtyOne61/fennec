@@ -23,6 +23,10 @@ fn chunk(file: &str, name: &str, line: u32, version: u32) -> Chunk {
 struct FakeSource {
     files: Mutex<BTreeMap<String, Vec<Chunk>>>,
     busy: AtomicBool,
+    /// Stamps given by [`ChunkSource::stamp`]; files without one have none.
+    stamps: Mutex<BTreeMap<String, FileStamp>>,
+    /// Calls to [`ChunkSource::chunks`] (file reads).
+    reads: AtomicUsize,
 }
 
 impl FakeSource {
@@ -46,6 +50,21 @@ impl FakeSource {
     fn remove(&self, file: &str) {
         lock(&self.files).remove(file);
     }
+
+    /// Gives `file` a stamp from a date.
+    fn stamp_at(&self, file: &str, modified: i64) {
+        lock(&self.stamps).insert(
+            file.into(),
+            FileStamp {
+                modified,
+                size: 100,
+            },
+        );
+    }
+
+    fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
 }
 
 impl ChunkSource for FakeSource {
@@ -54,7 +73,12 @@ impl ChunkSource for FakeSource {
     }
 
     fn chunks(&self, file: &str) -> Option<Vec<Chunk>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         lock(&self.files).get(file).cloned()
+    }
+
+    fn stamp(&self, file: &str) -> Option<FileStamp> {
+        lock(&self.stamps).get(file).copied()
     }
 
     fn is_ready(&self) -> bool {
@@ -551,6 +575,103 @@ fn a_chunk_too_long_for_the_server_is_embedded_from_its_start() {
         fx.embedder.embedded() == before
     });
     wait_state(&p, SemanticState::Ready);
+}
+
+#[test]
+fn unchanged_files_are_not_read_again() {
+    let fx = Fixture::new(
+        FakeSource::with(&[("A.cpp", 3), ("B.cpp", 2), ("C.cpp", 1)]),
+        FakeEmbedder::new(),
+    );
+    fx.source.stamp_at("A.cpp", 1);
+    fx.source.stamp_at("B.cpp", 1);
+    // C.cpp has no stamp: always read.
+    let p = fx.start();
+    p.prepare();
+    wait_state(&p, SemanticState::Ready);
+    assert_eq!(fx.source.reads(), 3);
+    assert_eq!(fx.embedder.embedded(), 6);
+
+    // A pass with nothing changed reads only the file without a stamp.
+    p.sync();
+    eventually("second pass", || fx.source.reads() == 4);
+    wait_state(&p, SemanticState::Ready);
+    stays("nothing else read", || fx.source.reads() == 4);
+
+    // B edited (new date): read, and only its new chunk embedded.
+    fx.source.set(
+        "B.cpp",
+        vec![chunk("B.cpp", "F0", 1, 0), chunk("B.cpp", "N", 50, 0)],
+    );
+    fx.source.stamp_at("B.cpp", 2);
+    // A changed with the same date and size: trusted, not read.
+    fx.source.set("A.cpp", vec![chunk("A.cpp", "X", 1, 0)]);
+    p.sync();
+    eventually("third pass", || fx.source.reads() == 6);
+    let s = wait_state(&p, SemanticState::Ready);
+    stays("A not read", || fx.source.reads() == 6);
+    assert_eq!(fx.embedder.embedded(), 7, "only B's new chunk");
+    assert_eq!(s.chunks, 3 + 2 + 1);
+
+    // Files the watcher reports are checked the same way.
+    p.files_changed(["A.cpp".to_string(), "B.cpp".to_string()]);
+    stays("stamps unchanged: nothing read", || fx.source.reads() == 6);
+
+    // A deleted file loses its chunks and its stamp.
+    fx.source.remove("B.cpp");
+    lock(&fx.source.stamps).remove("B.cpp");
+    p.sync();
+    eventually("B removed", || {
+        fx.store().files().unwrap() == ["A.cpp", "C.cpp"]
+    });
+    wait_state(&p, SemanticState::Ready);
+    assert_eq!(fx.store().stamp("B.cpp").unwrap(), None);
+    assert!(fx.store().stamp("A.cpp").unwrap().is_some());
+}
+
+#[test]
+fn a_file_is_stamped_only_once_its_chunks_are_stored() {
+    let fx = Fixture::new(
+        FakeSource::with(&[("A.cpp", BATCH * 3)]),
+        FakeEmbedder::held(),
+    );
+    fx.source.stamp_at("A.cpp", 1);
+    let p = fx.start();
+    p.prepare();
+    fx.embedder.grant(1);
+    eventually("first batch", || p.status().done == BATCH);
+    p.cancel();
+    fx.embedder.release();
+    wait_state(&p, SemanticState::NotPrepared);
+    assert_eq!(fx.store().stamp("A.cpp").unwrap(), None, "not all stored");
+
+    p.prepare();
+    wait_state(&p, SemanticState::Ready);
+    assert_eq!(fx.source.reads(), 2, "read again to finish it");
+    assert_eq!(fx.embedder.embedded(), BATCH * 3);
+    assert!(fx.store().stamp("A.cpp").unwrap().is_some());
+}
+
+#[test]
+fn a_new_chunking_version_forgets_the_stamps() {
+    let fx = Fixture::new(FakeSource::with(&[("A.cpp", 2)]), FakeEmbedder::new());
+    fx.source.stamp_at("A.cpp", 1);
+    {
+        let p = fx.start();
+        p.prepare();
+        wait_state(&p, SemanticState::Ready);
+    }
+    {
+        let mut store = fx.store();
+        assert!(store.stamp("A.cpp").unwrap().is_some());
+        store.keep_stamps_of("older").unwrap();
+        assert_eq!(store.stamp("A.cpp").unwrap(), None);
+    }
+    // Opened by this version: the file is read again, nothing re-embedded.
+    let p = fx.start();
+    eventually("read on open", || fx.source.reads() == 2);
+    wait_state(&p, SemanticState::Ready);
+    assert_eq!(fx.embedder.embedded(), 2);
 }
 
 #[test]

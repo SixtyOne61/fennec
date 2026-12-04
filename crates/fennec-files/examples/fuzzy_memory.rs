@@ -5,7 +5,8 @@
 //! cargo run --release -p fennec-files --example fuzzy_memory -- <project>
 //! ```
 //!
-//! Prints one JSON line: files kept, walk time, and the process's private
+//! Prints one JSON line: files kept (fuzzy, and searchable by text search:
+//! one list serves both), walk time, and the process's private
 //! bytes and working set before and after (watcher running, walker threads
 //! finished); then the Ctrl+P picker: build time, slowest of a few typed
 //! queries, private bytes while open and after it is dropped.
@@ -26,7 +27,7 @@ fn main() {
     let (private0, ws0) = memory();
 
     let start = Instant::now();
-    let count = files.with_fuzzy_list(|l| l.len());
+    let (count, searchable) = files.with_fuzzy_list(|l| (l.len(), l.searchable_len()));
     let walk_ms = start.elapsed().as_millis();
     // Let the walker threads exit before measuring what stays.
     std::thread::sleep(Duration::from_secs(1));
@@ -56,7 +57,7 @@ fn main() {
     let (private3, _) = memory();
 
     println!(
-        "{{\"files\":{count},\"walk_ms\":{walk_ms},\"private_before\":{private0},\"private_after\":{private1},\"ws_before\":{ws0},\"ws_after\":{ws1},\"picker_open_ms\":{open_ms:.1},\"picker_query_ms\":{query_ms:.1},\"private_picker\":{private2},\"private_closed\":{private3}}}"
+        "{{\"files\":{count},\"searchable\":{searchable},\"walk_ms\":{walk_ms},\"private_before\":{private0},\"private_after\":{private1},\"ws_before\":{ws0},\"ws_after\":{ws1},\"picker_open_ms\":{open_ms:.1},\"picker_query_ms\":{query_ms:.1},\"private_picker\":{private2},\"private_closed\":{private3}}}"
     );
     drop(files);
 }

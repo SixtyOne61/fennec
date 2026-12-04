@@ -237,17 +237,13 @@ impl Exclusions {
     /// defaults, user globs). Hidden files are kept; links are not followed.
     /// Text search adds its own filters and runs it in parallel.
     pub fn walk_builder(&self) -> WalkBuilder {
-        self.builder(&self.root, false)
+        self.walk_builder_from(&self.root)
     }
 
-    /// The walker for the fuzzy list, from `start` (the root or a folder
-    /// under it, assumed not excluded): also skips folders the fuzzy globs
-    /// exclude (files are checked by the caller).
-    pub(crate) fn fuzzy_walk_builder(&self, start: &Path) -> WalkBuilder {
-        self.builder(start, true)
-    }
-
-    fn builder(&self, start: &Path, fuzzy: bool) -> WalkBuilder {
+    /// The same walker from `start`, the root or a folder under it (assumed
+    /// not excluded), for the project file list. Folders the fuzzy globs
+    /// exclude are walked too: text search reads their files.
+    pub(crate) fn walk_builder_from(&self, start: &Path) -> WalkBuilder {
         let mut b = WalkBuilder::new(start);
         b.standard_filters(false)
             .hidden(false)
@@ -258,19 +254,9 @@ impl Exclusions {
             .follow_links(false)
             .add_custom_ignore_filename(IGNORE_FILES[0]);
         let rules = self.rules.clone();
-        let fuzzy = fuzzy.then(|| (self.root.clone(), self.fuzzy.clone()));
         b.filter_entry(move |e| {
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            if rules.matches(e.path(), is_dir) {
-                return false;
-            }
-            match &fuzzy {
-                Some((root, g)) if is_dir => e
-                    .path()
-                    .strip_prefix(root)
-                    .map_or(true, |rel| !g.matched(rel, true).is_ignore()),
-                _ => true,
-            }
+            !rules.matches(e.path(), is_dir)
         });
         b
     }

@@ -217,3 +217,84 @@ fn the_store_is_per_project() {
     assert_eq!(a, vectors_path(&dir, Path::new("c:/games/powerz/")));
     assert_ne!(a, vectors_path(&dir, Path::new(r"C:\Games\Other")));
 }
+
+#[test]
+fn a_version_1_store_is_migrated_in_place() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("v.db");
+    {
+        // A store as v0.8 wrote it: no stamps table, one chunk.
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        for (k, v) in [
+            ("schema_version", "1"),
+            ("model", "model-a"),
+            ("dims", "8"),
+            ("prepared", "1"),
+        ] {
+            conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2)", [k, v])
+                .unwrap();
+        }
+        let mut s = VectorStore {
+            conn,
+            path: path.clone(),
+            dims: DIMS,
+        };
+        s.insert(&[(chunk("A.cpp", "A1", 1), unit(0, 0.0))])
+            .unwrap();
+    }
+    let mut s = store(tmp.path());
+    assert_eq!(s.len().unwrap(), 1, "the vectors are kept");
+    assert!(s.is_prepared().unwrap());
+    assert_eq!(s.search(&unit(0, 0.0)).unwrap()[0].chunk.name, "A1");
+    let version: String = s
+        .conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let stamp = FileStamp {
+        modified: 1_700_000_000_000_000_000,
+        size: 42,
+    };
+    s.set_stamps(&[("A.cpp".into(), stamp)]).unwrap();
+    drop(s);
+    let mut s = store(tmp.path());
+    assert_eq!(s.stamp("A.cpp").unwrap(), Some(stamp));
+    assert_eq!(s.known_files().unwrap(), ["A.cpp"]);
+    s.remove_file("A.cpp").unwrap();
+    assert_eq!(s.stamp("A.cpp").unwrap(), None);
+}
+
+#[test]
+fn stamps_follow_the_files_and_are_cleared_with_the_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = store(tmp.path());
+    let at = |modified| FileStamp { modified, size: 1 };
+    s.set_stamps(&[("Empty.ini".into(), at(1)), ("A.cpp".into(), at(2))])
+        .unwrap();
+    s.insert(&[(chunk("A.cpp", "A1", 1), unit(0, 0.0))])
+        .unwrap();
+    assert_eq!(s.files().unwrap(), ["A.cpp"]);
+    assert_eq!(s.known_files().unwrap(), ["A.cpp", "Empty.ini"]);
+    s.set_stamps(&[("A.cpp".into(), at(3))]).unwrap();
+    assert_eq!(s.stamp("A.cpp").unwrap(), Some(at(3)));
+    s.clear().unwrap();
+    assert!(s.known_files().unwrap().is_empty());
+}
+
+#[test]
+fn file_stamps_come_from_the_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path().join("a.txt");
+    std::fs::write(&p, "abc").unwrap();
+    let a = FileStamp::of(&std::fs::metadata(&p).unwrap()).unwrap();
+    assert_eq!(a.size, 3);
+    assert!(a.modified > 0);
+    std::fs::write(&p, "abcd").unwrap();
+    let b = FileStamp::of(&std::fs::metadata(&p).unwrap()).unwrap();
+    assert_ne!(a, b);
+}
