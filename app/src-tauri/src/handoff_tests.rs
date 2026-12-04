@@ -243,3 +243,15 @@ fn a_hostile_context_never_reaches_the_command_line() {
         assert!(launch.new_console);
     }
 }
+
+#[test]
+fn a_question_is_not_handed_off() {
+    let question = ExplainTarget::Question {
+        text: "where is the save game written?".into(),
+    };
+    assert!(to_target(question).is_err());
+    let error = ExplainTarget::Error {
+        message: "boom".into(),
+    };
+    assert!(matches!(to_target(error), Ok(Target::Error { .. })));
+}

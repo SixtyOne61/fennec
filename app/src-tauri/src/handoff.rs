@@ -208,8 +208,10 @@ fn file_and_line(
 
 /// What the window sends to the explanation backend, as `explain::build`
 /// takes it.
-fn to_target(target: ExplainTarget) -> Target {
-    match target {
+/// A question is not handed off: its context needs semantic search, and no
+/// hand-off entry point asks one.
+fn to_target(target: ExplainTarget) -> Result<Target, String> {
+    Ok(match target {
         ExplainTarget::Symbol { file, line } => Target::Symbol { file, line },
         ExplainTarget::File { file } => Target::File { file },
         ExplainTarget::Error { message } => Target::Error { message },
@@ -222,7 +224,10 @@ fn to_target(target: ExplainTarget) -> Target {
             start_line,
             end_line,
         },
-    }
+        ExplainTarget::Question { .. } => {
+            return Err("a question cannot be handed off: ask it in the AI panel".into());
+        }
+    })
 }
 
 /// A target's context, ready to write.
@@ -239,7 +244,7 @@ fn prepare(session: &Session, target: ExplainTarget) -> Result<Prepared, String>
         return Err("the project is not indexed".into());
     };
     let engine_root = index.engine().map(|e| e.root().to_path_buf());
-    let target = to_target(target);
+    let target = to_target(target)?;
     let context = fennec_ai::explain::build(&ProjectCode::new(files, index), &target)
         .map_err(|e| e.to_string())?;
     let project = session
