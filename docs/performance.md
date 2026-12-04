@@ -139,11 +139,11 @@ Powerz (9,031 code files, 147,134 symbols), author's workstation (RTX 4060 Ti 8 
 | Date | GPU | Answers | Model load | First token (median, max) | Tokens/s (median, min) | llama-server RAM | llama-server VRAM | Kept by Fennec |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04 | Unreal editor open on Powerz, idle (3.3 GB of VRAM in use before) | 8 | 4.2 s | 284 ms (2.1 s) | 65 (50) | 3,519 MB | 3,951 MB | 1.2 MB |
-| | GPU free | | | | | | | to be measured by the author |
+| 2026-12-04 | GPU free (editor closed, 1.3 GB of VRAM in use before) | 8 | 2.4 s | 185 ms (1.6 s) | 86 (67) | 3,519 MB | 3,951 MB | 1.0 MB |
 
-- **First token**: 0.1 to 0.4 s for a symbol or an error (contexts of 1,200 to 3,500 characters). The slowest, 2.1 s, is a large file cut at the 24,000-character budget: the whole prompt is read before the first token (about 4,900 tokens/s in ticket 09). One answer at 0.9 s was the second request after the load (Vulkan pipelines, ticket 09).
-- **Generation**: 62 to 66 tokens/s, 50 for the long file prompt; answers of 290 to 410 tokens, so about 6 s each. Ticket 09 found 72 (editor open) and 86 (editor closed) with its own harness.
-- **Load**: 4.2 s (ticket 09: 3.4 s editor closed, 4.3 s open). After the idle delay (5 min by default) the model is unloaded, and the next explanation pays the load again.
-- **`llama-server`**: 3.5 GB of RAM at its peak and 3.9 GB of video memory, all layers on the GPU (the fit projected 3,902 MiB); everything is given back when it stops. With the embedding model loaded too, add the figures of the semantic search section.
+- **First token**: 0.1 to 0.4 s for a symbol or an error (contexts of 1,200 to 3,500 characters), editor open or not. The slowest, 1.6 s with the GPU free and 2.1 s with the editor open, is a large file cut at the 24,000-character budget: the whole prompt is read before the first token (about 4,900 tokens/s in ticket 09). With the editor open, one answer at 0.9 s was the second request after the load (Vulkan pipelines, ticket 09).
+- **Generation**: 84 to 89 tokens/s with the GPU free, 62 to 66 with the editor open (a quarter slower), and 67 and 50 for the long file prompt; answers of 290 to 410 tokens, so 4 to 6 s each. Ticket 09 found 86 (editor closed) and 72 (editor open) with its own harness.
+- **Load**: 2.4 s with the GPU free, 4.2 s with the editor open (ticket 09: 3.4 s and 4.3 s). After the idle delay (5 min by default) the model is unloaded, and the next explanation pays the load again.
+- **`llama-server`**: 3.5 GB of RAM at its peak and 3.9 GB of video memory in both runs, all layers on the GPU (the fit projected 3,902 MiB; with the editor idle there was room); everything is given back when it stops. With the embedding model loaded too, add the figures of the semantic search section.
 - **Fennec's own memory**: about 1 MB more once the model is unloaded (the HTTP client and the explainer); the whole-app reading with AI on, model unloaded, is still the one left to the daily validation (see the semantic search section, the explanations add nothing measurable to it).
-- **With the GPU free**: not measured here (the editor was open). To be repeated with the editor closed during the daily validation of v0.8: `./scripts/measure-perf.ps1 -Explain -ExplainProject <Powerz>`.
+- **Under VRAM pressure** (editor in Play): not measured, as in ticket 09; the fit would then leave layers on the CPU, with fewer tokens per second.
