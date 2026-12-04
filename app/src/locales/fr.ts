@@ -62,6 +62,8 @@ export const fr: Record<Key, string> = {
   "problems.openAsset": "Ouvrir dans l'éditeur",
   "problems.openExternal": "Ouvrir dans l'éditeur externe",
   "problems.copied": "Copié",
+  "problems.copyAll": "Tout copier",
+  "problems.copyLog": "Copier le log",
   "source.build": "Build",
   "source.editor": "Éditeur",
   "source.run": "Exécution",

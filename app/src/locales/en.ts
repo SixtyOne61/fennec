@@ -60,6 +60,8 @@ export const en = {
   "problems.openAsset": "Open in editor",
   "problems.openExternal": "Open in external editor",
   "problems.copied": "Copied",
+  "problems.copyAll": "Copy all",
+  "problems.copyLog": "Copy log",
   "source.build": "Build",
   "source.editor": "Editor",
   "source.run": "Run",

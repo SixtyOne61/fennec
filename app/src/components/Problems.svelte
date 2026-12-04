@@ -64,6 +64,14 @@
     if ((e.target as HTMLElement).closest("input, .details")) return;
     const i = order.findIndex((p) => p.id === app.selectedProblem);
     const current = i >= 0 ? order[i] : null;
+    // Ctrl+C copies the selected problem, unless some text is selected (then the browser copies it).
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      if (current && !window.getSelection()?.toString()) {
+        void copyProblems([current]);
+        e.preventDefault();
+      }
+      return;
+    }
     switch (e.key) {
       case "ArrowDown":
       case "ArrowUp": {
@@ -103,6 +111,26 @@
   async function copy(text: string) {
     await navigator.clipboard.writeText(text);
     toast({ severity: "info", title: t("problems.copied"), message: text });
+  }
+
+  // A problem as plain text: header line, location, assets, then the log details.
+  function format(p: Problem) {
+    const d = p.diagnostic;
+    const head = `[${d.severity}] ${t(`source.${p.source}`)}${d.code ? ` ${d.code}` : ""}: ${d.message}${p.count > 1 ? ` (×${p.count})` : ""}`;
+    const lines = [head];
+    if (d.location) lines.push(`${d.location.file}:${d.location.line}`);
+    for (const a of d.assets) lines.push(a);
+    lines.push(...d.details);
+    return lines.join("\n");
+  }
+
+  async function copyProblems(list: Problem[]) {
+    try {
+      await navigator.clipboard.writeText(list.map(format).join("\n\n"));
+      toast({ severity: "info", title: t("problems.copied"), message: list.length > 1 ? `${list.length}` : list[0]?.diagnostic.message ?? "" });
+    } catch (e) {
+      showError(e);
+    }
   }
 
   async function openAsset(asset: string) {
@@ -156,6 +184,9 @@
       <Icon name="file" size={13} />{t("problems.groupByFile")}
     </button>
     <div class="spacer"></div>
+    <button class="btn ghost" disabled={sorted.length === 0} onclick={() => copyProblems(order)}>
+      <Icon name="copy" size={14} />{t("problems.copyAll")}
+    </button>
     <button class="btn ghost" onclick={clear}>{t("problems.clear")}</button>
   </div>
 
@@ -214,8 +245,11 @@
           <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
             <Icon name="chevron" size={14} />
           </button>
-          {#if expanded.has(p.id) && (d.details.length || d.assets.length || d.location)}
+          {#if expanded.has(p.id)}
             <div class="details">
+              <div class="asset">
+                <button class="btn ghost" onclick={() => copyProblems([p])}><Icon name="copy" size={14} />{t("problems.copyLog")}</button>
+              </div>
               {#each d.assets as a (a)}
                 <div class="asset">
                   <span class="mono">{a}</span>
