@@ -497,6 +497,10 @@ impl Session {
     }
 
     fn set_busy(&self, building: Option<bool>, playing: Option<bool>) {
+        if building == Some(true) || playing == Some(true) {
+            // The editor needs the GPU: idle models go.
+            self.core.unload_ai_for_gpu();
+        }
         let mut s = self.st();
         if let Some(b) = building {
             s.building = b;

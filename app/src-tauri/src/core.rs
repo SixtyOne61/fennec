@@ -140,9 +140,15 @@ impl AppCore {
     /// Its files are deleted once it has exited (`ServerEvent::Exited`).
     pub fn sync_ai_runtime(&self) {
         let options = self.ai_options();
-        let server_options = fennec_ai::ServerOptions::from_settings(&options);
-        self.ai_embeddings.set_options(server_options);
-        self.ai_llm.set_options(server_options);
+        self.ai_embeddings
+            .set_options(fennec_ai::ServerOptions::for_role(
+                fennec_ai::Role::Embeddings,
+                &options,
+            ));
+        self.ai_llm.set_options(fennec_ai::ServerOptions::for_role(
+            fennec_ai::Role::Llm,
+            &options,
+        ));
         let wanted = self.ai_wanted();
         if !wanted
             .features
@@ -163,6 +169,18 @@ impl AppCore {
             role: self.ai_embeddings.role(),
             state: self.ai_embeddings.state(),
         }
+    }
+
+    /// A build, a Play or a Run starts: stops the AI servers that are idle
+    /// so the Unreal editor gets the GPU (setting `unload_on_build_and_play`).
+    /// One that is answering is left to finish; the next request loads it
+    /// again. Silent: no status change beyond the server's own `Stopped`.
+    pub fn unload_ai_for_gpu(&self) {
+        if !self.ai_options().unload_on_build_and_play {
+            return;
+        }
+        self.ai_embeddings.stop_if_idle();
+        self.ai_llm.stop_if_idle();
     }
 
     /// Stops every AI server (no project open any more, or the user asked).
