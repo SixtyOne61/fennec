@@ -349,7 +349,7 @@ impl Session {
         let bus = self.bus.clone();
         let root = files.root().to_path_buf();
         if let Err(e) = files.subscribe(move |e| bus.send(files_event(&root, e))) {
-            eprintln!("{}: cannot watch files: {e}", files.root().display());
+            log::warn!("{}: cannot watch files: {e}", files.root().display());
         }
     }
 
@@ -398,7 +398,7 @@ impl Session {
             }
             (true, None) => {
                 let Some(db) = fennec_index::project_database(files.root()) else {
-                    eprintln!("no local data folder: the symbol index is off");
+                    log::warn!("no local data folder: the symbol index is off");
                     return;
                 };
                 let bus = self.bus.clone();
@@ -414,7 +414,7 @@ impl Session {
                         self.sync_engine(&index, engine_wanted);
                     }
                     Err(e) => {
-                        eprintln!("{}: symbol index unavailable: {e}", files.root().display())
+                        log::warn!("{}: symbol index unavailable: {e}", files.root().display())
                     }
                 }
             }
@@ -476,7 +476,7 @@ impl Session {
                             status: Some(status),
                         });
                     }
-                    Err(e) => eprintln!(
+                    Err(e) => log::warn!(
                         "{}: semantic search unavailable: {e}",
                         files.root().display()
                     ),
@@ -525,7 +525,7 @@ impl Session {
             (Some(root), Some(current)) if current.root() == root => {}
             (Some(root), _) => {
                 let Some(db) = fennec_index::engine_database(&root) else {
-                    eprintln!("no local data folder: the engine headers are off");
+                    log::warn!("no local data folder: the engine headers are off");
                     return;
                 };
                 if let Some(dir) = db.parent() {
@@ -564,7 +564,7 @@ impl Session {
                 };
                 match shared {
                     Ok(engine) => index.set_engine(Some(engine)),
-                    Err(e) => eprintln!("{}: engine headers unavailable: {e}", root.display()),
+                    Err(e) => log::warn!("{}: engine headers unavailable: {e}", root.display()),
                 }
                 self.bus.send(UiEvent::IndexStatus {
                     status: Some(index.status()),

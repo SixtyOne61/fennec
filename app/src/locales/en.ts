@@ -326,6 +326,7 @@ export const en = {
   "action.next_problem": "Next problem",
   "action.previous_problem": "Previous problem",
   "action.settings": "Settings",
+  "action.open_logs_folder": "Open logs folder",
   "action.new_window": "New window",
   "action.close_tab": "Close tab",
   "action.previous_tab": "Previous tab",

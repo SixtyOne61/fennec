@@ -195,7 +195,7 @@ impl AppCore {
             settings.modules.insert(manifest.id.to_string(), section);
         }
         if let Err(e) = self.store.save_settings(&settings) {
-            eprintln!("cannot save settings: {e}");
+            log::error!("cannot save settings: {e}");
         }
     }
 
@@ -244,7 +244,7 @@ fn new_llm_server() -> fennec_ai::ModelServer {
 fn on_ai_event(event: fennec_ai::ServerEvent) {
     match event {
         fennec_ai::ServerEvent::Log(role, line) => {
-            eprintln!("[llama-server {}] {line}", role.name())
+            log::info!(target: "llama-server", "[{}] {line}", role.name())
         }
         fennec_ai::ServerEvent::State(role, state) => {
             if let Some(handle) = APP_HANDLE.get() {
@@ -296,7 +296,7 @@ impl<T> Discovery<T> {
                     let e = e.to_string();
                     // Log once per distinct error, not at every retry.
                     if self.error.as_deref() != Some(e.as_str()) {
-                        eprintln!("remote execution discovery unavailable: {e}");
+                        log::warn!("remote execution discovery unavailable: {e}");
                     }
                     self.failed_at = Some(now);
                     self.error = Some(e);

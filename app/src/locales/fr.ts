@@ -328,6 +328,7 @@ export const fr: Record<Key, string> = {
   "action.next_problem": "Problème suivant",
   "action.previous_problem": "Problème précédent",
   "action.settings": "Paramètres",
+  "action.open_logs_folder": "Ouvrir le dossier des journaux",
   "action.new_window": "Nouvelle fenêtre",
   "action.close_tab": "Fermer l'onglet",
   "action.previous_tab": "Onglet précédent",
