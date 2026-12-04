@@ -1,7 +1,8 @@
 <script lang="ts">
   // Virtualized console: only visible rows are in the DOM, so 50k lines cost
   // the same to render as 50.
-  import { CategoryCounts, FilteredView, filterKey, type LineFilter } from "../lib/console";
+  import { untrack } from "svelte";
+  import { CategoryCounts, FilteredView, NewMarker, filterKey, type LineFilter } from "../lib/console";
   import { explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { isErrorLine, lineError } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
@@ -49,6 +50,26 @@
     const out: Line[] = [];
     for (let i = start; i < end; i++) out.push(lines[view.indexes[i]]);
     return out;
+  });
+
+  // "New" divider: where the lines that arrived while the pane was away begin.
+  // Computed when the pane is seen again, not while it is shown.
+  const marker = new NewMarker();
+  let markerLine = $state.raw<Line | null>(null);
+  const shown = $derived(app.tab === pane && app.focused);
+  let wasShown = untrack(() => shown);
+  $effect(() => {
+    const now = shown;
+    if (now === wasShown) return;
+    wasShown = now;
+    untrack(() => {
+      const buf = consoles[pane];
+      if (now) {
+        view.update(buf, filter, filterKey(filter));
+        marker.enter(buf, view.indexes);
+      } else marker.leave(buf);
+      markerLine = marker.line;
+    });
   });
 
   const categories = $derived.by(() => {
@@ -108,6 +129,8 @@
 
   function clearPane() {
     consoles[pane].clear();
+    marker.reset();
+    markerLine = null;
     app.consoleVersion[pane] = consoles[pane].version;
   }
 
@@ -166,7 +189,7 @@
         <!-- Keyed by the line object: rows survive old lines being dropped. -->
         {#each rows as l (l)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="row lvl-{l.l}" class:link={l.p != null} onclick={() => clickLine(l)}>{l.t}{#if explainable && isErrorLine(l)}<button
+          <div class="row lvl-{l.l}" class:link={l.p != null} class:fresh={l === markerLine} onclick={() => clickLine(l)}>{#if l === markerLine}<span class="new" title={t("console.newLines")}>{t("console.new")}</span>{/if}{l.t}{#if explainable && isErrorLine(l)}<button
                 class="explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
               ><Icon name="sparkles" size={12} /></button>{/if}</div>
         {/each}
@@ -320,6 +343,26 @@
   }
   .explain:hover {
     background: var(--bg-hover);
+  }
+  /* Divider above the first line that arrived while away: a rule on the row's
+     top edge and a small tab, inside the row so the row height stays fixed. */
+  .row.fresh {
+    box-shadow: inset 0 1px 0 var(--accent);
+  }
+  .new {
+    position: absolute;
+    right: 32px;
+    top: 1px;
+    padding: 0 6px;
+    line-height: 12px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 600;
+    font-style: normal;
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    pointer-events: none;
   }
   .row.link:hover {
     text-decoration: underline;

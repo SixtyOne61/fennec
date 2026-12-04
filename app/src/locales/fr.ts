@@ -43,6 +43,8 @@ export const fr: Record<Key, string> = {
   "console.empty": "Rien pour l'instant.",
   "console.editorIdle": "L'éditeur n'est pas lancé. Lancez-le ({key}) ou ouvrez-le ailleurs : Fennec suit sa session automatiquement.",
   "console.filter": "Filtrer…",
+  "console.new": "Nouveau",
+  "console.newLines": "Nouvelles lignes depuis votre départ",
   "console.paused": "Défilement en pause. Cliquez pour reprendre.",
   "console.levels": "Niveaux",
   "console.categories": "Catégories",

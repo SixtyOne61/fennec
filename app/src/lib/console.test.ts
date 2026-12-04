@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CategoryCounts, FilteredView, LineBuffer, MAX_CHARS, MAX_LINES, filterKey, type LineFilter } from "./console";
+import { CategoryCounts, FilteredView, LineBuffer, NewMarker, firstUnseen, MAX_CHARS, MAX_LINES, filterKey, type LineFilter } from "./console";
 import type { Line } from "./ipc";
 
 const line = (t: string, l: Line["l"] = "l", c?: string): Line => ({ t, l, c });
@@ -95,5 +95,92 @@ describe("FilteredView revision", () => {
     b.push([line("shown")]);
     v.update(b, f, filterKey(f));
     expect(v.revision).toBeGreaterThan(r0);
+  });
+});
+
+describe("NewMarker", () => {
+  const all = (b: LineBuffer) => b.lines.map((_, i) => i);
+  const fill = (b: LineBuffer, n: number, p = "a") => b.push(Array.from({ length: n }, (_, i) => line(p + i)));
+
+  it("goes above the first line that arrived while away", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    fill(b, 3);
+    m.leave(b);
+    fill(b, 2, "n");
+    m.enter(b, all(b));
+    expect(m.line).toBe(b.lines[3]);
+  });
+
+  it("has no marker when nothing is new", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    fill(b, 3);
+    m.leave(b);
+    m.enter(b, all(b));
+    expect(m.line).toBeNull();
+  });
+
+  it("treats everything as new when the pane was empty", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    m.leave(b);
+    fill(b, 2);
+    m.enter(b, all(b));
+    expect(m.line).toBe(b.lines[0]);
+  });
+
+  it("skips lines hidden by the filter", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    fill(b, 2);
+    m.leave(b);
+    b.push([line("v1", "v"), line("e1", "e"), line("v2", "v")]);
+    const view = new FilteredView();
+    const f = { ...noFilter(), hiddenLevels: new Set(["v"]) };
+    m.enter(b, view.update(b, f, filterKey(f)));
+    expect(m.line).toBe(b.lines[3]);
+    // Only hidden lines arrived: no marker.
+    m.leave(b);
+    b.push([line("v3", "v")]);
+    m.enter(b, view.update(b, f, filterKey(f)));
+    expect(m.line).toBeNull();
+  });
+
+  it("goes above the first line kept when the seen line was trimmed", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    fill(b, 10);
+    m.leave(b);
+    fill(b, MAX_LINES + 5, "n");
+    expect(b.generation).toBeGreaterThan(0);
+    m.enter(b, all(b));
+    expect(m.line).toBe(b.lines[0]);
+  });
+
+  it("is dropped when the pane is cleared", () => {
+    const b = new LineBuffer();
+    const m = new NewMarker();
+    fill(b, 3);
+    m.leave(b);
+    fill(b, 1, "n");
+    m.enter(b, all(b));
+    expect(m.line).not.toBeNull();
+    b.clear();
+    m.reset();
+    expect(m.line).toBeNull();
+    // Cleared while away: the remembered line is gone, everything is new.
+    fill(b, 2);
+    m.leave(b);
+    b.clear();
+    fill(b, 2, "z");
+    m.enter(b, all(b));
+    expect(m.line).toBe(b.lines[0]);
+  });
+
+  it("firstUnseen tolerates an unknown seen line", () => {
+    const b = new LineBuffer();
+    fill(b, 2);
+    expect(firstUnseen(b.lines, all(b), line("other"))).toBe(b.lines[0]);
   });
 });

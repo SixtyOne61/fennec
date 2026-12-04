@@ -41,6 +41,8 @@ export const en = {
   "console.empty": "Nothing yet.",
   "console.editorIdle": "The editor is not running. Press Play ({key}) or open it anywhere else: Fennec follows its session automatically.",
   "console.filter": "Filter…",
+  "console.new": "New",
+  "console.newLines": "New lines since you left",
   "console.paused": "Auto-scroll paused. Click to resume.",
   "console.levels": "Levels",
   "console.categories": "Categories",
