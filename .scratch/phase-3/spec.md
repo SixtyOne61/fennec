@@ -1,6 +1,6 @@
 # Spec: Fennec Phase 3 (local AI)
 
-Status: ready-for-agent
+Status: done
 
 Phase 3 adds optional local AI to Fennec: semantic code search, then explanations of a symbol, a file or an error. Decisions were settled in a grilling session on 2026-12-03, after Phase 2 (2a, 2b, 2c) shipped as v0.4 to v0.6.
 

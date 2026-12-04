@@ -1,6 +1,6 @@
 # Spec: Fennec MVP (Phase 1)
 
-Status: ready-for-agent
+Status: done
 
 Fennec is a lightweight launcher for Unreal Engine and .NET projects: build, run, stop, and watch logs and errors, without a multi-GB IDE. This spec covers Phase 1 only (no index, no AI). Decisions were settled in a grilling session on 2026-12-01.
 

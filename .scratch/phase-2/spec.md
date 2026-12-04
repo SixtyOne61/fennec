@@ -1,6 +1,6 @@
 # Spec: Fennec Phase 2 (navigation)
 
-Status: ready-for-agent
+Status: done
 
 Phase 2 adds code navigation to Fennec: file tree, fuzzy file search, project-wide text search, then a tree-sitter symbol index. Decisions were settled in a grilling session on 2026-12-01 and completed on 2026-12-02 before implementation (versions, layout, memory use, crates, `.p4ignore`). The MVP had not been tested in daily use yet; the author chose not to block Phase 2 on it. MVP fixes go in separate tickets under `.scratch/mvp/` and do not block this work.
 

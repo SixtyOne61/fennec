@@ -5,14 +5,20 @@
 <h1 align="center">Fennec</h1>
 
 <p align="center">
-  A tiny launcher for <b>Unreal Engine</b> and <b>.NET</b> projects: build, run, stop, and see every error, without a multi-gigabyte IDE.
+  A light, Unreal-oriented code IDE without a debugger, for the coding agent you already use. Also for <b>.NET</b> projects.
 </p>
 
 ---
 
-Fennec does the part of an IDE you use all day when you code elsewhere: pick a configuration, build, launch, watch the logs, jump to the error. It stays light: **~75 MB of RAM at idle for the whole app (WebView included) and ~0.2 s to start**.
+Fennec does the part of an IDE you use all day when you code elsewhere: build, run, stop, watch the logs, jump to the error, and find the code you need. It does not write code. Keep your own agent (Claude Code or another) and your editor alongside it.
 
-## Features (v0.1)
+It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 included) with an Unreal project open and indexed, and about 0.26 s to start. See [Performance](#performance).
+
+**On AI:** Fennec uses only a small local model, which explains code, files and errors and finds code by meaning. Nothing leaves your machine, and Fennec embeds no coding agent: it never calls a cloud API and works without the AI module.
+
+## Features
+
+### Build, run and logs
 
 - **Open anything**: a `.uproject`, `.sln`, `.slnx`, `.csproj`, or just a folder (Fennec finds the project). Recent projects, drag and drop, `fennec <path>`, and **"Open with Fennec"** in the Windows Explorer folder menu.
 - **Build / Rebuild / Clean / Play / Stop** with configuration, platform and target selectors.
@@ -23,11 +29,28 @@ Fennec does the part of an IDE you use all day when you code elsewhere: pick a c
 - **Errors you cannot miss**: badges, colored lines, a toast on the first error of a session, and a system notification when Fennec is in the background. Crashes, asserts and ensures are their own level, with the call stack folded into one item. Errors repeated every frame are grouped with a counter.
 - **Problems panel** for build, editor and run problems (MSVC, clang, MSBuild/dotnet, Unreal Header Tool, Unreal logs). Click to open the file at the line in a built-in viewer, or in your editor (VS Code, Rider, Visual Studio, Notepad++, Sublime, custom).
 - **Talks to the running Unreal editor** (Python remote execution, enabled automatically on editors Fennec launches): open an asset from a log line, trigger a **Live Coding** compile (also used instead of a build when the editor is open), bring the editor to front. Plus regenerate project files and a deep clean that shows folder sizes first.
-- **Semantic code search, local and optional** (v0.7, module `ai`, off by default): search the code by meaning, in English or French ("where is the damage applied"), from the Search view. One click downloads a small embedding model (about 350 MB) that runs on your GPU or CPU in a separate process, loaded on demand and unloaded when idle. The project is read once ("Prepare semantic search", about 10 minutes for a large Unreal project), then kept up to date in the background, paused during builds and Play. Nothing leaves your machine.
-- **Explanations, local and optional** (v0.8, module `ai`, option "Explanations"): right-click in the viewer to explain a symbol or a file, or click ✨ on a problem or a console error. A small local model (Qwen3-4B, 2.5 GB, downloaded on the first request) answers in a side panel, in your UI language, with clickable `file:line` references, from the code and the declarations the index finds around it. Or point it at a model you already run with Ollama or LM Studio on your machine. Nothing leaves your machine.
-- **Modules** you can switch off (Unreal, .NET), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
 
-Not in v0.1: no debugger, no code editing (read-only viewer), no file index or AI. See the [roadmap](#roadmap).
+### Navigate the code
+
+- **Files**: a tree of the project folders, Go to file (Ctrl+P) with fuzzy matching, and project-wide text search.
+- **Symbols, C++ and C#**: a symbol index built in the background and cached on disk. Go to definition (F12 or Ctrl+click), go to symbol (Ctrl+T), file outline (Ctrl+Shift+O), who includes this file, header/source toggle (Alt+O). `.cs` files are indexed too, `*.Build.cs` and `*.Target.cs` included. The engine headers can be indexed as well, once per engine build.
+- **Viewer**: a read-only code viewer with tabs, back and forward history, a find bar (Ctrl+F) with case, whole word and regular expression, and "open in external editor".
+
+### Local AI (optional, off by default)
+
+- **Semantic code search** (v0.7, module `ai`): search the code by meaning, in English or French ("where is the damage applied"), from the Search view. One click downloads a small embedding model (about 350 MB) that runs on your GPU or CPU in a separate process, loaded on demand and unloaded when idle. The project is read once ("Prepare semantic search", about 10 minutes for a large Unreal project), then kept up to date in the background, paused during builds and Play. Nothing leaves your machine.
+- **Explanations** (v0.8, module `ai`, option "Explanations"): right-click in the viewer to explain a symbol or a file, or click ✨ on a problem or a console error. A small local model (Qwen3-4B, 2.5 GB, downloaded on the first request) answers in a side panel, in your UI language, with clickable `file:line` references, from the code and the declarations the index finds around it. Or point it at a model you already run with Ollama or LM Studio on your machine. Nothing leaves your machine.
+
+### Other
+
+- **Modules** you can switch off (Unreal, .NET, AI), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
+
+## What Fennec is not
+
+- **Not a debugger.**
+- **Not a code editor.** The viewer is read-only; writing code stays in your editor or your agent.
+- **Not a coding agent.** It embeds none, and it does not show or depend on one.
+- **Not a cloud AI service.** Its model runs on your machine (or on a server you run locally, such as Ollama or LM Studio).
 
 ## Install
 
@@ -41,11 +64,15 @@ Each release has a `SHA256SUMS.txt`. Fennec updates itself from signed releases.
 
 ## Performance
 
-Measured on each release with [`scripts/measure-perf.ps1`](scripts/measure-perf.ps1): private working set of the whole process tree (Fennec + WebView2) after 10 s idle, and time until the UI is loaded. History in [docs/performance.md](docs/performance.md).
+Measured with [`scripts/measure-perf.ps1`](scripts/measure-perf.ps1) on the author's workstation: private working set of the whole process tree (Fennec + WebView2) after idle, and time until the UI is loaded. The release workflow adds figures from a GitHub Windows runner to the release notes. Targets and the full history are in [docs/performance.md](docs/performance.md).
 
-| Version | Startup | Idle RAM | Binary |
-| --- | --- | --- | --- |
-| 0.1.0 | 226 ms | 76.5 MB | 6.2 MB |
+| Build | Date | Project | Startup | Idle RAM | Binary |
+| --- | --- | --- | --- | --- | --- |
+| 0.1.0 | 2026-12-01 | none open | 226 ms | 76.5 MB | 6.2 MB |
+| main, 0.7.0 + 3b | 2026-12-04 | Powerz, indexed, semantic search prepared | 258–276 ms | 105.2 MB | – |
+| main, 0.7.0 + 3b | 2026-12-04 | Powerz, indexed, semantic search not prepared | 258–276 ms | 88.8 MB | – |
+
+With the AI module on and no model loaded, the idle figures above are the reference. While an explanation model is loaded, its server adds about 3.5 GB of RAM and 3.9 GB of video memory (Qwen3-4B, all layers on the GPU). Both are given back when the model unloads, after 5 minutes idle by default.
 
 ## Build from source
 
@@ -66,13 +93,13 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
 
 ## Roadmap
 
-- **Phase 2, navigation**, in three steps:
-  - **2a**: sidebar with file tree, fuzzy file search, project-wide text search, viewer tabs and back/forward history.
-  - **2b**: C++ symbol index with tree-sitter (go to definition with F12 or Ctrl+click, who includes this file, header/source toggle with Alt+O, go to symbol with Ctrl+T, file outline with Ctrl+Shift+O), incremental background indexing, optional engine headers. Done, in daily validation before v0.5.
-  - **2c**: C# symbols (go to definition, go to symbol and file outline also work in `.cs` files, `*.Build.cs` and `*.Target.cs` included). Done, in daily validation before v0.6.
-- **Phase 3, optional local AI**, with small local models loaded on demand and unloaded when idle. Nothing leaves your machine.
-  - **3a**: semantic code search in the Search view. Done (v0.7).
-  - **3b**: explanations ("explain this symbol", "explain this file", "explain this error") with a small local LLM in a side panel. Done, in daily validation before v0.8.
+- **Phase 2, navigation** (v0.4 to v0.6), done: file tree, fuzzy file search and project text search; the C++ symbol index with tree-sitter and optional engine headers; C# symbols.
+- **Phase 3, optional local AI** (v0.7 to v0.8), done: semantic code search in the Search view, and explanations ("explain this symbol", "explain this file", "explain this error") in a side panel. Small local models, loaded on demand and unloaded when idle. Nothing leaves your machine.
+- **Phase 4, planned** (not shipped yet): audit follow-ups, with no new big feature area.
+  - Faster on large projects and kinder to the GPU the Unreal editor needs: AI models unloaded on build and Play, indexing limited to the code folders of Unreal projects, lower idle cost.
+  - Diagnosable: a log file and a panic hook.
+  - Open to external agents without embedding one: `fennec <file>:<line>` from the command line, a read-only MCP server so an agent can read what Fennec knows, and a button that starts your configured agent with a context file.
+  - Ask a question answered from semantic search by the local model; explain a selection; copy an answer.
 
 ## Contributing
 
