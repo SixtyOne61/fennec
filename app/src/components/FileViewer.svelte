@@ -3,8 +3,20 @@
   import { untrack } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
-  import { activateViewerTab, app, closeViewerTab, setViewerCursor, setViewerPosition, showError, toggleViewerPin } from "../lib/state.svelte";
-  import { activeTab, pathKey, setScroll } from "../lib/viewerTabs";
+  import {
+    activateViewerTab,
+    app,
+    closeAllViewerTabs,
+    closeOtherViewerTabs,
+    closeViewerTab,
+    closeViewerTabsToRight,
+    setViewerCursor,
+    setViewerPosition,
+    showError,
+    toggleViewerPin,
+  } from "../lib/state.svelte";
+  import { activeTab, pathKey, setScroll, type ViewerTab } from "../lib/viewerTabs";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let host: HTMLDivElement | undefined = $state();
@@ -16,6 +28,7 @@
   let loadSeq = 0;
   let truncated = $state(false);
   let error = $state("");
+  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const target = $derived(activeTab(app.viewerTabs));
   const activePath = $derived(app.viewerTabs.active);
@@ -126,13 +139,27 @@
       closeViewerTab(path);
     }
   }
+
+  function openTabMenu(e: MouseEvent, tab: ViewerTab) {
+    e.preventDefault();
+    const path = tab.path;
+    const items: MenuItem[] = [
+      { label: t("viewer.closeTab"), run: () => closeViewerTab(path) },
+      { label: t("viewer.closeOthers"), run: () => closeOtherViewerTabs(path) },
+      { label: t("viewer.closeToRight"), run: () => closeViewerTabsToRight(path) },
+      { label: t("viewer.closeAll"), run: () => closeAllViewerTabs() },
+      { label: t(tab.pinned ? "viewer.unpin" : "viewer.pin"), run: () => toggleViewerPin(path) },
+      { label: t("viewer.copyPath"), run: () => navigator.clipboard.writeText(path).catch(showError) },
+    ];
+    menu = { x: e.clientX, y: e.clientY, items };
+  }
 </script>
 
 <section class="viewer">
   <div class="tabs" role="tablist" aria-label={t("viewer.tabs")} bind:this={tabBar}>
     {#each app.viewerTabs.tabs as tab (tab.path)}
       {@const active = tab.path === activePath}
-      <div class="tab" class:active class:pinned={tab.pinned}>
+      <div class="tab" class:active class:pinned={tab.pinned} role="presentation" oncontextmenu={(e) => openTabMenu(e, tab)}>
         <button role="tab" class="name" aria-selected={active} title={tab.path}
           onclick={() => activateViewerTab(tab.path)}
           onmousedown={(e) => e.button === 1 && e.preventDefault()}
@@ -165,6 +192,10 @@
   {:else if error}<p class="sev-error err">{error}</p>{/if}
   <div class="host" class:hidden={!!error} bind:this={host}></div>
 </section>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+{/if}
 
 <style>
   .viewer {

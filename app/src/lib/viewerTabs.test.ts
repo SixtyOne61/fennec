@@ -4,7 +4,10 @@ import {
   MAX_TABS,
   activeTab,
   activateTab,
+  closeAllTabs,
+  closeOtherTabs,
   closeTab,
+  closeTabsToRight,
   openTab,
   previousTab,
   restoreTabs,
@@ -114,6 +117,47 @@ describe("MRU order", () => {
     expect(s.active).toBe("C");
     expect(paths(s)).toEqual(["B", "C"]);
     expect(s.mru).toEqual(["C", "B"]);
+  });
+});
+
+describe("closing several tabs", () => {
+  it("close others keeps the clicked tab and the pinned ones, and activates the clicked tab", () => {
+    let s = openAll(["A", "B", "C", "D"]);
+    s = togglePin(s, "D");
+    s = closeOtherTabs(s, "B");
+    expect(paths(s)).toEqual(["D", "B"]);
+    expect(s.active).toBe("B");
+    expect(s.mru).toEqual(["B", "D"]);
+  });
+
+  it("close to the right keeps the active tab when it is on the left", () => {
+    let s = openAll(["A", "B", "C", "D"]);
+    s = activateTab(s, "A");
+    s = closeTabsToRight(s, "B");
+    expect(paths(s)).toEqual(["A", "B"]);
+    expect(s.active).toBe("A");
+  });
+
+  it("close to the right activates the clicked tab when the active one is closed", () => {
+    let s = openAll(["A", "B", "C", "D"]);
+    s = closeTabsToRight(s, "b");
+    expect(paths(s)).toEqual(["A", "B"]);
+    expect(s.active).toBe("B");
+  });
+
+  it("close all keeps only the pinned tabs", () => {
+    let s = openAll(["A", "B", "C"]);
+    s = togglePin(s, "A");
+    s = closeAllTabs(s);
+    expect(paths(s)).toEqual(["A"]);
+    expect(s.active).toBe("A");
+    expect(closeAllTabs(openAll(["A", "B"]))).toEqual({ tabs: [], active: null, mru: [] });
+  });
+
+  it("unknown paths change nothing", () => {
+    const s = openAll(["A", "B"]);
+    expect(closeOtherTabs(s, "Z")).toBe(s);
+    expect(closeTabsToRight(s, "Z")).toBe(s);
   });
 });
 

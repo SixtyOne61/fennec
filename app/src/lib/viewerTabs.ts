@@ -101,6 +101,39 @@ export function closeTab(s: ViewerTabs, path: string): ViewerTabs {
   return { tabs, active, mru };
 }
 
+/**
+ * Closes the unpinned tabs `drop` selects. If the active tab goes, `fallback`
+ * becomes active when it is still open, else the most recently used tab left.
+ */
+function closeUnpinned(s: ViewerTabs, drop: (t: ViewerTab, i: number) => boolean, fallback: string | null): ViewerTabs {
+  const tabs = s.tabs.filter((t, i) => t.pinned || !drop(t, i));
+  if (tabs.length === s.tabs.length) return s;
+  const open = (p: string) => tabs.some((t) => samePath(t.path, p));
+  const mru = s.mru.filter(open);
+  let active = s.active != null && open(s.active) ? s.active : null;
+  if (active == null) active = fallback != null && open(fallback) ? (find(s, fallback)?.path ?? null) : (mru[0] ?? null);
+  return { tabs, active, mru: active == null ? mru : touch(mru, active) };
+}
+
+/** Tab menu "Close others": every unpinned tab but `path`, which becomes active. */
+export function closeOtherTabs(s: ViewerTabs, path: string): ViewerTabs {
+  const tab = find(s, path);
+  if (!tab) return s;
+  return activateTab(closeUnpinned(s, (t) => t !== tab, tab.path), tab.path);
+}
+
+/** Tab menu "Close to the right": the unpinned tabs after `path`. */
+export function closeTabsToRight(s: ViewerTabs, path: string): ViewerTabs {
+  const at = s.tabs.findIndex((t) => samePath(t.path, path));
+  if (at < 0) return s;
+  return closeUnpinned(s, (_t, i) => i > at, s.tabs[at].path);
+}
+
+/** Tab menu "Close all": pinned tabs stay. */
+export function closeAllTabs(s: ViewerTabs): ViewerTabs {
+  return closeUnpinned(s, () => true, null);
+}
+
 /** Ctrl+Tab: the tab used before the active one. */
 export function previousTab(s: ViewerTabs): ViewerTabs {
   return s.mru.length < 2 ? s : activateTab(s, s.mru[1]);
