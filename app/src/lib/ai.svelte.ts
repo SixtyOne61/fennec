@@ -24,28 +24,3 @@ export async function startAi(): Promise<void> {
     showError(e);
   }
 }
-
-export async function downloadAi(): Promise<void> {
-  try {
-    await api.ai.download();
-  } catch (e) {
-    showError(e);
-  }
-}
-
-/** Unloads the model now instead of waiting for the idle delay. */
-export async function stopAiServers(): Promise<void> {
-  try {
-    await api.ai.stopServers();
-  } catch (e) {
-    showError(e);
-  }
-}
-
-export async function cancelAiDownload(): Promise<void> {
-  try {
-    await api.ai.cancelDownload();
-  } catch (e) {
-    showError(e);
-  }
-}

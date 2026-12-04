@@ -264,10 +264,34 @@ fn coalesce(batch: Vec<UiEvent>) -> Vec<UiEvent> {
 }
 
 fn pump(rx: Receiver<UiEvent>, channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>>) {
+    pump_with(rx, |pending| {
+        let guard = channel.lock().expect("channel");
+        let Some(ch) = guard.as_ref() else {
+            return false;
+        };
+        let batch = coalesce(std::mem::take(pending));
+        // A closed window drops the channel; events are simply lost.
+        let _ = ch.send(batch);
+        true
+    });
+}
+
+/// Collects events and hands them to `flush` at most every `FLUSH_EVERY`.
+/// Blocks while nothing is pending (no timer when idle); only while events
+/// wait does it sleep until the next flush is due. `flush` returns false when
+/// it could not deliver (no window yet): the events stay pending and it is
+/// tried again after `FLUSH_EVERY`. Returns when every sender is gone.
+fn pump_with(rx: Receiver<UiEvent>, mut flush: impl FnMut(&mut Vec<UiEvent>) -> bool) {
     let mut pending: Vec<UiEvent> = Vec::new();
     let mut last_flush = Instant::now();
     loop {
-        match rx.recv_timeout(FLUSH_EVERY) {
+        let received = if pending.is_empty() {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            let due = (last_flush + FLUSH_EVERY).saturating_duration_since(Instant::now());
+            rx.recv_timeout(due)
+        };
+        match received {
             Ok(e) => {
                 if pending.len() < MAX_BUFFERED {
                     pending.push(e);
@@ -279,13 +303,10 @@ fn pump(rx: Receiver<UiEvent>, channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>
         if pending.is_empty() || last_flush.elapsed() < FLUSH_EVERY {
             continue;
         }
-        let guard = channel.lock().expect("channel");
-        if let Some(ch) = guard.as_ref() {
-            let batch = coalesce(std::mem::take(&mut pending));
-            // A closed window drops the channel; events are simply lost.
-            let _ = ch.send(batch);
-            last_flush = Instant::now();
-        }
+        // Also set when nothing could be delivered, so a missing window is
+        // retried every `FLUSH_EVERY` instead of in a busy loop.
+        flush(&mut pending);
+        last_flush = Instant::now();
     }
 }
 
@@ -293,6 +314,76 @@ fn pump(rx: Receiver<UiEvent>, channel: Arc<Mutex<Option<Channel<Vec<UiEvent>>>>
 mod tests {
     use super::*;
     use fennec_diagnostics::Diagnostic;
+
+    fn notice(key: &str) -> UiEvent {
+        UiEvent::Notice {
+            key: key.into(),
+            detail: None,
+            action: None,
+        }
+    }
+
+    /// Runs a pump on a thread; every flush appends its batch size to the log.
+    fn spawn_pump(
+        rx: Receiver<UiEvent>,
+        deliver: bool,
+    ) -> (Arc<Mutex<Vec<usize>>>, std::thread::JoinHandle<()>) {
+        let log: Arc<Mutex<Vec<usize>>> = Arc::default();
+        let l = log.clone();
+        let handle = std::thread::spawn(move || {
+            pump_with(rx, |pending| {
+                l.lock().unwrap().push(pending.len());
+                if deliver {
+                    pending.clear();
+                }
+                deliver
+            })
+        });
+        (log, handle)
+    }
+
+    #[test]
+    fn the_pump_does_not_flush_or_tick_while_idle() {
+        let (tx, rx) = mpsc::channel();
+        let (log, handle) = spawn_pump(rx, true);
+        std::thread::sleep(FLUSH_EVERY * 4);
+        assert!(log.lock().unwrap().is_empty());
+        // Blocked in recv(), it wakes up on disconnect and returns.
+        drop(tx);
+        handle.join().unwrap();
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_pump_batches_events_arriving_within_a_window() {
+        let (tx, rx) = mpsc::channel();
+        let (log, handle) = spawn_pump(rx, true);
+        // The first event after an idle time goes out at once...
+        std::thread::sleep(FLUSH_EVERY * 2);
+        tx.send(notice("a")).unwrap();
+        std::thread::sleep(FLUSH_EVERY / 5);
+        // ...the next ones wait for the window and leave together.
+        for k in ["b", "c", "d"] {
+            tx.send(notice(k)).unwrap();
+        }
+        std::thread::sleep(FLUSH_EVERY * 3);
+        assert_eq!(*log.lock().unwrap(), vec![1, 3]);
+        drop(tx);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn events_wait_for_a_window_without_a_busy_loop() {
+        let (tx, rx) = mpsc::channel();
+        let (log, handle) = spawn_pump(rx, false);
+        tx.send(notice("a")).unwrap();
+        std::thread::sleep(FLUSH_EVERY * 5 + FLUSH_EVERY / 2);
+        // Retried about every FLUSH_EVERY, nowhere near thousands of times.
+        let tries = log.lock().unwrap().len();
+        assert!((2..=7).contains(&tries), "{tries} tries");
+        drop(tx);
+        handle.join().unwrap();
+    }
 
     #[test]
     fn long_lines_are_cut_on_a_char_boundary() {

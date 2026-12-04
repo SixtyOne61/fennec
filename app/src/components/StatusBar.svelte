@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enableRemoteInProject } from "../lib/actions.svelte";
-  import { stopAiServers } from "../lib/ai.svelte";
+  import { stopAiServers } from "../lib/aiActions";
   import { t } from "../lib/i18n.svelte";
   import { app, problems, showError } from "../lib/state.svelte";
   import { runtimeLabel, semanticLabel, statusLabel } from "../lib/aiInstall";

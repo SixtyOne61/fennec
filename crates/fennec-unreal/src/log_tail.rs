@@ -1,7 +1,7 @@
 //! Follows `Saved/Logs/<Project>.log` (ADR-0003).
 //!
 //! Polling is used instead of file-system notifications: it is cheap at
-//! 4 Hz, works the same on every OS, and copes with Unreal renaming the
+//! 4 Hz (1 Hz when idle, see [`poll_interval`]), works the same on every OS, and copes with Unreal renaming the
 //! previous log to `-backup-<date>.log` when a new session starts.
 
 use std::fs::File;
@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TailEvent {
@@ -148,11 +148,32 @@ impl LogTail {
     }
 }
 
+/// Poll interval while the editor runs or the file changed recently.
+pub const FAST_POLL: Duration = Duration::from_millis(250);
+/// Poll interval when nothing runs and the file is quiet.
+pub const SLOW_POLL: Duration = Duration::from_secs(1);
+/// How long after the last change the tail stays at [`FAST_POLL`].
+pub const QUIET_AFTER: Duration = Duration::from_secs(10);
+
+/// Time to wait before the next poll: fast while the editor runs or the file
+/// changed less than [`QUIET_AFTER`] ago, slow otherwise. A new session is
+/// still seen within [`SLOW_POLL`].
+pub fn poll_interval(editor_running: bool, since_activity: Duration) -> Duration {
+    if editor_running || since_activity < QUIET_AFTER {
+        FAST_POLL
+    } else {
+        SLOW_POLL
+    }
+}
+
 /// Runs a [`LogTail`] on a thread until the returned flag is cleared.
+///
+/// `editor_running` is a hint kept up to date by the editor monitor; the tail
+/// also decides from the file's own activity (see [`poll_interval`]).
 pub fn spawn_tail<F>(
     path: PathBuf,
     from_start: bool,
-    interval: Duration,
+    editor_running: Arc<AtomicBool>,
     sink: F,
 ) -> Arc<AtomicBool>
 where
@@ -168,11 +189,16 @@ where
             } else {
                 LogTail::at_end(path)
             };
+            let mut last_activity = Instant::now();
             while flag.load(Ordering::Relaxed) {
                 for e in tail.poll() {
+                    last_activity = Instant::now();
                     sink(e);
                 }
-                std::thread::sleep(interval);
+                std::thread::sleep(poll_interval(
+                    editor_running.load(Ordering::Relaxed),
+                    last_activity.elapsed(),
+                ));
             }
         });
     running
@@ -328,6 +354,19 @@ old
         )
         .unwrap();
         assert_eq!(tail.poll()[0], TailEvent::SessionStarted { replay: false });
+    }
+
+    #[test]
+    fn polls_fast_while_editor_runs_or_file_is_active() {
+        let s = Duration::from_secs;
+        assert_eq!(poll_interval(true, s(3600)), FAST_POLL);
+        assert_eq!(poll_interval(false, s(0)), FAST_POLL);
+        assert_eq!(
+            poll_interval(false, QUIET_AFTER - Duration::from_millis(1)),
+            FAST_POLL
+        );
+        assert_eq!(poll_interval(false, QUIET_AFTER), SLOW_POLL);
+        assert_eq!(poll_interval(false, s(3600)), SLOW_POLL);
     }
 
     #[cfg(windows)]
