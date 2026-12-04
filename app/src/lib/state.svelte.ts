@@ -285,6 +285,8 @@ export interface ViewerCursor {
   lineText: string;
   /** Cursor offset in `lineText`. */
   column: number;
+  /** The whole lines selected (from 1); absent or `null` when nothing is. */
+  selection?: { startLine: number; endLine: number } | null;
 }
 
 let viewerCursorSource: () => ViewerCursor | null = () => null;

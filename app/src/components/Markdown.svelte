@@ -1,13 +1,14 @@
 <script lang="ts">
   // An answer of the AI panel: the tree of `parseMarkdown`, drawn by Svelte
   // (no HTML from the model). Code blocks use the viewer's colors; a cited
-  // `file:line` opens the viewer there.
+  // `file:line` opens the viewer there (`open`, else under the project).
   import { highlightLines } from "../lib/codeHighlight";
   import { parseMarkdown, type Inline } from "../lib/markdown";
   import { openMatch } from "../lib/search.svelte";
   import { t } from "../lib/i18n.svelte";
 
-  let { text }: { text: string } = $props();
+  let { text, open = (file: string, line: number) => openMatch(file, line, 0) }: { text: string; open?: (file: string, line: number) => void } =
+    $props();
   const blocks = $derived(parseMarkdown(text));
 </script>
 
@@ -22,7 +23,7 @@
         class="ref"
         class:code={i.code}
         title={t("explain.openRef", { file: i.file, line: i.line })}
-        onclick={() => openMatch(i.file, i.line, 0)}>{i.text}</button
+        onclick={() => open(i.file, i.line)}>{i.text}</button
       >{/if}
   {/each}
 {/snippet}

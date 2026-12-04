@@ -34,6 +34,24 @@ export function normalizeCombo(combo: string): string {
   return [...mods, k].join("+");
 }
 
+/**
+ * Whether the event types a character with AltGr, which Windows reports as
+ * Ctrl+Alt (AltGr+E is € on a French keyboard): the key gives another
+ * character than the one written on it. In a text field such a key is text,
+ * not a shortcut like Ctrl+Alt+E.
+ */
+export function typesAltGrCharacter(e: KeyboardEvent): boolean {
+  if (!e.ctrlKey || !e.altKey || e.metaKey || e.key.length !== 1) return false;
+  return e.key.toUpperCase() !== keyName(e);
+}
+
+/** A field the user types in (input, text area, editable content). */
+export function isTextField(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable === true;
+}
+
 /** Action id bound to the event, if any. */
 export function actionFor(e: KeyboardEvent, bindings: Record<string, string>): string | null {
   const combo = comboFromEvent(e);

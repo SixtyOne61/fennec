@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   IDLE,
+  answerMarkdown,
   apply,
   begin,
+  citationPath,
   explanationsReady,
   failed,
   isBusy,
@@ -24,13 +26,35 @@ describe("explanation states", () => {
     expect(targetTitle({ kind: "file", file: "A/B.h" })).toBe("A/B.h");
     expect(targetTitle({ kind: "error", message: "  LogX: Error: boom\nstack" })).toBe("LogX: Error: boom");
     expect(targetTitle({ kind: "error", message: "x".repeat(300) })).toHaveLength(100);
+    expect(targetTitle({ kind: "selection", file: "A/B.cpp", startLine: 3, endLine: 9 })).toBe("A/B.cpp:3-9");
+    expect(targetTitle({ kind: "selection", file: "A/B.cpp", startLine: 3, endLine: 3 })).toBe("A/B.cpp:3");
+  });
+
+  it("keeps the engine root the backend gives, for the cited engine paths", () => {
+    const s = apply(begin(2, symbol), { event: "started", id: 2, kind: "selection", title: "A.h:1-2", truncated: false, engineRoot: String.raw`D:\UE_5.4` });
+    expect(s).toMatchObject({ kind: "selection", engineRoot: String.raw`D:\UE_5.4` });
+    expect(begin(3, symbol).engineRoot).toBeNull();
+  });
+
+  it("opens a cited engine path in the engine, anything else in the project", () => {
+    const header = "Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h";
+    const win = String.raw`Engine\Source\Runtime\Engine\Classes\GameFramework\Actor.h`;
+    expect(citationPath(header, String.raw`C:\Game`, String.raw`D:\UE_5.4`)).toBe(`D:\\UE_5.4\\${win}`);
+    expect(citationPath(header, String.raw`C:\Game`, null)).toBe(`C:\\Game\\${win}`);
+    expect(citationPath("Source/A.cpp", String.raw`C:\Game`, String.raw`D:\UE_5.4`)).toBe(String.raw`C:\Game\Source\A.cpp`);
+    expect(citationPath("Source/A.cpp", null, null)).toBeNull();
+  });
+
+  it("copies the answer as Markdown under what it explains", () => {
+    const s = { ...begin(1, symbol), title: "AFoo::Bar", text: "It **spawns**.\n\n- a\n" };
+    expect(answerMarkdown(s)).toBe("**AFoo::Bar**\n\nIt **spawns**.\n\n- a\n");
   });
 
   it("goes starting, generating, done and keeps the text", () => {
     let s = begin(1, symbol);
     expect(s).toMatchObject({ status: "starting", title: "Source/Foo.cpp:42", text: "" });
     expect(isBusy(s)).toBe(true);
-    s = apply(s, { event: "started", id: 1, kind: "symbol", title: "AFoo::Bar", truncated: true });
+    s = apply(s, { event: "started", id: 1, kind: "symbol", title: "AFoo::Bar", truncated: true, engineRoot: null });
     expect(s).toMatchObject({ status: "starting", title: "AFoo::Bar", truncated: true });
     s = apply(apply(s, tok(1, "Il ")), tok(1, "fait"));
     expect(s).toMatchObject({ status: "generating", text: "Il fait" });

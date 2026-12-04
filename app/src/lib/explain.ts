@@ -2,7 +2,8 @@
 // events, so the states (starting, generating, stopped, error...) are tested
 // without the UI. One answer at a time, no history.
 import { formatSize } from "./aiInstall";
-import type { AiInstallStatus, ExplainEvent, ExplainTarget } from "./ipc";
+import { toAbsolute } from "./fileTree";
+import type { AiInstallStatus, ExplainEvent, ExplainKind, ExplainTarget } from "./ipc";
 
 export type ExplainStatus =
   /** Nothing asked yet. */
@@ -25,7 +26,7 @@ export interface ExplainState {
   /** Id of the request; events of another id are ignored. */
   id: number;
   status: ExplainStatus;
-  kind: "symbol" | "file" | "error" | null;
+  kind: ExplainKind | null;
   /** What is being explained. */
   title: string;
   /** The answer so far, Markdown. */
@@ -35,14 +36,28 @@ export interface ExplainState {
   error: { code: ExplainErrorCode; message: string } | null;
   /** What was asked, to send it again once the option is on. */
   target: ExplainTarget | null;
+  /** Where cited `Engine/...` paths are (the backend says it when it starts). */
+  engineRoot: string | null;
 }
 
-export const IDLE: ExplainState = { id: 0, status: "idle", kind: null, title: "", text: "", truncated: false, error: null, target: null };
+export const IDLE: ExplainState = {
+  id: 0,
+  status: "idle",
+  kind: null,
+  title: "",
+  text: "",
+  truncated: false,
+  error: null,
+  target: null,
+  engineRoot: null,
+};
 
 /** What the panel shows before the backend names the target. */
 export function targetTitle(target: ExplainTarget): string {
   if (target.kind === "symbol") return `${target.file}:${target.line}`;
   if (target.kind === "file") return target.file;
+  if (target.kind === "selection")
+    return target.startLine === target.endLine ? `${target.file}:${target.startLine}` : `${target.file}:${target.startLine}-${target.endLine}`;
   return target.message.trim().split("\n")[0].slice(0, 100);
 }
 
@@ -95,7 +110,7 @@ export function apply(state: ExplainState, e: ExplainEvent): ExplainState {
   if (e.id !== state.id) return state;
   switch (e.event) {
     case "started":
-      return { ...state, kind: e.kind, title: e.title, truncated: e.truncated };
+      return { ...state, kind: e.kind, title: e.title, truncated: e.truncated, engineRoot: e.engineRoot ?? null };
     case "token":
       // After Stop, the last tokens still on their way are dropped.
       if (FINAL.includes(state.status)) return state;
@@ -119,4 +134,20 @@ export function isLoadingModel(state: ExplainState, llmState: string | undefined
 /** Whether a request is in flight (the Stop button shows). */
 export function isBusy(state: ExplainState): boolean {
   return state.status === "starting" || state.status === "generating";
+}
+
+/**
+ * The absolute path of a `file:line` the answer cites: an `Engine/...` path
+ * is under the engine root while the engine headers are attached, anything
+ * else under the project. `null` when there is no root to read it from.
+ */
+export function citationPath(file: string, projectRoot: string | null, engineRoot: string | null): string | null {
+  if (engineRoot && /^engine[\\/]/i.test(file)) return toAbsolute(engineRoot, file);
+  return projectRoot ? toAbsolute(projectRoot, file) : null;
+}
+
+/** The answer as Markdown, for the clipboard: what is explained, then the answer. */
+export function answerMarkdown(state: ExplainState): string {
+  const head = state.title ? `**${state.title}**\n\n` : "";
+  return `${head}${state.text.trim()}\n`;
 }

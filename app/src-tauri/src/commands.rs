@@ -802,7 +802,9 @@ pub fn semantic_cancel(window: WebviewWindow, core: Core, sessions: State<Sessio
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ExplainTarget {
-    /// The definition at `line` of `file` (cursor or outline).
+    /// The definition at `line` of `file` (cursor or outline). `file`, here
+    /// and below: relative to the project, or `Engine/...` for an engine
+    /// header.
     Symbol {
         file: String,
         line: u32,
@@ -814,6 +816,13 @@ pub enum ExplainTarget {
     Error {
         message: String,
     },
+    /// The viewer's selection, as whole lines (from 1).
+    #[serde(rename_all = "camelCase")]
+    Selection {
+        file: String,
+        start_line: u32,
+        end_line: u32,
+    },
 }
 
 /// Event of an explanation, sent to the window that asked (`ai-explain`).
@@ -822,12 +831,16 @@ pub enum ExplainTarget {
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum ExplainEvent {
     /// The context is built and the model is being asked.
+    #[serde(rename_all = "camelCase")]
     Started {
         id: u64,
         kind: fennec_ai::explain::TargetKind,
         title: String,
         /// The context was cut to fit the budget.
         truncated: bool,
+        /// Where cited `Engine/...` paths are (the folder that contains
+        /// `Engine/`), while the engine headers are attached.
+        engine_root: Option<PathBuf>,
     },
     /// A piece of the answer, in order.
     Token {
@@ -852,7 +865,8 @@ pub enum ExplainEvent {
 
 const EXPLAIN_EVENT: &str = "ai-explain";
 
-/// Explains a symbol, a file or an error of this window's project: answers
+/// Explains a symbol, a file, a selection or an error of this window's
+/// project (or of the engine headers attached to its index): answers
 /// with `ai-explain` events, the answer streaming as `token` events. A
 /// request cancels the one before it (one answer at a time, no history).
 #[tauri::command]
@@ -943,7 +957,17 @@ fn run_explanation(
         ExplainTarget::Symbol { file, line } => Target::Symbol { file, line },
         ExplainTarget::File { file } => Target::File { file },
         ExplainTarget::Error { message } => Target::Error { message },
+        ExplainTarget::Selection {
+            file,
+            start_line,
+            end_line,
+        } => Target::Selection {
+            file,
+            start_line,
+            end_line,
+        },
     };
+    let engine_root = index.engine().map(|e| e.root().to_path_buf());
     let context = match fennec_ai::explain::build(&ProjectCode::new(files, index), &target) {
         Ok(c) => c,
         Err(e) => return fail("noContext", e.to_string()),
@@ -953,6 +977,7 @@ fn run_explanation(
         kind: context.kind,
         title: context.title.clone(),
         truncated: context.truncated,
+        engine_root,
     });
     let explainer = Explainer::new(backend);
     let result = explainer.explain(&context, Lang::from_tag(lang), token, &mut |text| {

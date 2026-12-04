@@ -5,9 +5,14 @@
 //!   uses;
 //! - a file: its outline, then the start of the file;
 //! - an error: the message, about 40 lines around its location, then the
-//!   declarations of the symbols it names.
+//!   declarations of the symbols it names;
+//! - a selection: its whole lines, the definition around it, then the
+//!   declarations of the symbols it names (the engine's too, when its
+//!   headers are attached).
 //!
 //! Lines are numbered (`87: code`) so the answer can cite `file:line`.
+//! Files are project files, or engine files written `Engine/...` (relative
+//! to the folder that contains `Engine/`), as the index gives them.
 
 use fennec_index::{Symbol, SymbolHit, SymbolKind};
 use regex::Regex;
@@ -39,7 +44,8 @@ const MAX_MESSAGE_CHARS: usize = 4_000;
 
 /// What the project and its index give to the builders.
 pub trait CodeSource {
-    /// The text of a project file (relative path, `/`-separated).
+    /// The text of a project file (relative path, `/`-separated), or of an
+    /// engine file (`Engine/...`) when the engine headers are attached.
     fn read(&self, file: &str) -> Option<String>;
     fn symbols_in_file(&self, file: &str) -> Vec<Symbol>;
     /// Every symbol called exactly `name`.
@@ -66,6 +72,13 @@ pub enum Target {
     Error {
         message: String,
     },
+    /// Lines `start_line..=end_line` of `file` (from 1, whole lines): the
+    /// viewer's selection.
+    Selection {
+        file: String,
+        start_line: u32,
+        end_line: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -74,6 +87,7 @@ pub enum TargetKind {
     Symbol,
     File,
     Error,
+    Selection,
 }
 
 /// The context of one explanation.
@@ -105,6 +119,11 @@ pub fn build(source: &dyn CodeSource, target: &Target) -> Result<Context, Contex
         Target::Symbol { file, line } => symbol_context(source, file, *line),
         Target::File { file } => file_context(source, file),
         Target::Error { message } => error_context(source, message),
+        Target::Selection {
+            file,
+            start_line,
+            end_line,
+        } => selection_context(source, file, *start_line, *end_line),
     }
 }
 
@@ -209,7 +228,14 @@ fn symbol_context(source: &dyn CodeSource, file: &str, line: u32) -> Result<Cont
     budget.left = budget.left.saturating_sub(out.chars().count());
     let body = numbered(&text, symbol.line, symbol.end_line);
     out.push_str(&budget.take(&body, CONTEXT_CHARS * BODY_SHARE / 100));
-    let declarations = declarations(source, &body, &[&symbol.name], Some(file), &mut budget);
+    let declarations = declarations(
+        source,
+        &body,
+        &[&symbol.name],
+        Some(file),
+        is_engine_file(file),
+        &mut budget,
+    );
     if !declarations.is_empty() {
         out.push_str("\n\nDeclarations of the types and functions it uses:\n\n");
         out.push_str(&declarations);
@@ -278,7 +304,14 @@ fn error_context(source: &dyn CodeSource, message: &str) -> Result<Context, Cont
         out.push('\n');
         skip_file = Some(file);
     }
-    let declarations = declarations(source, &message, &[], skip_file.as_deref(), &mut budget);
+    let declarations = declarations(
+        source,
+        &message,
+        &[],
+        skip_file.as_deref(),
+        false,
+        &mut budget,
+    );
     if !declarations.is_empty() {
         out.push_str("\nDeclarations of the symbols it names:\n\n");
         out.push_str(&declarations);
@@ -294,6 +327,72 @@ fn error_context(source: &dyn CodeSource, message: &str) -> Result<Context, Cont
         kind: TargetKind::Error,
         title,
         text: out.trim_end().to_string(),
+        truncated: budget.truncated,
+    })
+}
+
+fn selection_context(
+    source: &dyn CodeSource,
+    file: &str,
+    start_line: u32,
+    end_line: u32,
+) -> Result<Context, ContextError> {
+    let text = source
+        .read(file)
+        .ok_or_else(|| ContextError::NoFile(file.to_string()))?;
+    let total = text.lines().count() as u32;
+    // Whole lines, in order, within the file.
+    let first = start_line.min(end_line).max(1);
+    let last = start_line.max(end_line).min(total);
+    if first > last {
+        return Err(ContextError::Empty);
+    }
+    let lines = numbered(&text, first, last);
+    if lines.lines().all(|l| {
+        l.split_once(": ")
+            .is_none_or(|(_, code)| code.trim().is_empty())
+    }) {
+        return Err(ContextError::Empty);
+    }
+    let range = if first == last {
+        format!("{file}:{first}")
+    } else {
+        format!("{file}:{first}-{last}")
+    };
+    let mut budget = Budget::new();
+    let mut out = format!(
+        "Selection: {range}
+"
+    );
+    // The definition it is in, so the model knows where these lines live.
+    let around = source
+        .symbols_in_file(file)
+        .into_iter()
+        .filter(|s| s.is_definition && is_callable_or_type(s.kind))
+        .filter(|s| s.line <= first && last <= s.end_line)
+        .min_by_key(|s| s.end_line - s.line);
+    if let Some(s) = &around {
+        out.push_str(&format!(
+            "Inside: {} ({}), {file}:{}-{}\n",
+            s.qualified_name,
+            s.kind.as_str(),
+            s.line,
+            s.end_line
+        ));
+    }
+    out.push('\n');
+    budget.left = budget.left.saturating_sub(out.chars().count());
+    out.push_str(&budget.take(&lines, CONTEXT_CHARS * BODY_SHARE / 100));
+    let skip: Vec<&str> = around.iter().map(|s| s.name.as_str()).collect();
+    let declarations = declarations(source, &lines, &skip, Some(file), true, &mut budget);
+    if !declarations.is_empty() {
+        out.push_str("\n\nDeclarations of the types and functions it names:\n\n");
+        out.push_str(&declarations);
+    }
+    Ok(Context {
+        kind: TargetKind::Selection,
+        title: range,
+        text: out,
         truncated: budget.truncated,
     })
 }
@@ -398,14 +497,23 @@ fn is_header(file: &str) -> bool {
     )
 }
 
+/// An engine file as the index writes it: `Engine/...`.
+pub(crate) fn is_engine_file(file: &str) -> bool {
+    file.split('/')
+        .next()
+        .is_some_and(|first| first.eq_ignore_ascii_case("Engine"))
+}
+
 /// The declarations of the symbols `text` names, found through the index:
-/// the project's, header first, at most [`DECLARATION_LINES`] lines each.
-/// `skip_names` and `skip_file` leave out what is already shown.
+/// the project's (and the engine's when `engine`, after the project's),
+/// header first, at most [`DECLARATION_LINES`] lines each. `skip_names` and
+/// `skip_file` leave out what is already shown.
 fn declarations(
     source: &dyn CodeSource,
     text: &str,
     skip_names: &[&str],
     skip_file: Option<&str>,
+    engine: bool,
     budget: &mut Budget,
 ) -> String {
     let mut shown: HashSet<(String, u32)> = HashSet::new();
@@ -420,13 +528,19 @@ fn declarations(
         let hits: Vec<SymbolHit> = source
             .symbols_named(&id)
             .into_iter()
-            .filter(|h| !h.engine && is_callable_or_type(h.symbol.kind))
+            .filter(|h| (engine || !h.engine) && is_callable_or_type(h.symbol.kind))
             .filter(|h| Some(h.file.as_str()) != skip_file)
             .collect();
-        // A header first (the declaration), then a definition.
-        let best = hits
-            .iter()
-            .min_by_key(|h| (!is_header(&h.file), !h.symbol.is_definition, h.symbol.line));
+        // The project's first, a header first (the declaration), then a
+        // definition.
+        let best = hits.iter().min_by_key(|h| {
+            (
+                h.engine,
+                !is_header(&h.file),
+                !h.symbol.is_definition,
+                h.symbol.line,
+            )
+        });
         let Some(hit) = best else { continue };
         if !shown.insert((hit.file.clone(), hit.symbol.line)) {
             continue;
