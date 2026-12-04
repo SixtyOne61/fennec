@@ -1,5 +1,6 @@
 //! Fennec desktop app: a thin Tauri shell over the `fennec-*` crates.
 
+mod cli;
 mod commands;
 mod context_menu;
 mod core;
@@ -12,19 +13,34 @@ use commands::Sessions;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 /// Opens a new window, optionally with a path to open.
 pub fn open_window(app: &AppHandle, path: Option<PathBuf>) -> tauri::Result<()> {
+    open_window_at(app, path, None)
+}
+
+/// Same, plus a file to show once the project is open.
+fn open_window_at(
+    app: &AppHandle,
+    path: Option<PathBuf>,
+    goto: Option<cli::Goto>,
+) -> tauri::Result<()> {
     let label = format!("w{}", WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed));
+    let core = app.state::<Arc<AppCore>>();
     if let Some(p) = path {
-        app.state::<Arc<AppCore>>()
-            .pending_open
+        core.pending_open
             .lock()
             .expect("pending")
             .insert(label.clone(), p);
+    }
+    if let Some(g) = goto {
+        core.pending_goto
+            .lock()
+            .expect("pending")
+            .insert(label.clone(), g);
     }
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Fennec")
@@ -34,20 +50,25 @@ pub fn open_window(app: &AppHandle, path: Option<PathBuf>) -> tauri::Result<()> 
     Ok(())
 }
 
-/// First command-line argument that is not a flag, resolved against `cwd`.
-fn path_arg(args: &[String], cwd: &Path) -> Option<PathBuf> {
-    args.iter().skip(1).find(|a| !a.starts_with('-')).map(|a| {
-        let p = PathBuf::from(a.trim_matches('"'));
-        if p.is_absolute() { p } else { cwd.join(p) }
-    })
-}
-
-/// A second launch (`fennec <path>`, Explorer menu) lands here.
+/// A second launch (`fennec <path>`, `fennec <file>:<line>`, Explorer menu) lands here.
 fn on_second_instance(app: &AppHandle, args: Vec<String>, cwd: String) {
-    let Some(path) = path_arg(&args, Path::new(&cwd)) else {
+    let Some(target) = cli::parse_system_args(&args, Path::new(&cwd)) else {
         let _ = open_window(app, None);
         return;
     };
+    let plan = cli::plan(target, &app.state::<Arc<AppCore>>().providers());
+    if let Some(goto) = plan.goto {
+        if let Some(label) = app.state::<Sessions>().window_for_file(&goto.path) {
+            commands::focus(app, &label);
+            if let Some(w) = app.get_webview_window(&label) {
+                let _ = w.emit("open-at", goto);
+            }
+            return;
+        }
+        let _ = open_window_at(app, Some(plan.open), Some(goto));
+        return;
+    }
+    let path = plan.open;
     let root = if path.is_file() {
         path.parent().map(Path::to_path_buf)
     } else {
@@ -58,6 +79,26 @@ fn on_second_instance(app: &AppHandle, args: Vec<String>, cwd: String) {
         return;
     }
     let _ = open_window(app, Some(path));
+}
+
+/// First launch: the path (and file position) given on the command line.
+fn launch_target(core: &AppCore) {
+    let target = cli::parse_system_args(
+        &std::env::args().collect::<Vec<_>>(),
+        &std::env::current_dir().unwrap_or_default(),
+    );
+    let Some(target) = target else { return };
+    let plan = cli::plan(target, &core.providers());
+    core.pending_open
+        .lock()
+        .expect("pending")
+        .insert("main".into(), plan.open);
+    if let Some(g) = plan.goto {
+        core.pending_goto
+            .lock()
+            .expect("pending")
+            .insert("main".into(), g);
+    }
 }
 
 pub fn run() {
@@ -71,16 +112,7 @@ pub fn run() {
         core.persist_modules();
     }
 
-    let cli_path = path_arg(
-        &std::env::args().collect::<Vec<_>>(),
-        &std::env::current_dir().unwrap_or_default(),
-    );
-    if let Some(p) = cli_path {
-        core.pending_open
-            .lock()
-            .expect("pending")
-            .insert("main".into(), p);
-    }
+    launch_target(&core);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -179,17 +211,4 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fennec");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn path_arg_skips_flags_and_resolves_relative() {
-        let cwd = Path::new("/work");
-        let args = vec!["fennec".into(), "--flag".into(), "Game".into()];
-        assert_eq!(path_arg(&args, cwd), Some(PathBuf::from("/work/Game")));
-        assert_eq!(path_arg(&["fennec".into()], cwd), None);
-    }
 }

@@ -10,4 +10,4 @@ pub use project::{
     Action, CommandSpec, Project, ProjectError, ProjectInfo, ProjectProvider, RunMode, Selection,
     TargetInfo, split_args,
 };
-pub use resolve::{Candidate, Resolution, resolve_open_path};
+pub use resolve::{Candidate, Resolution, find_project_dir, resolve_open_path};

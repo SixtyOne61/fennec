@@ -20,7 +20,7 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 
 ### Build, run and logs
 
-- **Open anything**: a `.uproject`, `.sln`, `.slnx`, `.csproj`, or just a folder (Fennec finds the project). Recent projects, drag and drop, `fennec <path>`, and **"Open with Fennec"** in the Windows Explorer folder menu.
+- **Open anything**: a `.uproject`, `.sln`, `.slnx`, `.csproj`, or just a folder (Fennec finds the project). Recent projects, drag and drop, `fennec <path>`, `fennec <file>:<line>[:<column>]` (or `--line <n>`) to open a file at a line in the running window, and **"Open with Fennec"** in the Windows Explorer folder menu.
 - **Build / Rebuild / Clean / Play / Stop** with configuration, platform and target selectors.
   - Unreal: UnrealBuildTool through `Build.bat`, editor or `-game`, engine found from the `.uproject` (launcher installs, source and custom installed builds).
   - .NET: `dotnet build / run / clean`, startup project picked among executables.

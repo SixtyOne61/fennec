@@ -1,7 +1,7 @@
 // User actions, shared by the toolbar, keyboard shortcuts and the palette.
 import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
-import { api, type Action, type Candidate, type Outcome } from "./ipc";
+import { api, type Action, type Candidate, type FileGoto, type Outcome } from "./ipc";
 import {
   canExplainFile,
   canExplainProblem,
@@ -18,6 +18,7 @@ import {
   canNavigateBack,
   canNavigateForward,
   closeViewerTab,
+  navigate,
   navigateBack,
   navigateForward,
   previousViewerTab,
@@ -50,6 +51,11 @@ export async function openPath(path: string) {
   } catch (e) {
     showError(e);
   }
+}
+
+/** `fennec <file>:<line>`: shows the file once a project (or folder) is open in this window. */
+export function openAt(g: FileGoto) {
+  if (app.project || app.plainRoot) navigate(g.path, g.line, g.column);
 }
 
 export async function openCandidate(c: Candidate, folder: string | null) {

@@ -44,6 +44,18 @@ impl Sessions {
         self.0.lock().expect("sessions").values().cloned().collect()
     }
 
+    /// Window whose project root holds `file`, if any.
+    pub fn window_for_file(&self, file: &Path) -> Option<String> {
+        let roots: Vec<(String, PathBuf)> = self
+            .0
+            .lock()
+            .expect("sessions")
+            .values()
+            .filter_map(|s| s.project_root().map(|r| (s.label.clone(), r)))
+            .collect();
+        crate::cli::window_for_file(&roots, file)
+    }
+
     /// Window already showing the project at `root`, if any.
     pub fn window_for_root(&self, root: &Path) -> Option<String> {
         let norm = |p: &Path| {
@@ -102,6 +114,7 @@ pub struct Bootstrap {
     modules: Vec<ModuleView>,
     recent: Vec<RecentProject>,
     pending_path: Option<PathBuf>,
+    pending_goto: Option<crate::cli::Goto>,
     context_menu: bool,
 }
 
@@ -117,6 +130,11 @@ pub fn bootstrap(window: WebviewWindow, core: Core) -> Bootstrap {
         recent: core.store.recent_projects(),
         pending_path: core
             .pending_open
+            .lock()
+            .expect("pending")
+            .remove(window.label()),
+        pending_goto: core
+            .pending_goto
             .lock()
             .expect("pending")
             .remove(window.label()),
