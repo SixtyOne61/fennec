@@ -146,7 +146,16 @@ export interface Bootstrap {
   modules: ModuleView[];
   recent: RecentProject[];
   pendingPath: string | null;
+  /** A file to show once `pendingPath` is open (`fennec <file>:<line>`). */
+  pendingGoto: FileGoto | null;
   contextMenu: boolean;
+}
+
+/** A file position asked from the command line; `line` and `column` start at 1. */
+export interface FileGoto {
+  path: string;
+  line: number | null;
+  column: number | null;
 }
 
 /** One console line; short keys match `events.rs`. */

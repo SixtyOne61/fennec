@@ -46,6 +46,9 @@ const SKIPPED_DIRS: &[&str] = &[
 
 const MAX_DEPTH: usize = 2;
 
+/// How many folders `find_project_dir` climbs.
+const MAX_UP: usize = 10;
+
 fn best(file: &Path, providers: &[Arc<dyn ProjectProvider>]) -> Option<Candidate> {
     providers
         .iter()
@@ -82,6 +85,16 @@ fn candidates_in(
     found.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.file.cmp(&b.file)));
     subdirs.sort();
     Ok((found, subdirs))
+}
+
+/// Nearest folder at or above the folder of `file` that holds a project file
+/// at its root (looks up at most `MAX_UP` levels, root files only).
+pub fn find_project_dir(file: &Path, providers: &[Arc<dyn ProjectProvider>]) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .take(MAX_UP)
+        .find(|dir| candidates_in(dir, providers).is_ok_and(|(found, _)| !found.is_empty()))
+        .map(Path::to_path_buf)
 }
 
 pub fn resolve_open_path(
@@ -241,5 +254,21 @@ mod tests {
         ));
         let md = touch(t.path(), "x.md");
         assert!(resolve_open_path(&md, &providers()).is_err());
+    }
+
+    #[test]
+    fn finds_the_project_folder_above_a_file() {
+        let t = tempfile::tempdir().unwrap();
+        touch(t.path(), "Game.uproject");
+        let cpp = touch(t.path(), "Source/Game/Private/a.cpp");
+        assert_eq!(
+            find_project_dir(&cpp, &providers()).as_deref(),
+            Some(t.path())
+        );
+        let other = tempfile::tempdir().unwrap();
+        let lone = touch(other.path(), "a.cpp");
+        // Nothing within reach holds a project (the temp folder's parents do not).
+        let found = find_project_dir(&lone, &providers());
+        assert_ne!(found.as_deref(), Some(t.path()));
     }
 }

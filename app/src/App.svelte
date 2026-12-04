@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import { onMount } from "svelte";
   import Palette from "./components/Palette.svelte";
   import Picker from "./components/Picker.svelte";
@@ -13,9 +14,9 @@
   import Toasts from "./components/Toasts.svelte";
   import Welcome from "./components/Welcome.svelte";
   import Workspace from "./components/Workspace.svelte";
-  import { openPath, runCommand } from "./lib/actions.svelte";
+  import { openAt, openPath, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
-  import { api } from "./lib/ipc";
+  import { api, type FileGoto } from "./lib/ipc";
   import { actionFor } from "./lib/keys";
   import { app, applyBootstrap, handleBatch, moduleEnabled, showError } from "./lib/state.svelte";
 
@@ -69,6 +70,10 @@
         if (moduleEnabled("ai")) void import("./lib/ai.svelte").then((m) => m.startAi());
         await api.subscribe(handleBatch);
         if (boot.pendingPath) await openPath(boot.pendingPath);
+        if (boot.pendingGoto) openAt(boot.pendingGoto);
+        // A later `fennec <file>:<line>` routed to this window.
+        // Listened on this window only: a global `listen` hears events sent to any window.
+        unlisten.push(await getCurrentWebviewWindow().listen<FileGoto>("open-at", (e) => openAt(e.payload)));
       } catch (e) {
         showError(e);
       }
