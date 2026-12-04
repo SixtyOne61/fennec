@@ -102,7 +102,7 @@ Added to `scripts/measure-perf.ps1` and `docs/performance.md`:
 
 ### Model
 
-- One LLM, chosen by the ticket 09 benchmark between a small MoE with its experts on the CPU (LFM2-8B-A1B or Granite-4.0-H-Tiny, ~1 B active parameters: almost no VRAM, ~5 GB RAM while loaded) and the dense Qwen3-4B (Q4_K_M, ~2.5 GB) placed on the GPU as far as free VRAM allows. Criteria: quality of French explanations on Powerz code, speed with the Unreal editor open, peak RAM and VRAM. Thinking mode off.
+- One LLM, chosen by the ticket 09 benchmark (2026-12-04): **Qwen3-4B-Instruct-2507** (Q4_K_M, 2.5 GB, Apache 2.0, dense, non-thinking by design), placed by `--fit` on the GPU as far as free VRAM allows. About 3.5 GB RAM and 4 GB VRAM while loaded, ~70 tokens/s with the Unreal editor open. The small MoE models (LFM2-8B-A1B, Granite-4.0-H-Tiny) were rejected on quality. Launch flags add `--cache-ram 0` (the default prompt cache would double the RAM) and `--reasoning off`.
 - Users who enabled AI in v0.7 are offered the LLM download on their first "Explain": a single button "Download the explanation model (size)", which checks the Explanations option.
 - Custom endpoint setting (OpenAI-compatible, `localhost` only, e.g. Ollama or LM Studio) for explanations only: when set, Fennec launches no LLM and downloads nothing for it. Semantic search always uses the pinned embedding model, since vectors depend on it.
 

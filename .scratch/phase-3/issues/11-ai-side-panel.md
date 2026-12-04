@@ -1,6 +1,6 @@
 # AI side panel
 
-Status: needs-triage
+Status: ready-for-agent
 Type: task
 Blocked by: 10
 
@@ -13,3 +13,7 @@ Spec: "Interface" (3b). Written ahead; reviewed when 3a ships.
 - Stop button during generation. A new request replaces the current answer. No history, nothing kept when the project closes.
 - States: model loading, generating, stopped, error with its reason.
 - Texts in en and fr. Frontend tests for the states and the link parsing.
+
+## Comments
+
+2026-12-04, triage: no change needed. Ready once 10 is resolved. Reuse the viewer's highlighting and the existing `file:line` opening, as the Problems view does.

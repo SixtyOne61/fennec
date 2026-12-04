@@ -64,8 +64,21 @@ pub const EMBEDDING_MODEL: Asset = Asset {
     needed_by: &[Feature::SemanticSearch],
 };
 
-/// Every pinned asset. The LLM joins in 3b.
-pub const ASSETS: &[Asset] = &[LLAMA_SERVER, EMBEDDING_MODEL];
+/// Qwen3-4B-Instruct-2507 Q4_K_M (Apache 2.0), the explanation model chosen
+/// by the ticket 09 benchmark. Non-thinking by design; placed on the GPU by
+/// `--fit` as far as free VRAM allows.
+pub const LLM_MODEL: Asset = Asset {
+    id: "llm-model",
+    file_name: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    size: 2_497_281_120,
+    kind: AssetKind::Model,
+    needed_by: &[Feature::Explanations],
+};
+
+/// Every pinned asset.
+pub const ASSETS: &[Asset] = &[LLAMA_SERVER, EMBEDDING_MODEL, LLM_MODEL];
 
 /// The assets needed by at least one of `features`, in download order.
 pub fn needed(assets: &'static [Asset], features: &[Feature]) -> Vec<&'static Asset> {
@@ -80,13 +93,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_server_is_shared_and_the_model_belongs_to_semantic_search() {
+    fn the_server_is_shared_and_each_model_belongs_to_its_option() {
         let ids = |f: &[Feature]| needed(ASSETS, f).iter().map(|a| a.id).collect::<Vec<_>>();
         assert_eq!(
             ids(&[Feature::SemanticSearch]),
             ["llama-server", "embedding-model"]
         );
-        assert_eq!(ids(&[Feature::Explanations]), ["llama-server"]);
+        assert_eq!(ids(&[Feature::Explanations]), ["llama-server", "llm-model"]);
         assert!(ids(&[]).is_empty());
     }
 
