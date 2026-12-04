@@ -36,6 +36,7 @@ fn wanted(features: &[Feature]) -> Wanted {
     Wanted {
         module: true,
         features: features.iter().copied().collect(),
+        external_explanations: false,
     }
 }
 
@@ -284,4 +285,42 @@ fn an_interrupted_extraction_is_redone() {
     wait(&i);
     assert!(i.status().features[0].ready);
     assert_eq!(fs::read(bin.join("llama-server.exe")).unwrap(), b"exe");
+}
+
+#[test]
+fn explanations_on_a_custom_endpoint_need_no_file() {
+    let options = |endpoint: &str| AiOptions {
+        semantic_search: false,
+        explanations: true,
+        custom_endpoint: endpoint.into(),
+        ..AiOptions::default()
+    };
+    // The pinned LLM: the option wants its files.
+    let own = Wanted::from_options(true, &options(""));
+    assert!(own.features.contains(&Feature::Explanations));
+    assert!(!own.external_explanations);
+    // A custom endpoint: nothing wanted, and the option reads as ready.
+    let custom = Wanted::from_options(true, &options("http://localhost:11434"));
+    assert!(custom.features.is_empty());
+    assert!(custom.external_explanations);
+    let server = TestServer::start();
+    let a = assets(&server, "b1", b"m");
+    let tmp = tempfile::tempdir().unwrap();
+    let (i, _) = installer(tmp.path(), a);
+    let status = feature_status(i.dir(), a, &custom);
+    let explanations = status
+        .iter()
+        .find(|s| s.feature == Feature::Explanations)
+        .unwrap();
+    assert!(explanations.wanted && explanations.ready);
+    assert_eq!((explanations.to_download, explanations.frees), (0, 0));
+    // Module off: nothing is external.
+    let off = Wanted::from_options(false, &options("http://localhost:11434"));
+    assert!(!off.external_explanations);
+    // The files of an unused LLM are cleaned up.
+    let dir = i.dir();
+    fs::create_dir_all(dir.models()).unwrap();
+    fs::write(dir.models().join("old-llm.gguf"), b"x").unwrap();
+    assert!(cleanup(dir, a, &custom).is_empty());
+    assert!(!dir.models().join("old-llm.gguf").exists());
 }

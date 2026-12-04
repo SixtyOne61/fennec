@@ -1,6 +1,7 @@
 //! A stand-in for `llama-server` in the runtime tests. Its behavior comes
 //! from the content of the "model" file (`-m`): `ok`, `fail` (exits during
-//! load), `crash_on_embed`, `never_ready`. It writes its command line next
+//! load), `crash_on_embed`, `never_ready`, `slow_chat` (streams a token every
+//! 20 ms until the client leaves), `chat_error` (HTTP 500). It writes its command line next
 //! to the model (`<model>.args`) and checks the key read from
 //! `--api-key-file`.
 
@@ -59,6 +60,10 @@ fn main() {
         }
         let mut body = vec![0; length];
         let _ = reader.read_exact(&mut body);
+        if line.starts_with("POST /v1/chat/completions") {
+            chat(&mut stream, mode, &model, &auth, &body);
+            continue;
+        }
         let loading = mode == "never_ready" || started.elapsed() < Duration::from_millis(300);
         let (status, reply) = if line.starts_with("GET /health") {
             if loading {
@@ -94,4 +99,63 @@ fn main() {
             reply.len()
         );
     }
+}
+
+/// `POST /v1/chat/completions`: the request is kept next to the model
+/// (`<model>.chatbody`), and what happened to the stream is appended to
+/// `<model>.chat` (`auth=yes|no`, `closed` when the client left).
+fn chat(stream: &mut std::net::TcpStream, mode: &str, model: &str, auth: &str, body: &[u8]) {
+    use std::io::Write as _;
+    let log = |line: &str| {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(format!("{model}.chat"))
+            .unwrap();
+        writeln!(f, "{line}").unwrap();
+    };
+    std::fs::write(format!("{model}.chatbody"), body).unwrap();
+    log(&format!(
+        "auth={}",
+        if auth.is_empty() { "no" } else { "yes" }
+    ));
+    if mode == "chat_error" {
+        let reply = r#"{"error":{"message":"model not found"}}"#;
+        let _ = write!(
+            stream,
+            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        return;
+    }
+    let event = |text: &str| {
+        format!(
+            "data: {}\n\n",
+            serde_json::json!({ "choices": [{ "delta": { "content": text } }] })
+        )
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+    );
+    // Thinking is never shown: this one must not reach the caller.
+    let _ = write!(
+        stream,
+        "data: {}\n\n",
+        serde_json::json!({ "choices": [{ "delta": { "reasoning_content": "hmm" } }] })
+    );
+    if mode == "slow_chat" {
+        loop {
+            std::thread::sleep(Duration::from_millis(20));
+            if stream.write_all(event("tok ").as_bytes()).is_err() || stream.flush().is_err() {
+                log("closed");
+                return;
+            }
+        }
+    }
+    for t in ["Hel", "lo ", "world"] {
+        let _ = stream.write_all(event(t).as_bytes());
+        let _ = stream.flush();
+    }
+    let _ = stream.write_all(b"data: [DONE]\n\n");
 }

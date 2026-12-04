@@ -1,0 +1,454 @@
+//! What the model is shown (spec, "What can be explained"): the code to
+//! explain plus what the index knows around it, within the context budget.
+//!
+//! - a symbol: its body, then the declarations of the types and functions it
+//!   uses;
+//! - a file: its outline, then the start of the file;
+//! - an error: the message, about 40 lines around its location, then the
+//!   declarations of the symbols it names.
+//!
+//! Lines are numbered (`87: code`) so the answer can cite `file:line`.
+
+use fennec_index::{Symbol, SymbolHit, SymbolKind};
+use regex::Regex;
+use serde::Serialize;
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+/// The context budget of an explanation, in tokens (spec).
+pub const CONTEXT_TOKENS: usize = 8_000;
+/// Source code costs about one token per three characters; the budget is
+/// kept in characters so no tokenizer is needed.
+const CHARS_PER_TOKEN: usize = 3;
+pub const CONTEXT_CHARS: usize = CONTEXT_TOKENS * CHARS_PER_TOKEN;
+
+/// Share of the budget a symbol's body can take: the rest is for the
+/// declarations it uses.
+const BODY_SHARE: usize = 75;
+/// Declarations added to a symbol or an error, and the lines of each.
+const MAX_DECLARATIONS: usize = 8;
+const DECLARATION_LINES: u32 = 14;
+/// Identifiers looked up in the index for one explanation.
+const MAX_LOOKUPS: usize = 60;
+/// Lines each side of an error's location.
+const ERROR_WINDOW: u32 = 20;
+/// Definitions listed in the outline of a file.
+const MAX_OUTLINE: usize = 80;
+/// The longest error message kept, in characters.
+const MAX_MESSAGE_CHARS: usize = 4_000;
+
+/// What the project and its index give to the builders.
+pub trait CodeSource {
+    /// The text of a project file (relative path, `/`-separated).
+    fn read(&self, file: &str) -> Option<String>;
+    fn symbols_in_file(&self, file: &str) -> Vec<Symbol>;
+    /// Every symbol called exactly `name`.
+    fn symbols_named(&self, name: &str) -> Vec<SymbolHit>;
+    /// The project file a path written in a message points at (absolute,
+    /// or relative to some folder of the project); `None` when it is not
+    /// one of the project's files.
+    fn resolve(&self, path: &str) -> Option<String>;
+}
+
+/// What to explain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The definition at `line` of `file` (the cursor, or a click in the
+    /// outline): the innermost one that holds it.
+    Symbol {
+        file: String,
+        line: u32,
+    },
+    File {
+        file: String,
+    },
+    /// An error or a log line, as text.
+    Error {
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TargetKind {
+    Symbol,
+    File,
+    Error,
+}
+
+/// The context of one explanation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    pub kind: TargetKind,
+    /// What is being explained, for the panel's header: a qualified name, a
+    /// path, the first line of an error.
+    pub title: String,
+    /// The code and declarations shown to the model, within the budget.
+    pub text: String,
+    /// Something was cut to fit the budget.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ContextError {
+    #[error("{0}: no such file in the project")]
+    NoFile(String),
+    #[error("no definition at {file}:{line}")]
+    NoSymbol { file: String, line: u32 },
+    #[error("nothing to explain")]
+    Empty,
+}
+
+pub fn build(source: &dyn CodeSource, target: &Target) -> Result<Context, ContextError> {
+    match target {
+        Target::Symbol { file, line } => symbol_context(source, file, *line),
+        Target::File { file } => file_context(source, file),
+        Target::Error { message } => error_context(source, message),
+    }
+}
+
+/// What is left of the budget, in characters.
+struct Budget {
+    left: usize,
+    truncated: bool,
+}
+
+impl Budget {
+    fn new() -> Self {
+        Self {
+            left: CONTEXT_CHARS,
+            truncated: false,
+        }
+    }
+
+    /// `text` cut at a line boundary to fit `limit` characters (and the
+    /// budget); spends what it keeps.
+    fn take(&mut self, text: &str, limit: usize) -> String {
+        let limit = limit.min(self.left);
+        let kept = fit(text, limit);
+        if kept.len() < text.len() {
+            self.truncated = true;
+        }
+        self.left -= kept.chars().count();
+        kept
+    }
+}
+
+/// The longest run of whole lines of `text` within `limit` characters (a
+/// first line longer than that is cut).
+fn fit(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for line in text.split_inclusive('\n') {
+        let n = line.chars().count();
+        if used + n > limit {
+            if out.is_empty() {
+                out = line.chars().take(limit).collect();
+            }
+            break;
+        }
+        out.push_str(line);
+        used += n;
+    }
+    out.trim_end_matches('\n').to_string()
+}
+
+/// `text` lines `first..=last` (1-based, clamped), each as `N: line`.
+fn numbered(text: &str, first: u32, last: u32) -> String {
+    let first = first.max(1);
+    text.lines()
+        .enumerate()
+        .map(|(i, l)| (i as u32 + 1, l))
+        .filter(|(n, _)| (first..=last).contains(n))
+        .map(|(n, l)| format!("{n}: {}", l.trim_end_matches('\r')))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_callable_or_type(kind: SymbolKind) -> bool {
+    matches!(
+        kind,
+        SymbolKind::Class
+            | SymbolKind::Struct
+            | SymbolKind::Union
+            | SymbolKind::Enum
+            | SymbolKind::Function
+            | SymbolKind::Method
+            | SymbolKind::Interface
+            | SymbolKind::Typedef
+            | SymbolKind::Macro
+    )
+}
+
+fn symbol_context(source: &dyn CodeSource, file: &str, line: u32) -> Result<Context, ContextError> {
+    let text = source
+        .read(file)
+        .ok_or_else(|| ContextError::NoFile(file.to_string()))?;
+    let symbol = source
+        .symbols_in_file(file)
+        .into_iter()
+        .filter(|s| s.is_definition && is_callable_or_type(s.kind))
+        .filter(|s| s.line <= line && line <= s.end_line)
+        .min_by_key(|s| s.end_line - s.line)
+        .ok_or(ContextError::NoSymbol {
+            file: file.to_string(),
+            line,
+        })?;
+    let mut budget = Budget::new();
+    let mut out = format!(
+        "Symbol: {} ({}), {file}:{}-{}\n\n",
+        symbol.qualified_name,
+        symbol.kind.as_str(),
+        symbol.line,
+        symbol.end_line
+    );
+    budget.left = budget.left.saturating_sub(out.chars().count());
+    let body = numbered(&text, symbol.line, symbol.end_line);
+    out.push_str(&budget.take(&body, CONTEXT_CHARS * BODY_SHARE / 100));
+    let declarations = declarations(source, &body, &[&symbol.name], Some(file), &mut budget);
+    if !declarations.is_empty() {
+        out.push_str("\n\nDeclarations of the types and functions it uses:\n\n");
+        out.push_str(&declarations);
+    }
+    Ok(Context {
+        kind: TargetKind::Symbol,
+        title: symbol.qualified_name,
+        text: out,
+        truncated: budget.truncated,
+    })
+}
+
+fn file_context(source: &dyn CodeSource, file: &str) -> Result<Context, ContextError> {
+    let text = source
+        .read(file)
+        .ok_or_else(|| ContextError::NoFile(file.to_string()))?;
+    let total = text.lines().count() as u32;
+    let mut budget = Budget::new();
+    let mut out = format!("File: {file} ({total} lines)\n\n");
+    budget.left = budget.left.saturating_sub(out.chars().count());
+    let outline: Vec<String> = source
+        .symbols_in_file(file)
+        .into_iter()
+        .filter(|s| s.is_definition && is_callable_or_type(s.kind))
+        .take(MAX_OUTLINE)
+        .map(|s| format!("{} {} (line {})", s.kind.as_str(), s.qualified_name, s.line))
+        .collect();
+    if !outline.is_empty() {
+        // The outline is at most a third of the budget: the code matters more.
+        let outline = budget.take(&outline.join("\n"), CONTEXT_CHARS / 3);
+        out.push_str("Outline:\n");
+        out.push_str(&outline);
+        out.push_str("\n\n");
+    }
+    out.push_str("Start of the file:\n");
+    let start = numbered(&text, 1, total);
+    out.push_str(&budget.take(&start, usize::MAX));
+    Ok(Context {
+        kind: TargetKind::File,
+        title: file.to_string(),
+        text: out,
+        truncated: budget.truncated,
+    })
+}
+
+fn error_context(source: &dyn CodeSource, message: &str) -> Result<Context, ContextError> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(ContextError::Empty);
+    }
+    let message: String = message.chars().take(MAX_MESSAGE_CHARS).collect();
+    let mut budget = Budget::new();
+    let mut out = format!("Error:\n{message}\n");
+    budget.left = budget.left.saturating_sub(out.chars().count());
+    let mut skip_file = None;
+    if let Some((file, line)) = locate(source, &message)
+        && let Some(text) = source.read(&file)
+    {
+        let around = numbered(
+            &text,
+            line.saturating_sub(ERROR_WINDOW),
+            line + ERROR_WINDOW,
+        );
+        out.push_str(&format!("\nCode around {file}:{line}:\n"));
+        out.push_str(&budget.take(&around, CONTEXT_CHARS * BODY_SHARE / 100));
+        out.push('\n');
+        skip_file = Some(file);
+    }
+    let declarations = declarations(source, &message, &[], skip_file.as_deref(), &mut budget);
+    if !declarations.is_empty() {
+        out.push_str("\nDeclarations of the symbols it names:\n\n");
+        out.push_str(&declarations);
+    }
+    let title: String = message
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(100)
+        .collect();
+    Ok(Context {
+        kind: TargetKind::Error,
+        title,
+        text: out.trim_end().to_string(),
+        truncated: budget.truncated,
+    })
+}
+
+static AT_PAREN: LazyLock<Regex> = LazyLock::new(|| {
+    // MSVC and the C# compiler: `path(12)`, `path(12,5)`.
+    Regex::new(
+        r#"((?:[A-Za-z]:)?[^\s()\[\]:*?"<>|]+\.(?:cpp|hpp|cc|c|h|inl|cs))\((\d+)(?:,\d+)?\)"#,
+    )
+    .expect("regex")
+});
+static AT_COLON: LazyLock<Regex> = LazyLock::new(|| {
+    // Clang, gcc, UBT and stack traces: `path:12`.
+    Regex::new(r#"((?:[A-Za-z]:)?[^\s()\[\]:*?"<>|]+\.(?:cpp|hpp|cc|c|h|inl|cs)):(\d+)"#)
+        .expect("regex")
+});
+static UE_ENSURE: LazyLock<Regex> = LazyLock::new(|| {
+    // Unreal: `[File:D:\Powerz\Source\X.cpp] [Line: 42]` (the path may hold spaces).
+    Regex::new(r"\[File:([^\]]+)\]\s*\[Line:\s*(\d+)\]").expect("regex")
+});
+
+/// The first project file and line a message points at.
+fn locate(source: &dyn CodeSource, message: &str) -> Option<(String, u32)> {
+    for re in [&*UE_ENSURE, &*AT_PAREN, &*AT_COLON] {
+        for c in re.captures_iter(message) {
+            let line: u32 = c[2].parse().ok()?;
+            if line == 0 {
+                continue;
+            }
+            if let Some(file) = source.resolve(c[1].trim()) {
+                return Some((file, line));
+            }
+        }
+    }
+    None
+}
+
+/// Words that start like a symbol but are not looked up.
+const NOT_SYMBOLS: &[&str] = &[
+    "Source",
+    "Error",
+    "Warning",
+    "Script",
+    "Stack",
+    "Callstack",
+    "Function",
+    "Line",
+    "File",
+    "None",
+    "Msg",
+    "Failed",
+    "Ensure",
+    "Condition",
+    "Fatal",
+    "Assertion",
+    "Unrecognized",
+    "Accessed",
+    "Type",
+    "String",
+    "Class",
+    "Struct",
+    "True",
+    "False",
+    "Super",
+    "Return",
+];
+
+/// Identifiers that can name a symbol, in order of first appearance: at
+/// least four characters, starting with a capital (Unreal's naming).
+fn identifiers(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        let first = word.chars().next();
+        if word.len() < 4
+            || !first.is_some_and(|c| c.is_ascii_uppercase())
+            || NOT_SYMBOLS.contains(&word)
+            || word
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit())
+                && word.len() < 6
+        {
+            continue;
+        }
+        if seen.insert(word) {
+            out.push(word.to_string());
+            if out.len() >= MAX_LOOKUPS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn is_header(file: &str) -> bool {
+    matches!(
+        file.rsplit('.')
+            .next()
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("h" | "hpp" | "hh" | "inl")
+    )
+}
+
+/// The declarations of the symbols `text` names, found through the index:
+/// the project's, header first, at most [`DECLARATION_LINES`] lines each.
+/// `skip_names` and `skip_file` leave out what is already shown.
+fn declarations(
+    source: &dyn CodeSource,
+    text: &str,
+    skip_names: &[&str],
+    skip_file: Option<&str>,
+    budget: &mut Budget,
+) -> String {
+    let mut shown: HashSet<(String, u32)> = HashSet::new();
+    let mut parts = Vec::new();
+    for id in identifiers(text) {
+        if parts.len() >= MAX_DECLARATIONS || budget.left < 200 {
+            break;
+        }
+        if skip_names.contains(&id.as_str()) {
+            continue;
+        }
+        let hits: Vec<SymbolHit> = source
+            .symbols_named(&id)
+            .into_iter()
+            .filter(|h| !h.engine && is_callable_or_type(h.symbol.kind))
+            .filter(|h| Some(h.file.as_str()) != skip_file)
+            .collect();
+        // A header first (the declaration), then a definition.
+        let best = hits
+            .iter()
+            .min_by_key(|h| (!is_header(&h.file), !h.symbol.is_definition, h.symbol.line));
+        let Some(hit) = best else { continue };
+        if !shown.insert((hit.file.clone(), hit.symbol.line)) {
+            continue;
+        }
+        let Some(file_text) = source.read(&hit.file) else {
+            continue;
+        };
+        let last = hit
+            .symbol
+            .end_line
+            .min(hit.symbol.line + DECLARATION_LINES - 1);
+        let code = numbered(&file_text, hit.symbol.line, last);
+        let part = format!("// {}\n{code}", hit.file);
+        let kept = budget.take(&part, usize::MAX);
+        if kept.is_empty() {
+            break;
+        }
+        parts.push(kept);
+    }
+    parts.join("\n\n")
+}
+
+#[cfg(test)]
+#[path = "context_tests.rs"]
+mod tests;

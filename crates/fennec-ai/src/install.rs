@@ -24,6 +24,9 @@ use std::time::{Duration, Instant};
 pub struct Wanted {
     pub module: bool,
     pub features: BTreeSet<Feature>,
+    /// Explanations are checked but go to a custom endpoint: nothing to
+    /// download for them, so they are not in `features`.
+    pub external_explanations: bool,
 }
 
 impl Wanted {
@@ -33,13 +36,16 @@ impl Wanted {
             if options.semantic_search {
                 features.insert(Feature::SemanticSearch);
             }
-            if options.explanations {
+            if options.explanations && options.custom_endpoint.is_empty() {
                 features.insert(Feature::Explanations);
             }
         }
         Self {
             module: module_enabled,
             features,
+            external_explanations: module_enabled
+                && options.explanations
+                && !options.custom_endpoint.is_empty(),
         }
     }
 
@@ -378,6 +384,16 @@ pub fn feature_status(dir: &AiDir, assets: &[Asset], wanted: &Wanted) -> Vec<Fea
                 .iter()
                 .filter(|a| a.needed_by.contains(&feature))
                 .collect();
+            if feature == Feature::Explanations && wanted.external_explanations {
+                // Checked and served by the custom endpoint: nothing to fetch.
+                return FeatureStatus {
+                    feature,
+                    wanted: true,
+                    ready: true,
+                    frees: 0,
+                    to_download: 0,
+                };
+            }
             let is_wanted = wanted.features.contains(&feature);
             let others: Vec<Feature> = wanted
                 .features

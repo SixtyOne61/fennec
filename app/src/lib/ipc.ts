@@ -204,8 +204,34 @@ export interface AiInstallStatus {
 
 /** State of an AI server (`ai-runtime` events). */
 export type AiRuntimeState =
-  | { role: "embeddings"; state: "stopped" | "loading" | "ready" }
-  | { role: "embeddings"; state: "failed"; reason: string };
+  | { role: "embeddings" | "llm"; state: "stopped" | "loading" | "ready" }
+  | { role: "embeddings" | "llm"; state: "failed"; reason: string };
+
+/** What to explain (`explain`): the definition at `line` (from 1) of a project file, a whole file, or an error as text. */
+export type ExplainTarget =
+  | { kind: "symbol"; file: string; line: number }
+  | { kind: "file"; file: string }
+  | { kind: "error"; message: string };
+
+/**
+ * An `ai-explain` event: the answer of `explain`, tagged with the `id` the
+ * window gave (ignore the events of an older id).
+ *
+ * `error.code`: `explanationsOff` (offer "Download the explanation model"),
+ * `notInstalled` (the model is still downloading), `noContext` (nothing to
+ * explain there), `invalidEndpoint`, `failed`.
+ */
+export type ExplainEvent =
+  | { event: "started"; id: number; kind: "symbol" | "file" | "error"; title: string; truncated: boolean }
+  | { event: "token"; id: number; text: string }
+  | { event: "done"; id: number }
+  | { event: "cancelled"; id: number }
+  | {
+      event: "error";
+      id: number;
+      code: "explanationsOff" | "notInstalled" | "noContext" | "invalidEndpoint" | "failed";
+      message: string;
+    };
 
 /** Progress of the symbol index (`index_status`, `indexStatus` events). */
 export interface IndexStatus {
@@ -436,6 +462,10 @@ export const api = {
     runtimeStatus: () => invoke<AiRuntimeState>("ai_runtime_status"),
     /** Kills the llama-server processes Fennec started (frees RAM and VRAM). */
     stopServers: () => invoke<void>("ai_stop_servers"),
+    /** Explains `target` in `lang` (`fr` or `en`); the answer streams as `ai-explain` events. A new request cancels the one before it. */
+    explain: (id: number, target: ExplainTarget, lang: string) => invoke<void>("explain", { id, target, lang }),
+    /** Stops the answer being generated. */
+    explainCancel: () => invoke<void>("explain_cancel"),
   },
   unreal: {
     openAsset: (asset: string) => invoke<void>("unreal_open_asset", { asset }),

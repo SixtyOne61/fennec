@@ -150,6 +150,8 @@ pub fn run() {
             commands::semantic_prepare,
             commands::semantic_rebuild,
             commands::semantic_cancel,
+            commands::explain,
+            commands::explain_cancel,
             commands::index_definitions,
             commands::index_local_declaration,
             commands::index_resolve_include,

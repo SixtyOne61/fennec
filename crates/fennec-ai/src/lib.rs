@@ -12,6 +12,7 @@
 pub mod assets;
 pub mod chunks;
 mod download;
+pub mod explain;
 mod install;
 mod layout;
 mod module;
@@ -28,6 +29,6 @@ pub use layout::AiDir;
 pub use module::{AiModule, AiOptions, MODULE_ID, options_from, settings};
 pub use pipeline::{EmbeddingPipeline, SearchError, SemanticHit, SemanticState, SemanticStatus};
 pub use runtime::{
-    Endpoint, ModelServer, Role, RuntimeError, ServerEvent, ServerOptions, ServerState,
-    clear_stale_keys, is_notable, server_args,
+    Endpoint, ModelServer, RequestGuard, Role, RuntimeError, ServerEvent, ServerOptions,
+    ServerState, clear_stale_keys, is_notable, server_args,
 };

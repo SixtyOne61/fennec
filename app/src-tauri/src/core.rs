@@ -38,6 +38,12 @@ pub struct AppCore {
     pub ai: fennec_ai::Installer,
     /// The embedding `llama-server`, launched by the first request.
     pub ai_embeddings: fennec_ai::ModelServer,
+    /// The explanation `llama-server`, launched by the first explanation
+    /// (unused with a custom endpoint).
+    pub ai_llm: fennec_ai::ModelServer,
+    /// The explanation being generated: its id (chosen by the window) and
+    /// its cancel. One answer at a time: a new request cancels it.
+    pub explanation: Mutex<Option<(u64, fennec_ai::explain::CancelToken)>>,
 }
 
 impl AppCore {
@@ -66,6 +72,8 @@ impl AppCore {
             pending_open: Mutex::new(HashMap::new()),
             ai: new_ai_installer(),
             ai_embeddings: new_embedding_server(),
+            ai_llm: new_llm_server(),
+            explanation: Mutex::new(None),
         };
         // Key files left by a Fennec that did not exit cleanly.
         fennec_ai::clear_stale_keys(core.ai.dir());
@@ -100,6 +108,16 @@ impl AppCore {
             .store(on, Ordering::Relaxed);
     }
 
+    /// The `ai` module's settings, typed.
+    pub fn ai_options(&self) -> fennec_ai::AiOptions {
+        self.registry
+            .lock()
+            .expect("registry")
+            .settings(fennec_ai::MODULE_ID)
+            .map(fennec_ai::options_from)
+            .unwrap_or_default()
+    }
+
     /// What the `ai` module and its options ask for.
     pub fn ai_wanted(&self) -> fennec_ai::Wanted {
         let registry = self.registry.lock().expect("registry");
@@ -122,21 +140,17 @@ impl AppCore {
     /// VRAM margin at the next launch; stops a server whose option is off.
     /// Its files are deleted once it has exited (`ServerEvent::Exited`).
     pub fn sync_ai_runtime(&self) {
-        let options = self
-            .registry
-            .lock()
-            .expect("registry")
-            .settings(fennec_ai::MODULE_ID)
-            .map(fennec_ai::options_from)
-            .unwrap_or_default();
-        self.ai_embeddings
-            .set_options(fennec_ai::ServerOptions::from_settings(&options));
-        if !self
-            .ai_wanted()
-            .features
-            .contains(&fennec_ai::Feature::SemanticSearch)
-        {
+        let options = self.ai_options();
+        let server_options = fennec_ai::ServerOptions::from_settings(&options);
+        self.ai_embeddings.set_options(server_options);
+        self.ai_llm.set_options(server_options);
+        let wanted = self.ai_wanted();
+        if !wanted.features.contains(&fennec_ai::Feature::SemanticSearch) {
             self.ai_embeddings.stop();
+        }
+        // Off, or served by a custom endpoint: no local LLM.
+        if !wanted.features.contains(&fennec_ai::Feature::Explanations) {
+            self.ai_llm.stop();
         }
     }
 
@@ -152,6 +166,7 @@ impl AppCore {
     /// Stops every AI server (no project open any more, or the user asked).
     pub fn stop_ai_servers(&self) {
         self.ai_embeddings.stop();
+        self.ai_llm.stop();
     }
 
     /// Starts editor discovery on first use. `None` if the port is unavailable;
@@ -212,27 +227,36 @@ pub struct AiRuntimeEvent {
     state: fennec_ai::ServerState,
 }
 
-fn new_embedding_server() -> fennec_ai::ModelServer {
-    let dir = fennec_ai::AiDir::system().unwrap_or_else(|| {
+fn ai_dir() -> fennec_ai::AiDir {
+    fennec_ai::AiDir::system().unwrap_or_else(|| {
         fennec_ai::AiDir::new(std::env::temp_dir().join("Fennec").join("ai"))
-    });
-    fennec_ai::ModelServer::embeddings(dir, fennec_ai::ServerOptions::default(), |event| {
-        match event {
-            fennec_ai::ServerEvent::Log(role, line) => eprintln!("[llama-server {}] {line}", role.name()),
-            fennec_ai::ServerEvent::State(role, state) => {
-                if let Some(handle) = APP_HANDLE.get() {
-                    let _ = handle.emit(AI_RUNTIME_EVENT, AiRuntimeEvent { role, state });
-                }
-            }
-            // Files it held (an option unchecked meanwhile) can go now.
-            fennec_ai::ServerEvent::Exited(_) => {
-                if let Some(handle) = APP_HANDLE.get() {
-                    use tauri::Manager;
-                    handle.state::<Arc<AppCore>>().sync_ai(false);
-                }
+    })
+}
+
+fn new_embedding_server() -> fennec_ai::ModelServer {
+    fennec_ai::ModelServer::embeddings(ai_dir(), fennec_ai::ServerOptions::default(), on_ai_event)
+}
+
+fn new_llm_server() -> fennec_ai::ModelServer {
+    fennec_ai::ModelServer::llm(ai_dir(), fennec_ai::ServerOptions::default(), on_ai_event)
+}
+
+fn on_ai_event(event: fennec_ai::ServerEvent) {
+    match event {
+        fennec_ai::ServerEvent::Log(role, line) => eprintln!("[llama-server {}] {line}", role.name()),
+        fennec_ai::ServerEvent::State(role, state) => {
+            if let Some(handle) = APP_HANDLE.get() {
+                let _ = handle.emit(AI_RUNTIME_EVENT, AiRuntimeEvent { role, state });
             }
         }
-    })
+        // Files it held (an option unchecked meanwhile) can go now.
+        fennec_ai::ServerEvent::Exited(_) => {
+            if let Some(handle) = APP_HANDLE.get() {
+                use tauri::Manager;
+                handle.state::<Arc<AppCore>>().sync_ai(false);
+            }
+        }
+    }
 }
 
 /// Editor discovery, started lazily, with a back-off after a failure.

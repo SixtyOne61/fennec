@@ -10,8 +10,13 @@ pub const MODULE_ID: &str = "ai";
 pub mod settings {
     /// Semantic search (3a): checking it downloads the embedding model.
     pub const SEMANTIC_SEARCH: &str = "semantic_search";
-    /// Explanations (3b): hidden until 3b ships.
+    /// Explanations (3b): checking it downloads the LLM.
     pub const EXPLANATIONS: &str = "explanations";
+    /// An OpenAI-compatible server on this machine (Ollama, LM Studio) used
+    /// for explanations instead of the pinned LLM; empty = the pinned LLM.
+    pub const CUSTOM_ENDPOINT: &str = "custom_endpoint";
+    /// The model name sent to the custom endpoint (Ollama needs one).
+    pub const CUSTOM_ENDPOINT_MODEL: &str = "custom_endpoint_model";
     /// Minutes without a request before a model is unloaded; 0 = never.
     pub const IDLE_UNLOAD_MINUTES: &str = "idle_unload_minutes";
     /// VRAM left free for other programs (the Unreal editor) when a model
@@ -46,9 +51,23 @@ impl Module for AiModule {
             },
             SettingField {
                 key: settings::EXPLANATIONS,
-                hidden: true,
+                hidden: false,
                 kind: SettingKind::Bool {
                     default: defaults.explanations,
+                },
+            },
+            SettingField {
+                key: settings::CUSTOM_ENDPOINT,
+                hidden: false,
+                kind: SettingKind::Text {
+                    default: String::new(),
+                },
+            },
+            SettingField {
+                key: settings::CUSTOM_ENDPOINT_MODEL,
+                hidden: false,
+                kind: SettingKind::Text {
+                    default: String::new(),
                 },
             },
             SettingField {
@@ -78,6 +97,9 @@ impl Module for AiModule {
 pub struct AiOptions {
     pub semantic_search: bool,
     pub explanations: bool,
+    /// As typed; see [`crate::explain::CustomEndpoint::parse`].
+    pub custom_endpoint: String,
+    pub custom_endpoint_model: String,
     pub idle_unload_minutes: u32,
     pub vram_margin_mb: u32,
 }
@@ -89,6 +111,8 @@ impl Default for AiOptions {
         Self {
             semantic_search: true,
             explanations: false,
+            custom_endpoint: String::new(),
+            custom_endpoint_model: String::new(),
             idle_unload_minutes: 5,
             vram_margin_mb: 1536,
         }
@@ -100,6 +124,14 @@ impl Default for AiOptions {
 pub fn options_from(values: &Map<String, Value>) -> AiOptions {
     let d = AiOptions::default();
     let flag = |key, default| values.get(key).and_then(Value::as_bool).unwrap_or(default);
+    let text = |key: &str| {
+        values
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
     let int = |key, default: u32| {
         values
             .get(key)
@@ -110,6 +142,8 @@ pub fn options_from(values: &Map<String, Value>) -> AiOptions {
     AiOptions {
         semantic_search: flag(settings::SEMANTIC_SEARCH, d.semantic_search),
         explanations: flag(settings::EXPLANATIONS, d.explanations),
+        custom_endpoint: text(settings::CUSTOM_ENDPOINT),
+        custom_endpoint_model: text(settings::CUSTOM_ENDPOINT_MODEL),
         idle_unload_minutes: int(settings::IDLE_UNLOAD_MINUTES, d.idle_unload_minutes),
         vram_margin_mb: int(settings::VRAM_MARGIN_MB, d.vram_margin_mb),
     }
@@ -181,6 +215,8 @@ mod tests {
             AiOptions {
                 semantic_search: true,
                 explanations: false,
+                custom_endpoint: String::new(),
+                custom_endpoint_model: String::new(),
                 idle_unload_minutes: 5,
                 vram_margin_mb: 1536
             }
@@ -216,15 +252,27 @@ mod tests {
     }
 
     #[test]
-    fn explanations_are_hidden_until_3b() {
+    fn every_setting_is_shown_and_the_endpoint_is_trimmed_text() {
         let schema = AiModule.settings_schema();
         let shown: Vec<_> = schema.iter().filter(|f| !f.hidden).map(|f| f.key).collect();
         assert_eq!(
             shown,
-            ["semantic_search", "idle_unload_minutes", "vram_margin_mb"]
+            [
+                "semantic_search",
+                "explanations",
+                "custom_endpoint",
+                "custom_endpoint_model",
+                "idle_unload_minutes",
+                "vram_margin_mb"
+            ]
         );
-        let json = serde_json::to_value(&schema).unwrap();
-        assert_eq!(json[1]["hidden"], json!(true));
-        assert!(json[0].get("hidden").is_none());
+        let mut r = registry();
+        r.set_setting("ai", "custom_endpoint", json!("  http://localhost:11434  "))
+            .unwrap();
+        r.set_setting("ai", "custom_endpoint_model", json!("qwen3:4b"))
+            .unwrap();
+        let o = options_from(r.settings("ai").unwrap());
+        assert_eq!(o.custom_endpoint, "http://localhost:11434");
+        assert_eq!(o.custom_endpoint_model, "qwen3:4b");
     }
 }

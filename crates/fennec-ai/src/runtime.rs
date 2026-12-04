@@ -27,12 +27,15 @@ use std::time::{Duration, Instant};
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Embeddings,
+    /// The explanation model (3b).
+    Llm,
 }
 
 impl Role {
     pub fn name(self) -> &'static str {
         match self {
             Role::Embeddings => "embeddings",
+            Role::Llm => "llm",
         }
     }
 
@@ -53,6 +56,19 @@ impl Role {
                 "2048",
                 "-c",
                 "4096",
+            ],
+            // One answer at a time; a context of the 8k token budget plus
+            // the answer; thinking off; no prompt cache (it would keep up
+            // to 8 GB of RAM, and no history is kept): ticket 09.
+            Role::Llm => &[
+                "--parallel",
+                "1",
+                "-c",
+                "10240",
+                "--reasoning",
+                "off",
+                "--cache-ram",
+                "0",
             ],
         }
     }
@@ -249,8 +265,38 @@ impl ModelServer {
         )
     }
 
+    /// The explanation server of the pinned build and model in `dir`.
+    pub fn llm(
+        dir: AiDir,
+        options: ServerOptions,
+        on_event: impl Fn(ServerEvent) + Send + Sync + 'static,
+    ) -> Self {
+        let locate_dir = dir.clone();
+        Self::new(
+            Role::Llm,
+            dir,
+            move || {
+                let exe = locate_dir.server_exe(&crate::LLAMA_SERVER)?;
+                let model = &crate::LLM_MODEL;
+                locate_dir
+                    .is_installed(model)
+                    .then(|| (exe, locate_dir.installed_path(model)))
+            },
+            options,
+            on_event,
+        )
+    }
+
     pub fn role(&self) -> Role {
         self.0.role
+    }
+
+    /// Marks a request in flight, for one that does not go through
+    /// [`ModelServer::post`] (a stream): the idle unload waits for it, and
+    /// its end counts as a use.
+    pub fn request_guard(&self) -> RequestGuard {
+        self.0.in_flight.fetch_add(1, Ordering::SeqCst);
+        RequestGuard(self.0.clone())
     }
 
     pub fn set_options(&self, options: ServerOptions) {
@@ -390,6 +436,18 @@ impl ModelServer {
         if let Some(r) = self.0.running.lock().expect("server").as_mut() {
             r.last_used = Instant::now();
         }
+    }
+}
+
+/// A request in flight; see [`ModelServer::request_guard`].
+pub struct RequestGuard(Arc<Shared>);
+
+impl Drop for RequestGuard {
+    fn drop(&mut self) {
+        if let Some(r) = self.0.running.lock().expect("server").as_mut() {
+            r.last_used = Instant::now();
+        }
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
