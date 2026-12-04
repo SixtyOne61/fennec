@@ -28,7 +28,8 @@ Phase 4 acts on the v0.8.0 audit of 2026-12-04 (`.scratch/audit/audit-2026-12-04
 | 11 | Hand-off to an external agent, and copy context | 07 |
 | 12 | Split `Session` and `commands.rs` by domain | 01-11 |
 | 13 | IPC types generated from Rust | 12 |
-| 14 | Measures and docs of Phase 4 (author's machine) | 01-13 |
+| 14 | Measures and docs of Phase 4 (author's machine) | 01-13, 15 |
+| 15 | "New" marker on console panes (asked 2026-12-04) | |
 
 ## Non-goals
 
