@@ -140,7 +140,16 @@ impl AppCore {
         }
     }
 
-    /// Stops every AI server (no project open any more).
+    /// What the embedding server is doing now (for a window opened after
+    /// its last event).
+    pub fn ai_runtime_state(&self) -> AiRuntimeEvent {
+        AiRuntimeEvent {
+            role: self.ai_embeddings.role(),
+            state: self.ai_embeddings.state(),
+        }
+    }
+
+    /// Stops every AI server (no project open any more, or the user asked).
     pub fn stop_ai_servers(&self) {
         self.ai_embeddings.stop();
     }
@@ -197,7 +206,7 @@ fn new_ai_installer() -> fennec_ai::Installer {
 pub const AI_RUNTIME_EVENT: &str = "ai-runtime";
 
 #[derive(serde::Serialize, Clone)]
-struct AiRuntimeEvent {
+pub struct AiRuntimeEvent {
     role: fennec_ai::Role,
     #[serde(flatten)]
     state: fennec_ai::ServerState,

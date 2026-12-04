@@ -54,13 +54,21 @@ describe("progress", () => {
 });
 
 describe("runtimeLabel", () => {
-  it("shows loading and failures only", () => {
-    expect(runtimeLabel({ role: "embeddings", state: "loading" }, t)).toEqual({ text: "ai.runtime.loading" });
+  it("shows the model while it is in memory, and failures", () => {
+    expect(runtimeLabel({ role: "embeddings", state: "loading" }, t)).toEqual({
+      text: "ai.runtime.loading",
+      loading: true,
+      stoppable: true,
+    });
+    expect(runtimeLabel({ role: "embeddings", state: "ready" }, t)).toEqual({
+      text: "ai.runtime.ready",
+      stoppable: true,
+    });
     expect(runtimeLabel({ role: "embeddings", state: "failed", reason: "exit code 3" }, t)).toEqual({
       text: "ai.runtime.failed",
       error: "exit code 3",
     });
-    expect(runtimeLabel({ role: "embeddings", state: "ready" }, t)).toBeNull();
+    expect(runtimeLabel({ role: "embeddings", state: "stopped" }, t)).toBeNull();
     expect(runtimeLabel(null, t)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enableRemoteInProject } from "../lib/actions.svelte";
+  import { stopAiServers } from "../lib/ai.svelte";
   import { t } from "../lib/i18n.svelte";
   import { app, problems, showError } from "../lib/state.svelte";
   import { runtimeLabel, semanticLabel, statusLabel } from "../lib/aiInstall";
@@ -132,9 +133,19 @@
     {/if}
   {/if}
   {#if aiRuntime}
-    <span class="item" class:faint={!aiRuntime.error} class:sev-error={!!aiRuntime.error} title={aiRuntime.error ?? t("ai.runtime.hint")}>
-      {#if !aiRuntime.error}<span class="spinner" aria-hidden="true"></span>{/if}
+    <span
+      class="item"
+      class:faint={!aiRuntime.error}
+      class:sev-error={!!aiRuntime.error}
+      title={aiRuntime.error ?? (aiRuntime.loading ? t("ai.runtime.hint") : t("ai.runtime.readyHint"))}
+    >
+      {#if aiRuntime.loading}<span class="spinner" aria-hidden="true"></span>{:else if !aiRuntime.error}<span class="dot on" aria-hidden="true"></span>{/if}
       {aiRuntime.text}
+      {#if aiRuntime.stoppable}
+        <button class="item cancel" onclick={stopAiServers} title={t("ai.runtime.stop")} aria-label={t("ai.runtime.stop")}>
+          <Icon name="x" size={11} />
+        </button>
+      {/if}
     </span>
   {/if}
   {#if aiLabel}

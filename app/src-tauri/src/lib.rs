@@ -162,6 +162,8 @@ pub fn run() {
             commands::ai_install_status,
             commands::ai_download,
             commands::ai_cancel_download,
+            commands::ai_runtime_status,
+            commands::ai_stop_servers,
             commands::save_settings,
             commands::forget_recent,
             commands::set_context_menu,

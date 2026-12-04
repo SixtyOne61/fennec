@@ -267,7 +267,23 @@ impl ModelServer {
             .is_some_and(|r| r.handle.is_running())
     }
 
-    /// Kills the process, if any (idle unload, project closed, option off).
+    /// What the process is doing now: not started, loading the model or
+    /// ready. A failure is only reported through events.
+    pub fn state(&self) -> ServerState {
+        match self.0.running.lock().expect("server").as_ref() {
+            Some(r) if r.handle.is_running() => {
+                if r.ready {
+                    ServerState::Ready
+                } else {
+                    ServerState::Loading
+                }
+            }
+            _ => ServerState::Stopped,
+        }
+    }
+
+    /// Kills the process, if any (idle unload, project closed, option off,
+    /// the user's Stop in the status bar).
     pub fn stop(&self) {
         if let Some(r) = self.0.running.lock().expect("server").as_ref() {
             r.handle.kill();

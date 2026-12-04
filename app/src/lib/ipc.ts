@@ -432,6 +432,10 @@ export const api = {
     installStatus: () => invoke<AiInstallStatus>("ai_install_status"),
     download: () => invoke<void>("ai_download"),
     cancelDownload: () => invoke<void>("ai_cancel_download"),
+    /** Whether the model is in memory now (later changes: `ai-runtime` events). */
+    runtimeStatus: () => invoke<AiRuntimeState>("ai_runtime_status"),
+    /** Kills the llama-server processes Fennec started (frees RAM and VRAM). */
+    stopServers: () => invoke<void>("ai_stop_servers"),
   },
   unreal: {
     openAsset: (asset: string) => invoke<void>("unreal_open_asset", { asset }),

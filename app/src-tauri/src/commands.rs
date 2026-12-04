@@ -439,6 +439,20 @@ pub fn ai_cancel_download(core: Core) {
     core.ai.cancel();
 }
 
+/// What the local AI model is doing now (loaded in memory or not); later
+/// changes come as `ai-runtime` events.
+#[tauri::command]
+pub fn ai_runtime_status(core: Core) -> crate::core::AiRuntimeEvent {
+    core.ai_runtime_state()
+}
+
+/// Kills the `llama-server` processes started by Fennec, which gives back
+/// their RAM and VRAM; the next request loads the model again.
+#[tauri::command]
+pub fn ai_stop_servers(core: Core) {
+    core.stop_ai_servers();
+}
+
 /// Progress of the symbol index of this window's project; `None` when the
 /// `index` module is off.
 #[tauri::command]

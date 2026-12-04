@@ -72,6 +72,7 @@ fn key_files(root: &Path) -> usize {
 fn the_first_request_launches_and_later_ones_reuse_it() {
     let f = fixture("ok", None);
     assert!(!f.server.is_running(), "nothing before the first request");
+    assert_eq!(f.server.state(), ServerState::Stopped);
     let v = f
         .server
         .embed(&["a".into(), "b".into(), "c".into()])
@@ -81,6 +82,7 @@ fn the_first_request_launches_and_later_ones_reuse_it() {
     f.server.embed(&["d".into()]).unwrap();
     assert_eq!(f.server.ensure().unwrap(), first, "same process");
     assert_eq!(states(&f), [ServerState::Loading, ServerState::Ready]);
+    assert_eq!(f.server.state(), ServerState::Ready, "in memory");
     assert_eq!(key_files(&f.root), 1);
 
     // The command line it got: fit, no -ngl, key in a file.
@@ -115,6 +117,7 @@ fn the_first_request_launches_and_later_ones_reuse_it() {
     wait_for("stopped event", || {
         states(&f).last() == Some(&ServerState::Stopped)
     });
+    assert_eq!(f.server.state(), ServerState::Stopped);
     assert!(
         f.events
             .lock()

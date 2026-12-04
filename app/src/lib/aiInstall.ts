@@ -34,9 +34,16 @@ export function optionHint(status: AiInstallStatus, feature: AiFeature, t: T, lo
   return t("ai.hint.missing", { size: formatSize(f.toDownload, t, locale) });
 }
 
-/** Status bar text of the embedding server: loading, or why it failed. */
-export function runtimeLabel(state: AiRuntimeState | null, t: T): { text: string; error?: string } | null {
-  if (state?.state === "loading") return { text: t("ai.runtime.loading") };
+/**
+ * Status bar text of the embedding server while its process exists (loading
+ * or in memory, both can be stopped), or why it failed.
+ */
+export function runtimeLabel(
+  state: AiRuntimeState | null,
+  t: T,
+): { text: string; error?: string; loading?: boolean; stoppable?: boolean } | null {
+  if (state?.state === "loading") return { text: t("ai.runtime.loading"), loading: true, stoppable: true };
+  if (state?.state === "ready") return { text: t("ai.runtime.ready"), stoppable: true };
   if (state?.state === "failed") return { text: t("ai.runtime.failed"), error: state.reason };
   return null;
 }

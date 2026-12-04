@@ -15,6 +15,7 @@ export async function startAi(): Promise<void> {
     await listen<AiInstallStatus>("ai-install", (e) => (app.aiInstall = e.payload));
     await listen<AiRuntimeState>("ai-runtime", (e) => (app.aiRuntime = e.payload));
     app.aiInstall = await api.ai.installStatus();
+    app.aiRuntime = await api.ai.runtimeStatus();
   } catch (e) {
     started = false;
     showError(e);
@@ -24,6 +25,15 @@ export async function startAi(): Promise<void> {
 export async function downloadAi(): Promise<void> {
   try {
     await api.ai.download();
+  } catch (e) {
+    showError(e);
+  }
+}
+
+/** Unloads the model now instead of waiting for the idle delay. */
+export async function stopAiServers(): Promise<void> {
+  try {
+    await api.ai.stopServers();
   } catch (e) {
     showError(e);
   }
