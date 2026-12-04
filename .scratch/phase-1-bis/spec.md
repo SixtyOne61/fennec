@@ -1,6 +1,6 @@
 # Phase 1 bis: make the MVP usable
 
-Status: ready-for-agent
+Status: done
 
 Review of the Phase 1 MVP on 2026-12-01. Reported by the author: error notifications in a loop when launching a project, much of the UI flickers, overall UX and colors are not good.
 
