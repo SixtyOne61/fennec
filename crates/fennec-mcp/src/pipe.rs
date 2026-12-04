@@ -355,7 +355,7 @@ mod sys {
                         let next = match create_instance(&wide_name, &sd, false) {
                             Ok(n) => n,
                             Err(e) => {
-                                eprintln!("mcp pipe: cannot create an instance: {e}");
+                                log::warn!("mcp pipe: cannot create an instance: {e}");
                                 return;
                             }
                         };
