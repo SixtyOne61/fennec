@@ -133,11 +133,22 @@ impl Default for ServerOptions {
 }
 
 impl ServerOptions {
-    /// From the module's settings: `idle_unload_minutes` 0 means never.
+    /// From the module's settings, for the embedding role:
+    /// `idle_unload_minutes` 0 means never.
     pub fn from_settings(options: &crate::AiOptions) -> Self {
+        Self::for_role(Role::Embeddings, options)
+    }
+
+    /// From the module's settings, for `role`: each role has its own idle
+    /// delay (`idle_unload_minutes` for the embeddings,
+    /// `llm_idle_unload_minutes` for the LLM); 0 means never.
+    pub fn for_role(role: Role, options: &crate::AiOptions) -> Self {
+        let minutes = match role {
+            Role::Embeddings => options.idle_unload_minutes,
+            Role::Llm => options.llm_idle_unload_minutes,
+        };
         Self {
-            idle_unload: (options.idle_unload_minutes > 0)
-                .then(|| Duration::from_secs(u64::from(options.idle_unload_minutes) * 60)),
+            idle_unload: (minutes > 0).then(|| Duration::from_secs(u64::from(minutes) * 60)),
             vram_margin_mb: options.vram_margin_mb,
             ..Self::default()
         }
@@ -333,6 +344,25 @@ impl ModelServer {
     pub fn stop(&self) {
         if let Some(r) = self.0.running.lock().expect("server").as_ref() {
             r.handle.kill();
+        }
+    }
+
+    /// Kills the process only if it is ready and no request is in flight
+    /// (a build or a Play starts and the GPU is needed): an answer being
+    /// streamed is not cut, a launch being waited for is not either. Returns
+    /// whether it was stopped. A request arriving later launches it again.
+    pub fn stop_if_idle(&self) -> bool {
+        let running = self.0.running.lock().expect("server");
+        match running.as_ref() {
+            Some(r)
+                if r.ready
+                    && r.handle.is_running()
+                    && self.0.in_flight.load(Ordering::SeqCst) == 0 =>
+            {
+                r.handle.kill();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -736,6 +766,26 @@ mod tests {
         let o = ServerOptions::from_settings(&s);
         assert_eq!(o.idle_unload, None);
         assert_eq!(o.vram_margin_mb, 512);
+    }
+
+    #[test]
+    fn each_role_has_its_own_idle_delay() {
+        let mut s = crate::AiOptions::default();
+        assert_eq!(
+            ServerOptions::for_role(Role::Embeddings, &s).idle_unload,
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(
+            ServerOptions::for_role(Role::Llm, &s).idle_unload,
+            Some(Duration::from_secs(120))
+        );
+        s.llm_idle_unload_minutes = 0;
+        assert_eq!(ServerOptions::for_role(Role::Llm, &s).idle_unload, None);
+        assert!(
+            ServerOptions::for_role(Role::Embeddings, &s)
+                .idle_unload
+                .is_some()
+        );
     }
 
     #[test]

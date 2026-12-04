@@ -19,6 +19,12 @@ pub mod settings {
     pub const CUSTOM_ENDPOINT_MODEL: &str = "custom_endpoint_model";
     /// Minutes without a request before a model is unloaded; 0 = never.
     pub const IDLE_UNLOAD_MINUTES: &str = "idle_unload_minutes";
+    /// Minutes without a request before the explanation LLM is unloaded
+    /// (its own delay: it holds about 4 GB of VRAM); 0 = never.
+    pub const LLM_IDLE_UNLOAD_MINUTES: &str = "llm_idle_unload_minutes";
+    /// Stop idle models when a build, a Play or a Run starts, so the Unreal
+    /// editor gets the GPU.
+    pub const UNLOAD_ON_BUILD_AND_PLAY: &str = "unload_on_build_and_play";
     /// VRAM left free for other programs (the Unreal editor) when a model
     /// is placed on the GPU, in MB.
     pub const VRAM_MARGIN_MB: &str = "vram_margin_mb";
@@ -80,6 +86,22 @@ impl Module for AiModule {
                 },
             },
             SettingField {
+                key: settings::LLM_IDLE_UNLOAD_MINUTES,
+                hidden: false,
+                kind: SettingKind::Int {
+                    default: i64::from(defaults.llm_idle_unload_minutes),
+                    min: 0,
+                    max: 1440,
+                },
+            },
+            SettingField {
+                key: settings::UNLOAD_ON_BUILD_AND_PLAY,
+                hidden: false,
+                kind: SettingKind::Bool {
+                    default: defaults.unload_on_build_and_play,
+                },
+            },
+            SettingField {
                 key: settings::VRAM_MARGIN_MB,
                 hidden: false,
                 kind: SettingKind::Int {
@@ -100,7 +122,11 @@ pub struct AiOptions {
     /// As typed; see [`crate::explain::CustomEndpoint::parse`].
     pub custom_endpoint: String,
     pub custom_endpoint_model: String,
+    /// Idle delay of the embedding model.
     pub idle_unload_minutes: u32,
+    /// Idle delay of the explanation LLM.
+    pub llm_idle_unload_minutes: u32,
+    pub unload_on_build_and_play: bool,
     pub vram_margin_mb: u32,
 }
 
@@ -114,6 +140,8 @@ impl Default for AiOptions {
             custom_endpoint: String::new(),
             custom_endpoint_model: String::new(),
             idle_unload_minutes: 5,
+            llm_idle_unload_minutes: 2,
+            unload_on_build_and_play: true,
             vram_margin_mb: 1536,
         }
     }
@@ -145,6 +173,11 @@ pub fn options_from(values: &Map<String, Value>) -> AiOptions {
         custom_endpoint: text(settings::CUSTOM_ENDPOINT),
         custom_endpoint_model: text(settings::CUSTOM_ENDPOINT_MODEL),
         idle_unload_minutes: int(settings::IDLE_UNLOAD_MINUTES, d.idle_unload_minutes),
+        llm_idle_unload_minutes: int(settings::LLM_IDLE_UNLOAD_MINUTES, d.llm_idle_unload_minutes),
+        unload_on_build_and_play: flag(
+            settings::UNLOAD_ON_BUILD_AND_PLAY,
+            d.unload_on_build_and_play,
+        ),
         vram_margin_mb: int(settings::VRAM_MARGIN_MB, d.vram_margin_mb),
     }
 }
@@ -218,6 +251,8 @@ mod tests {
                 custom_endpoint: String::new(),
                 custom_endpoint_model: String::new(),
                 idle_unload_minutes: 5,
+                llm_idle_unload_minutes: 2,
+                unload_on_build_and_play: true,
                 vram_margin_mb: 1536
             }
         );
@@ -226,6 +261,16 @@ mod tests {
             r.set_setting("ai", "idle_unload_minutes", json!(-1))
                 .unwrap(),
             json!(5)
+        );
+        assert_eq!(
+            r.set_setting("ai", "llm_idle_unload_minutes", json!(5000))
+                .unwrap(),
+            json!(2)
+        );
+        assert_eq!(
+            r.set_setting("ai", "unload_on_build_and_play", json!(1))
+                .unwrap(),
+            json!(true)
         );
         assert_eq!(
             r.set_setting("ai", "vram_margin_mb", json!(99999)).unwrap(),
@@ -249,6 +294,15 @@ mod tests {
         let o = options_from(r.settings("ai").unwrap());
         assert_eq!(o.idle_unload_minutes, 0);
         assert!(o.explanations);
+        // The LLM keeps its own delay; the toggle is read back.
+        r.set_setting("ai", "llm_idle_unload_minutes", json!(0))
+            .unwrap();
+        r.set_setting("ai", "unload_on_build_and_play", json!(false))
+            .unwrap();
+        let o = options_from(r.settings("ai").unwrap());
+        assert_eq!(o.llm_idle_unload_minutes, 0);
+        assert_eq!(o.idle_unload_minutes, 0);
+        assert!(!o.unload_on_build_and_play);
     }
 
     #[test]
@@ -263,6 +317,8 @@ mod tests {
                 "custom_endpoint",
                 "custom_endpoint_model",
                 "idle_unload_minutes",
+                "llm_idle_unload_minutes",
+                "unload_on_build_and_play",
                 "vram_margin_mb"
             ]
         );

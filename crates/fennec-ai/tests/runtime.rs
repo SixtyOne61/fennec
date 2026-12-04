@@ -186,3 +186,61 @@ fn not_installed_launches_nothing() {
     assert_eq!(server.ensure().unwrap_err(), RuntimeError::NotInstalled);
     assert!(!tmp.path().join("run").exists());
 }
+
+#[test]
+fn stop_if_idle_stops_an_idle_server_and_the_next_request_relaunches_it() {
+    let f = fixture("ok", None);
+    assert!(!f.server.stop_if_idle(), "nothing to stop before a launch");
+    let first = f.server.ensure().unwrap();
+    assert!(f.server.stop_if_idle());
+    wait_for("stopped", || {
+        !f.server.is_running() && key_files(&f.root) == 0
+    });
+    assert_eq!(f.server.state(), ServerState::Stopped);
+    let second = f.server.ensure().unwrap();
+    assert_ne!(first.api_key, second.api_key);
+}
+
+#[test]
+fn stop_if_idle_leaves_a_server_with_a_request_in_flight() {
+    let f = fixture("ok", None);
+    f.server.ensure().unwrap();
+    let guard = f.server.request_guard();
+    assert!(!f.server.stop_if_idle(), "an answer is being streamed");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(f.server.is_running());
+    drop(guard);
+    assert!(f.server.stop_if_idle(), "idle once the request is over");
+    wait_for("stopped", || !f.server.is_running());
+}
+
+#[test]
+fn each_role_applies_its_own_idle_delay() {
+    // The LLM role gets the short delay, the embedding role keeps its own.
+    let settings = fennec_ai::AiOptions {
+        idle_unload_minutes: 0,
+        llm_idle_unload_minutes: 1,
+        ..fennec_ai::AiOptions::default()
+    };
+    let llm = ServerOptions::for_role(Role::Llm, &settings);
+    let emb = ServerOptions::for_role(Role::Embeddings, &settings);
+    assert_eq!(llm.idle_unload, Some(Duration::from_secs(60)));
+    assert_eq!(emb.idle_unload, None);
+    // Applied live: a server told "unload after 200 ms" goes, one told
+    // "never" stays.
+    let short = fixture("ok", None);
+    short.server.ensure().unwrap();
+    short.server.set_options(ServerOptions {
+        idle_unload: Some(Duration::from_millis(200)),
+        ..emb
+    });
+    let never = fixture("ok", Some(Duration::from_millis(200)));
+    never.server.ensure().unwrap();
+    never.server.set_options(ServerOptions {
+        idle_unload: None,
+        ..llm
+    });
+    wait_for("short delay kills", || !short.server.is_running());
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(never.server.is_running());
+}
