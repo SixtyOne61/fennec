@@ -5,7 +5,8 @@
 //! block: blocks hold [`BLOCK`] vectors of int8 values plus one scale per
 //! vector, one block per row, so a search reads few large rows. A search
 //! scans every block from disk (no vector kept in memory) and keeps the
-//! best [`TOP_K`].
+//! best [`TOP_K`]. Each file whose chunks are all stored also has a stamp
+//! (modification date and size), so a pass skips unchanged files unread.
 
 use crate::chunks::Chunk;
 use crate::layout::AiDir;
@@ -19,8 +20,9 @@ pub const BLOCK: usize = 1024;
 pub const TOP_K: usize = 50;
 /// Dimensions of the pinned embedding model (embeddinggemma-2, all kept).
 pub const EMBEDDING_DIMS: usize = 768;
-/// Bumped when the layout below changes: the store is rebuilt.
-const SCHEMA_VERSION: &str = "1";
+/// Bumped when the layout below changes. Version 1 (no `stamps` table) is
+/// migrated in place; any other version is rebuilt.
+const SCHEMA_VERSION: &str = "2";
 /// Scale of a free slot (a deleted chunk): skipped by the scan.
 const FREE: f32 = -1.0;
 
@@ -42,6 +44,39 @@ CREATE INDEX chunks_file ON chunks(file);
 CREATE TABLE blocks (id INTEGER PRIMARY KEY, scales BLOB NOT NULL, data BLOB NOT NULL);
 CREATE TABLE free (block INTEGER NOT NULL, slot INTEGER NOT NULL, PRIMARY KEY (block, slot));
 ";
+
+/// Added by schema version 2: the date and size of each file whose chunks
+/// are all stored, so a pass skips unchanged files without reading them.
+const STAMPS: &str = "
+CREATE TABLE IF NOT EXISTS stamps (
+    file TEXT PRIMARY KEY,
+    modified INTEGER NOT NULL,
+    size INTEGER NOT NULL
+) WITHOUT ROWID;
+";
+
+/// A file's modification date (nanoseconds since 1970) and size, as the
+/// file system reports them without opening the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    pub modified: i64,
+    pub size: u64,
+}
+
+impl FileStamp {
+    /// `None` when the date is not available.
+    pub fn of(meta: &std::fs::Metadata) -> Option<Self> {
+        let modified = meta.modified().ok()?;
+        let ns = match modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => i64::try_from(d.as_nanos()).ok()?,
+            Err(e) => -i64::try_from(e.duration().as_nanos()).ok()?,
+        };
+        Some(Self {
+            modified: ns,
+            size: meta.len(),
+        })
+    }
+}
 
 /// Where the vectors of the project at `root` live.
 pub fn vectors_path(dir: &AiDir, root: &Path) -> PathBuf {
@@ -238,10 +273,74 @@ impl VectorStore {
         tx.commit()
     }
 
-    /// Deletes every chunk of `file` (deleted file, or re-chunked).
+    /// Deletes every chunk of `file` and its stamp (deleted file).
     pub fn remove_file(&mut self, file: &str) -> rusqlite::Result<()> {
         let ids: Vec<i64> = self.chunks_of_file(file)?.iter().map(|c| c.id).collect();
-        self.remove(&ids)
+        self.remove(&ids)?;
+        self.conn
+            .prepare_cached("DELETE FROM stamps WHERE file = ?1")?
+            .execute([file])
+            .map(|_| ())
+    }
+
+    /// Files with chunks or a stamp.
+    pub fn known_files(&self) -> rusqlite::Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT file FROM chunks UNION SELECT file FROM stamps ORDER BY file")?;
+        stmt.query_map([], |r| r.get(0))?.collect()
+    }
+
+    /// The date and size `file` had when its chunks were last all stored.
+    pub fn stamp(&self, file: &str) -> rusqlite::Result<Option<FileStamp>> {
+        self.conn
+            .prepare_cached("SELECT modified, size FROM stamps WHERE file = ?1")?
+            .query_row([file], |r| {
+                Ok(FileStamp {
+                    modified: r.get(0)?,
+                    size: r.get::<_, i64>(1)? as u64,
+                })
+            })
+            .optional()
+    }
+
+    /// Records the stamps of files whose chunks are all stored.
+    pub fn set_stamps(&mut self, stamps: &[(String, FileStamp)]) -> rusqlite::Result<()> {
+        if stamps.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        {
+            let mut set = tx.prepare_cached(
+                "INSERT OR REPLACE INTO stamps (file, modified, size) VALUES (?1, ?2, ?3)",
+            )?;
+            for (file, s) in stamps {
+                set.execute(params![file, s.modified, s.size as i64])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Forgets every stamp unless they were recorded for `version` (of the
+    /// chunking): the next pass then reads every file again, and embeds
+    /// only the chunks whose text changed.
+    pub fn keep_stamps_of(&mut self, version: &str) -> rusqlite::Result<()> {
+        let found: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'stamps'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if found.as_deref() == Some(version) {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM stamps", [])?;
+        tx.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('stamps', ?1)",
+            [version],
+        )?;
+        tx.commit()
     }
 
     /// Moves chunks whose text did not change but whose lines did (code
@@ -261,12 +360,12 @@ impl VectorStore {
         tx.commit()
     }
 
-    /// Deletes every chunk and vector, and the `prepared` mark; the file
-    /// stays (another connection may have it open).
+    /// Deletes every chunk, vector and stamp, and the `prepared` mark; the
+    /// file stays (another connection may have it open).
     pub fn clear(&mut self) -> rusqlite::Result<()> {
         self.conn.execute_batch(
             "BEGIN;
-             DELETE FROM chunks; DELETE FROM blocks; DELETE FROM free;
+             DELETE FROM chunks; DELETE FROM blocks; DELETE FROM free; DELETE FROM stamps;
              DELETE FROM meta WHERE key = 'prepared';
              COMMIT;
              VACUUM;",
@@ -363,6 +462,7 @@ fn open_checked(path: &Path, model: &str, dims: usize) -> rusqlite::Result<Conne
     ];
     if tables == 0 {
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(STAMPS)?;
         for (k, v) in &expected {
             conn.execute(
                 "INSERT INTO meta (key, value) VALUES (?1, ?2)",
@@ -371,13 +471,25 @@ fn open_checked(path: &Path, model: &str, dims: usize) -> rusqlite::Result<Conne
         }
         return Ok(conn);
     }
-    for (k, v) in &expected {
-        let found: Option<String> = conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
-            .optional()?;
-        if found.as_deref() != Some(v.as_str()) {
+    let meta = |k: &str| -> rusqlite::Result<Option<String>> {
+        conn.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
+            .optional()
+    };
+    for (k, v) in &expected[1..] {
+        if meta(k)?.as_deref() != Some(v.as_str()) {
             return Err(rusqlite::Error::InvalidQuery);
         }
+    }
+    match meta("schema_version")?.as_deref() {
+        Some(SCHEMA_VERSION) => {}
+        // Version 1 lacks the stamps: added, the vectors stay.
+        Some("1") => conn.execute_batch(&format!(
+            "BEGIN;
+             {STAMPS}
+             UPDATE meta SET value = '{SCHEMA_VERSION}' WHERE key = 'schema_version';
+             COMMIT;"
+        ))?,
+        _ => return Err(rusqlite::Error::InvalidQuery),
     }
     Ok(conn)
 }

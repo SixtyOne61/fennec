@@ -1,25 +1,33 @@
 //! Project-wide text search (the Search view).
 //!
-//! Each search walks the disk again with the parallel `ignore` walker of
-//! [`Exclusions::walk_builder`] and keeps nothing afterwards. Files are read
-//! whole (they are capped at [`MAX_FILE_SIZE`]) and searched with one
-//! `regex::bytes` pass over the buffer, so the regex literal prefilter skips
-//! most of the text; line numbers are counted between matches only.
+//! The project's files come from its in-memory file list
+//! ([`ProjectFiles::searchable_files`], walked once and kept up to date by
+//! the watcher), a batch at a time, so a search does not walk the disk.
+//! Several threads read them: files are read whole (they are capped at
+//! [`MAX_FILE_SIZE`]) and searched with one `regex::bytes` pass over the
+//! buffer, so the regex literal prefilter skips most of the text; line
+//! numbers are counted between matches only. Extra trees (the engine's
+//! headers) are walked on disk with the parallel `ignore` walker.
 //!
 //! Skipped: binary files, by extension without reading them (an Unreal
-//! project holds ~250,000 `.uasset`) or by content (a NUL byte, after
-//! decoding UTF-16 with a BOM), files over [`MAX_FILE_SIZE`], OneDrive
-//! placeholders not on disk.
+//! project holds ~250,000 `.uasset`, which are not even in the list) or by
+//! content (a NUL byte, after decoding UTF-16 with a BOM), files over
+//! [`MAX_FILE_SIZE`], OneDrive placeholders not on disk.
 
-use crate::exclusions::Exclusions;
+use crate::ProjectFiles;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{DirEntry, WalkBuilder, WalkState};
 use regex::bytes::{Regex, RegexBuilder};
 use serde::Serialize;
+use std::fs::{File, Metadata};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
+
+/// Paths taken from the project's file list at a time.
+const FEED_BATCH: usize = 256;
 
 /// Matches reported by one search at most; [`SearchSummary::limit_reached`]
 /// tells when there were more.
@@ -32,7 +40,7 @@ pub const MAX_FILE_SIZE: u64 = 2 * 1024 * 1024;
 /// `app/src/lib/fileTree.ts` (the tree does not open them either).
 const BINARY_EXTENSIONS: &str = "    uasset umap uexp ubulk upk pak ucas utoc ushaderbytecode     png jpg jpeg gif bmp tga psd ico cur webp avif heic exr hdr dds ktx tif tiff xcf     wav mp3 ogg flac aac m4a wma mp4 mov avi webm mkv bik bk2     fbx blend max mb 3ds glb abc     exe dll pdb lib obj o a so dylib exp ilk idb pch ipch ifc res     zip 7z rar gz tgz tar bz2 xz nupkg jar class wasm     ttf otf ttc woff woff2 pdf doc docx xls xlsx ppt pptx     db sqlite bin dat cache";
 
-fn is_binary_name(path: &Path) -> bool {
+pub(crate) fn is_binary_name(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         BINARY_EXTENSIONS
             .split_ascii_whitespace()
@@ -183,6 +191,65 @@ struct Counters {
     limit_reached: AtomicBool,
 }
 
+/// Hands the project's files to the search threads, fetching them from the
+/// file list [`FEED_BATCH`] at a time.
+struct Feed<'a> {
+    next: &'a (dyn Fn(Option<&str>, usize) -> Vec<String> + Sync),
+    state: Mutex<FeedState>,
+}
+
+#[derive(Default)]
+struct FeedState {
+    batch: std::vec::IntoIter<String>,
+    /// Last path fetched.
+    cursor: Option<String>,
+    done: bool,
+}
+
+impl Feed<'_> {
+    fn pop(&self) -> Option<String> {
+        let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(p) = s.batch.next() {
+                return Some(p);
+            }
+            if s.done {
+                return None;
+            }
+            let batch = (self.next)(s.cursor.as_deref(), FEED_BATCH);
+            match batch.last() {
+                Some(last) => {
+                    s.cursor = Some(last.clone());
+                    s.batch = batch.into_iter();
+                }
+                None => s.done = true,
+            }
+        }
+    }
+}
+
+/// Whether a file with this metadata is read: not over [`MAX_FILE_SIZE`],
+/// content on disk (not a cloud placeholder).
+fn readable(meta: &Metadata) -> bool {
+    meta.is_file() && meta.len() <= MAX_FILE_SIZE && !crate::cloud::is_cloud_only(meta)
+}
+
+/// Reads a file of the project's list: one open, the metadata from the
+/// handle (no path lookup before it). The list holds no cloud placeholder
+/// (left out from directory metadata, which the watcher reports changing);
+/// should one slip through, opening it does not download it (OneDrive
+/// recalls on data access) and its attributes are checked before reading.
+fn read_listed(path: &Path) -> Option<Vec<u8>> {
+    let mut f = File::open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    if !readable(&meta) {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0) + 1);
+    f.read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
 impl TextSearch {
     /// Compiles `query` for the project at `root`. An empty pattern is
     /// valid and finds nothing.
@@ -194,22 +261,23 @@ impl TextSearch {
         })
     }
 
-    /// Searches every file `exclusions` lets through, in parallel, calling
-    /// `on_file` (from the walker threads) for each file with matches.
+    /// Searches the project's files (its file list, walked first if
+    /// needed), in parallel, calling `on_file` (from the search threads) for
+    /// each file with matches.
     pub fn run(
         &self,
-        exclusions: &Exclusions,
+        files: &ProjectFiles,
         cancel: &CancelToken,
         on_file: &(dyn Fn(FileMatches) + Sync),
     ) -> SearchSummary {
-        self.run_with(exclusions, &[], cancel, on_file)
+        self.run_with(files, &[], cancel, on_file)
     }
 
     /// Like [`TextSearch::run`], then searches the `extra` trees too, under
     /// the same match limit.
     pub fn run_with(
         &self,
-        exclusions: &Exclusions,
+        files: &ProjectFiles,
         extra: &[ExtraTree],
         cancel: &CancelToken,
         on_file: &(dyn Fn(FileMatches) + Sync),
@@ -217,19 +285,13 @@ impl TextSearch {
         let started = Instant::now();
         let counters = Counters::default();
         if self.re.is_some() && !cancel.is_cancelled() {
-            let root = exclusions.root();
-            exclusions.walk_builder().build_parallel().run(|| {
-                let counters = &counters;
-                Box::new(move |entry| {
-                    if cancel.is_cancelled() {
-                        return WalkState::Quit;
-                    }
-                    match entry {
-                        Ok(e) => self.visit(root, None, &e, cancel, counters, on_file),
-                        Err(_) => WalkState::Continue,
-                    }
-                })
-            });
+            self.search_list(
+                files.root(),
+                &|after, max| files.searchable_files(after, max),
+                cancel,
+                &counters,
+                on_file,
+            );
             for tree in extra {
                 if cancel.is_cancelled() || counters.limit_reached.load(Ordering::Relaxed) {
                     break;
@@ -244,9 +306,7 @@ impl TextSearch {
                             return WalkState::Quit;
                         }
                         match entry {
-                            Ok(e) => {
-                                self.visit(&tree.root, Some(tree), &e, cancel, counters, on_file)
-                            }
+                            Ok(e) => self.visit(tree, &e, cancel, counters, on_file),
                             Err(_) => WalkState::Continue,
                         }
                     })
@@ -263,10 +323,56 @@ impl TextSearch {
         }
     }
 
-    fn visit(
+    /// Searches the files `next` lists (relative to `root`, a batch at a
+    /// time after a cursor, see [`ProjectFiles::searchable_files`]) on a few
+    /// threads.
+    fn search_list(
         &self,
         root: &Path,
-        extra: Option<&ExtraTree>,
+        next: &(dyn Fn(Option<&str>, usize) -> Vec<String> + Sync),
+        cancel: &CancelToken,
+        counters: &Counters,
+        on_file: &(dyn Fn(FileMatches) + Sync),
+    ) {
+        let feed = Feed {
+            next,
+            state: Mutex::new(FeedState::default()),
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .min(8);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| {
+                    while !cancel.is_cancelled() && !counters.limit_reached.load(Ordering::Relaxed)
+                    {
+                        let Some(rel) = feed.pop() else {
+                            break;
+                        };
+                        if !self.wanted(Path::new(&rel)) {
+                            continue;
+                        }
+                        let path = root.join(&rel);
+                        let go_on = self.search_file(
+                            || read_listed(&path),
+                            cancel,
+                            counters,
+                            on_file,
+                            || Some(rel),
+                        );
+                        if !go_on {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /// One entry of an extra tree's walk.
+    fn visit(
+        &self,
+        tree: &ExtraTree,
         entry: &DirEntry,
         cancel: &CancelToken,
         counters: &Counters,
@@ -279,14 +385,11 @@ impl TextSearch {
             return WalkState::Continue;
         }
         let path = entry.path();
-        // What the globs and the extra tree's filter see: the path relative
-        // to the tree (absolute under the project root, which they strip).
-        let rel = match extra {
-            Some(_) => match relative(root, path) {
-                Some(r) => PathBuf::from(r),
-                None => return WalkState::Continue,
-            },
-            None => path.to_path_buf(),
+        // What the globs and the tree's filter see: the path relative to
+        // the tree.
+        let rel = match relative(&tree.root, path) {
+            Some(r) => PathBuf::from(r),
+            None => return WalkState::Continue,
         };
         if kind.is_dir() {
             let skip = self
@@ -302,38 +405,57 @@ impl TextSearch {
         if !kind.is_file() || is_binary_name(path) || !self.wanted(&rel) {
             return WalkState::Continue;
         }
-        if let Some(tree) = extra
-            && !(tree.accept)(&rel.to_string_lossy().replace('\\', "/"))
-        {
+        if !(tree.accept)(&rel.to_string_lossy().replace('\\', "/")) {
             return WalkState::Continue;
         }
         let Ok(meta) = entry.metadata() else {
             return WalkState::Continue;
         };
-        if meta.len() > MAX_FILE_SIZE || crate::cloud::is_cloud_only(&meta) {
+        let shown = || path.to_str().map(|p| p.replace('\\', "/"));
+        // Directory metadata: a placeholder is never opened.
+        if !readable(&meta) {
             return WalkState::Continue;
         }
+        let read = || std::fs::read(path).ok();
+        if self.search_file(read, cancel, counters, on_file, shown) {
+            WalkState::Continue
+        } else {
+            WalkState::Quit
+        }
+    }
+
+    /// Reads one file with `read` (`None`: skipped) and searches it,
+    /// sending its matches under the path `shown` gives. `false` once the
+    /// match limit is reached: the search stops.
+    fn search_file(
+        &self,
+        read: impl FnOnce() -> Option<Vec<u8>>,
+        cancel: &CancelToken,
+        counters: &Counters,
+        on_file: &(dyn Fn(FileMatches) + Sync),
+        shown: impl FnOnce() -> Option<String>,
+    ) -> bool {
         let before = counters.matches.load(Ordering::Relaxed);
         if before >= MAX_MATCHES {
             counters.limit_reached.store(true, Ordering::Relaxed);
-            return WalkState::Quit;
+            return false;
         }
-        let Ok(buf) = std::fs::read(path) else {
-            return WalkState::Continue;
+        let Some(buf) = read() else {
+            return true;
         };
         counters.searched.fetch_add(1, Ordering::Relaxed);
         // One more than the budget, to know whether the limit is reached.
         let Some((mut lines, found)) = self.search_bytes(&buf, MAX_MATCHES - before + 1, cancel)
         else {
-            return WalkState::Continue;
+            return true;
         };
         if found == 0 || cancel.is_cancelled() {
-            return WalkState::Continue;
+            return true;
         }
         let prev = counters.matches.fetch_add(found, Ordering::Relaxed);
         if prev >= MAX_MATCHES {
             counters.limit_reached.store(true, Ordering::Relaxed);
-            return WalkState::Quit;
+            return false;
         }
         let allowed = MAX_MATCHES - prev;
         let full = found > allowed;
@@ -341,20 +463,12 @@ impl TextSearch {
             truncate(&mut lines, allowed);
             counters.limit_reached.store(true, Ordering::Relaxed);
         }
-        let shown = match extra {
-            Some(_) => path.to_str().map(|p| p.replace('\\', "/")),
-            None => relative(root, path),
-        };
-        let Some(shown) = shown else {
-            return WalkState::Continue;
+        let Some(shown) = shown() else {
+            return true;
         };
         counters.files.fetch_add(1, Ordering::Relaxed);
         on_file(FileMatches { path: shown, lines });
-        if full {
-            WalkState::Quit
-        } else {
-            WalkState::Continue
-        }
+        !full
     }
 
     /// Whether the include / exclude globs let the file through.
@@ -794,7 +908,7 @@ mod tests {
         query: &SearchQuery,
         cancel: &CancelToken,
     ) -> (Vec<FileMatches>, SearchSummary) {
-        let ex = Exclusions::new(t.path(), &[], &[]);
+        let ex = ProjectFiles::new(t.path(), &[], &[]);
         let s = TextSearch::new(t.path(), query).unwrap();
         let found = Mutex::new(Vec::new());
         let summary = s.run(&ex, cancel, &|f| found.lock().unwrap().push(f));
@@ -831,7 +945,7 @@ mod tests {
         engine: &tempfile::TempDir,
         query: &SearchQuery,
     ) -> (Vec<FileMatches>, SearchSummary) {
-        let ex = Exclusions::new(project_dir.path(), &[], &[]);
+        let ex = ProjectFiles::new(project_dir.path(), &[], &[]);
         let s = TextSearch::new(project_dir.path(), query).unwrap();
         let tree = ExtraTree {
             root: engine.path().to_path_buf(),
@@ -988,7 +1102,7 @@ mod tests {
         assert!(summary.cancelled);
 
         // Cancelled by the first result: the walk stops early.
-        let ex = Exclusions::new(t.path(), &[], &[]);
+        let ex = ProjectFiles::new(t.path(), &[], &[]);
         let s = TextSearch::new(t.path(), &q("needle")).unwrap();
         let cancel = CancelToken::new();
         let count = AtomicUsize::new(0);
@@ -1006,5 +1120,75 @@ mod tests {
         let (found, summary) = run(&t, &q(""), &CancelToken::new());
         assert!(found.is_empty());
         assert_eq!(summary.searched, 0);
+    }
+
+    fn search(files: &ProjectFiles, pattern: &str) -> (Vec<String>, SearchSummary) {
+        let s = TextSearch::new(files.root(), &q(pattern)).unwrap();
+        let found = Mutex::new(Vec::new());
+        let summary = s.run(files, &CancelToken::new(), &|f| {
+            found.lock().unwrap().push(f.path)
+        });
+        let mut found = found.into_inner().unwrap();
+        found.sort();
+        (found, summary)
+    }
+
+    fn eventually(what: &str, f: impl Fn() -> bool) {
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        while !f() {
+            assert!(Instant::now() < end, "timed out waiting for: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn the_file_list_serves_search_with_fuzzy_excluded_files_and_without_binaries() {
+        let t = project(&[
+            ("Source/A.cpp", b"needle"),
+            ("Content/Data/table.json", b"needle"),
+            ("Content/Hero.uasset", b"needle"),
+            ("Content/Icon.png", b"needle"),
+            ("Docs/notes.txt", b"needle"),
+        ]);
+        let fuzzy = vec!["*.uasset".to_string(), "Content/".to_string()];
+        let files = ProjectFiles::new(t.path(), &[], &fuzzy);
+        assert!(!files.is_fuzzy_list_ready());
+        let (found, summary) = search(&files, "needle");
+        assert_eq!(
+            found,
+            ["Content/Data/table.json", "Docs/notes.txt", "Source/A.cpp"],
+            "left out of Ctrl+P only, still searched"
+        );
+        assert_eq!(summary.searched, 3, "binary extensions are never read");
+        assert!(files.is_fuzzy_list_ready(), "built by the first search");
+        assert!(files.is_watching());
+        // One list: Ctrl+P sees its own files from it.
+        let mut fuzzy_paths = files.with_fuzzy_list(|l| l.paths());
+        fuzzy_paths.sort();
+        assert_eq!(fuzzy_paths, ["Docs/notes.txt", "Source/A.cpp"]);
+        files.close();
+        assert!(!files.is_fuzzy_list_ready(), "dropped with the project");
+    }
+
+    #[test]
+    fn the_watcher_keeps_the_searched_files_up_to_date() {
+        let t = project(&[("Source/A.cpp", b"needle")]);
+        let files = ProjectFiles::new(t.path(), &[], &[]);
+        assert_eq!(search(&files, "needle").0, ["Source/A.cpp"]);
+        let listed = |rel: &str| files.searchable_files(None, 1000).iter().any(|p| p == rel);
+
+        let b = t.path().join("Source/B.h");
+        fs::write(&b, "needle").unwrap();
+        eventually("created file listed", || listed("Source/B.h"));
+        assert_eq!(search(&files, "needle").0, ["Source/A.cpp", "Source/B.h"]);
+
+        fs::remove_file(t.path().join("Source/A.cpp")).unwrap();
+        eventually("removed file dropped", || !listed("Source/A.cpp"));
+        assert_eq!(search(&files, "needle").0, ["Source/B.h"]);
+
+        // An ignore file edited: the list is walked again.
+        fs::write(t.path().join(".gitignore"), "*.h\n").unwrap();
+        eventually("rescan", || !listed("Source/B.h"));
+        assert!(search(&files, "needle").0.is_empty());
     }
 }

@@ -4,13 +4,15 @@
 //! once it completed (`prepared` in the store), opening the project and the
 //! watcher's changes update the vectors in the background: only chunks whose
 //! hash changed are embedded again, chunks that moved keep their vector and
-//! get their new lines, removed ones are dropped. One worker thread per
+//! get their new lines, removed ones are dropped. A file whose modification
+//! date and size match the stamp stored with its chunks is not even read
+//! (the hashes decide for the others). One worker thread per
 //! project; it waits for the symbol index to be up to date, pauses during
 //! builds and stops after the current batch when cancelled.
 
 use crate::chunks::{self, Chunk};
 use crate::runtime::{ModelServer, RuntimeError};
-use crate::vectors::{StoredChunk, VectorStore};
+use crate::vectors::{FileStamp, StoredChunk, VectorStore};
 use fennec_files::{ProjectFiles, SubscriptionId, WatchEvent};
 use fennec_index::Index;
 use serde::Serialize;
@@ -31,6 +33,10 @@ const MODEL_POLL: Duration = Duration::from_secs(2);
 /// Halvings of a chunk the server refuses. After three, the input is
 /// about 350 characters: a server that refuses it is broken.
 const SHORTEN_TRIES: usize = 3;
+/// Version of the chunking ([`chunks`]): bump it when the chunks of an
+/// unchanged file change, so the stamps of the store are forgotten and the
+/// next pass reads every file again (embedding only the new chunks).
+const CHUNKING: &str = "1";
 
 /// The first half of `text`, cut at a line end when there is one.
 fn first_half(text: &str) -> &str {
@@ -60,6 +66,22 @@ impl Embedder for ModelServer {
 pub trait ChunkSource: Send + Sync {
     /// Every file to embed, relative to the root, `/`-separated.
     fn files(&self) -> Vec<String>;
+    /// [`ChunkSource::files`] with the stamp of each file, when known
+    /// (read along with the list where that costs nothing).
+    fn files_stamped(&self) -> Vec<(String, Option<FileStamp>)> {
+        self.files()
+            .into_iter()
+            .map(|f| {
+                let stamp = self.stamp(&f);
+                (f, stamp)
+            })
+            .collect()
+    }
+    /// The modification date and size of `file`, without reading it.
+    /// `None` (the default) when unknown: the file is always read.
+    fn stamp(&self, _file: &str) -> Option<FileStamp> {
+        None
+    }
     /// The chunks of `file` as it is now; `None` when it is gone or no
     /// longer embedded.
     fn chunks(&self, file: &str) -> Option<Vec<Chunk>>;
@@ -100,6 +122,11 @@ fn readable(rel: &str, meta: &std::fs::Metadata) -> bool {
 
 impl ChunkSource for ProjectSource {
     fn files(&self) -> Vec<String> {
+        self.files_stamped().into_iter().map(|(f, _)| f).collect()
+    }
+
+    /// One walk; the metadata comes with the directory listing.
+    fn files_stamped(&self) -> Vec<(String, Option<FileStamp>)> {
         let mut out = Vec::new();
         for entry in self.files.exclusions().walk_builder().build() {
             let Ok(e) = entry else { continue };
@@ -109,12 +136,22 @@ impl ChunkSource for ProjectSource {
             let Some(rel) = self.files.relative(e.path()) else {
                 continue;
             };
-            if is_embedded_file(&rel) && e.metadata().is_ok_and(|m| readable(&rel, &m)) {
-                out.push(rel);
+            if !is_embedded_file(&rel) {
+                continue;
+            }
+            if let Ok(m) = e.metadata()
+                && readable(&rel, &m)
+            {
+                out.push((rel, FileStamp::of(&m)));
             }
         }
-        out.sort();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
         out
+    }
+
+    fn stamp(&self, file: &str) -> Option<FileStamp> {
+        let meta = std::fs::symlink_metadata(self.files.root().join(file)).ok()?;
+        FileStamp::of(&meta)
     }
 
     fn chunks(&self, file: &str) -> Option<Vec<Chunk>> {
@@ -318,7 +355,8 @@ impl EmbeddingPipeline {
         on_status: impl Fn(&SemanticStatus) + Send + Sync + 'static,
         on_needs_model: impl Fn() + Send + Sync + 'static,
     ) -> rusqlite::Result<Self> {
-        let store = VectorStore::open(store_path, model, dims)?;
+        let mut store = VectorStore::open(store_path, model, dims)?;
+        store.keep_stamps_of(CHUNKING)?;
         let prepared = store.is_prepared()?;
         let status = SemanticStatus {
             state: if prepared {
@@ -662,30 +700,58 @@ impl Worker {
             s.eta_seconds = None;
             s.error = None;
         });
-        let files: Vec<String> = if full {
-            let files = self.shared.source.files();
-            let keep: BTreeSet<&str> = files.iter().map(String::as_str).collect();
-            for gone in self.store.files()? {
+        let files: Vec<(String, Option<FileStamp>)> = if full {
+            let files = self.shared.source.files_stamped();
+            let keep: BTreeSet<&str> = files.iter().map(|(f, _)| f.as_str()).collect();
+            for gone in self.store.known_files()? {
                 if !keep.contains(gone.as_str()) {
                     self.store.remove_file(&gone)?;
                 }
             }
             files
         } else {
-            job.files.into_iter().collect()
+            // Taken before reading: a change after it shows next time.
+            job.files
+                .into_iter()
+                .map(|f| {
+                    let stamp = self.shared.source.stamp(&f);
+                    (f, stamp)
+                })
+                .collect()
         };
         let mut pending = Vec::new();
-        for (n, file) in files.iter().enumerate() {
+        // Stamps of the files read: recorded once their chunks are stored.
+        let mut stamped = Vec::new();
+        let mut waiting = Vec::new();
+        for (n, (file, stamp)) in files.into_iter().enumerate() {
             if n % 64 == 0 {
                 self.check_interrupted()?;
             }
-            let new = self.shared.source.chunks(file).unwrap_or_default();
-            let d = diff(new, self.store.chunks_of_file(file)?);
+            // Same date and size as when its chunks were stored: not read.
+            if stamp.is_some() && stamp == self.store.stamp(&file)? {
+                continue;
+            }
+            let new = self.shared.source.chunks(&file);
+            if new.is_none() {
+                // Gone, or no longer embedded.
+                self.store.remove_file(&file)?;
+                continue;
+            }
+            let d = diff(new.unwrap_or_default(), self.store.chunks_of_file(&file)?);
             self.store.remove(&d.removed)?;
             self.store.set_lines(&d.moved)?;
+            if let Some(stamp) = stamp {
+                if d.embed.is_empty() {
+                    stamped.push((file, stamp));
+                } else {
+                    waiting.push((file, stamp));
+                }
+            }
             pending.extend(d.embed);
         }
+        self.store.set_stamps(&stamped)?;
         self.embed_all(pending)?;
+        self.store.set_stamps(&waiting)?;
         if job.prepare {
             self.store.set_prepared()?;
         }

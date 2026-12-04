@@ -1,11 +1,13 @@
 //! The per-project handle shared by the tree, fuzzy search, text search
 //! and (2b) the index.
 
+use crate::cloud::is_cloud_only;
 use crate::debounce::{Change, ChangeKind, WatchEvent};
 use crate::exclusions::IGNORE_FILES;
 use crate::listing::{FolderEntry, list_folder};
+use crate::search::is_binary_name;
 use crate::watcher::Watcher;
-use crate::{Exclusions, FileList, FilesError};
+use crate::{Exclusions, FileList, FileUse, FilesError};
 use ignore::WalkState;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +30,8 @@ pub struct ProjectFiles {
 struct Shared {
     root: PathBuf,
     exclusions: RwLock<Arc<Exclusions>>,
-    /// `None` until first used, and again after the exclusions change.
+    /// The file list of fuzzy search and text search. `None` until first
+    /// used, and again after the exclusions change.
     fuzzy: RwLock<Option<FileList>>,
     /// Held while walking, so two first uses walk once.
     building: Mutex<()>,
@@ -175,6 +178,17 @@ impl ProjectFiles {
         }
     }
 
+    /// The next files text search reads, at most `max`, after the path
+    /// `after` (see [`FileList::searchable_after`]). Walks the project first
+    /// if needed, like [`ProjectFiles::with_fuzzy_list`] (blocking). The list
+    /// is only read while the batch is copied: watcher updates do not wait
+    /// for a search.
+    pub fn searchable_files(&self, after: Option<&str>, max: usize) -> Vec<String> {
+        let mut out = Vec::with_capacity(max.min(1024));
+        self.with_fuzzy_list(|l| l.searchable_after(after, max, &mut out));
+        out
+    }
+
     pub fn is_fuzzy_list_ready(&self) -> bool {
         self.shared.fuzzy().is_some()
     }
@@ -260,7 +274,7 @@ impl Shared {
                 if let Some(list) = self.fuzzy_mut().as_mut() {
                     for op in ops {
                         match op {
-                            Op::Add(rel) => list.insert(&rel),
+                            Op::Add(rel, uses) => list.insert_as(&rel, uses),
                             Op::Remove(rel) => list.remove(&rel),
                         };
                     }
@@ -301,11 +315,23 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Op {
-    Add(String),
+    Add(String, FileUse),
     Remove(String),
 }
 
-/// What the fuzzy list must do for a batch. The disk is checked (metadata
+/// How a file not excluded is found: fuzzy search unless the fuzzy globs
+/// leave it out, text search unless its extension is binary or it is a
+/// cloud placeholder (`meta`, from the directory listing: never opened).
+/// The watcher reports attribute changes, so a file freed up or downloaded
+/// again by OneDrive gets its new use.
+fn file_use(ex: &Exclusions, path: &Path, meta: Option<&std::fs::Metadata>) -> FileUse {
+    FileUse {
+        fuzzy: !ex.is_fuzzy_excluded(path),
+        search: !is_binary_name(path) && !meta.is_some_and(is_cloud_only),
+    }
+}
+
+/// What the file list must do for a batch. The disk is checked (metadata
 /// only) rather than trusting event kinds, which Windows sometimes reorders.
 fn fuzzy_ops(ex: &Exclusions, root: &Path, changes: &[Change]) -> Vec<Op> {
     let mut ops = Vec::new();
@@ -321,14 +347,15 @@ fn fuzzy_ops(ex: &Exclusions, root: &Path, changes: &[Change]) -> Vec<Op> {
                 if c.kind == ChangeKind::Created && !ex.is_excluded(&c.path, true) {
                     let mut sub = FileList::new();
                     walk_into(ex, root, &c.path, &mut sub);
-                    sub.for_each(|p| ops.push(Op::Add(p.to_string())));
+                    sub.for_each_with_use(|p, uses| ops.push(Op::Add(p.to_string(), uses)));
                 }
             }
             Ok(m) if m.is_file() => {
-                if ex.is_excluded(&c.path, false) || ex.is_fuzzy_excluded(&c.path) {
+                let uses = file_use(ex, &c.path, Some(&m));
+                if uses.is_none() || ex.is_excluded(&c.path, false) {
                     ops.push(Op::Remove(rel));
                 } else {
-                    ops.push(Op::Add(rel));
+                    ops.push(Op::Add(rel, uses));
                 }
             }
             Ok(_) => {}
@@ -344,11 +371,12 @@ fn build_list(ex: &Exclusions, root: &Path) -> FileList {
     list
 }
 
-/// Adds the searchable files under `start` to `list` (paths relative to
-/// `root`), with a parallel walk. Files are never opened.
+/// Adds the files under `start` that fuzzy search or text search find to
+/// `list` (paths relative to `root`), with a parallel walk. Files are never
+/// opened.
 fn walk_into(ex: &Exclusions, root: &Path, start: &Path, list: &mut FileList) {
     let shared = Mutex::new(std::mem::take(list));
-    let mut builder = ex.fuzzy_walk_builder(start);
+    let mut builder = ex.walk_builder_from(start);
     builder.threads(
         std::thread::available_parallelism()
             .map_or(2, |n| n.get())
@@ -363,11 +391,13 @@ fn walk_into(ex: &Exclusions, root: &Path, start: &Path, list: &mut FileList) {
             let Ok(entry) = entry else {
                 return WalkState::Continue;
             };
-            if entry.file_type().is_some_and(|t| t.is_file())
-                && !ex.is_fuzzy_excluded(entry.path())
-                && let Some(rel) = relative(root, entry.path())
-            {
-                batch.push(rel);
+            if entry.file_type().is_some_and(|t| t.is_file()) {
+                let uses = file_use(ex, entry.path(), entry.metadata().ok().as_ref());
+                if !uses.is_none()
+                    && let Some(rel) = relative(root, entry.path())
+                {
+                    batch.push(rel, uses);
+                }
             }
             WalkState::Continue
         })
@@ -379,13 +409,13 @@ const BATCH: usize = 256;
 
 /// Per-thread buffer, flushed into the shared list when full and on drop.
 struct Batch<'a> {
-    paths: Vec<String>,
+    paths: Vec<(String, FileUse)>,
     list: &'a Mutex<FileList>,
 }
 
 impl Batch<'_> {
-    fn push(&mut self, rel: String) {
-        self.paths.push(rel);
+    fn push(&mut self, rel: String, uses: FileUse) {
+        self.paths.push((rel, uses));
         if self.paths.len() >= BATCH {
             self.flush();
         }
@@ -393,8 +423,8 @@ impl Batch<'_> {
 
     fn flush(&mut self) {
         let mut list = lock(self.list);
-        for p in self.paths.drain(..) {
-            list.insert(&p);
+        for (p, uses) in self.paths.drain(..) {
+            list.insert_as(&p, uses);
         }
     }
 }
@@ -523,10 +553,10 @@ mod tests {
         assert_eq!(
             ops,
             vec![
-                Op::Add("a.h".into()),
+                Op::Add("a.h".into(), FileUse::BOTH),
                 Op::Remove("b.uasset".into()),
                 Op::Remove("gone.h".into()),
-                Op::Add("New/sub/c.h".into()),
+                Op::Add("New/sub/c.h".into(), FileUse::BOTH),
             ]
         );
     }

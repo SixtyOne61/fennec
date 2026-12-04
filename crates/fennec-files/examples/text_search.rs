@@ -1,9 +1,12 @@
 //! Times a text search: `cargo run --release -p fennec-files --example
 //! text_search -- <project root> <pattern> [--regex] [--case] [--word]`.
 //! `INCLUDE` / `EXCLUDE` (comma-separated globs) fill the glob fields.
-//! Prints the time to the first file with matches and the summary.
+//! The first search walks the project into its file list (default fuzzy
+//! excludes, as in the app); the same search runs a second time on the list
+//! already built. Prints, for each, the time to the first file with matches
+//! and the summary.
 
-use fennec_files::{CancelToken, Exclusions, SearchQuery, TextSearch};
+use fennec_files::{CancelToken, DEFAULT_FUZZY_EXCLUDES, ProjectFiles, SearchQuery, TextSearch};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -24,13 +27,19 @@ fn main() {
         include: std::env::var("INCLUDE").ok().into_iter().collect(),
         exclude: std::env::var("EXCLUDE").ok().into_iter().collect(),
     };
-    let ex = Exclusions::new(&root, &[], &[]);
+    let fuzzy: Vec<String> = DEFAULT_FUZZY_EXCLUDES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let files = ProjectFiles::new(&root, &[], &fuzzy);
     let search = TextSearch::new(&root, &query).expect("query");
-    let started = Instant::now();
-    let first = OnceLock::new();
-    let summary = search.run(&ex, &CancelToken::new(), &|_| {
-        let _ = first.set(started.elapsed());
-    });
-    println!("first result: {:?}", first.get());
-    println!("{summary:?}");
+    for run in ["first (walks the list)", "second (list built)"] {
+        let started = Instant::now();
+        let first = OnceLock::new();
+        let summary = search.run(&files, &CancelToken::new(), &|_| {
+            let _ = first.set(started.elapsed());
+        });
+        println!("{run}: first result: {:?}", first.get());
+        println!("{run}: {summary:?}");
+    }
 }

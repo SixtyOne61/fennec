@@ -1,6 +1,7 @@
 //! Text search of one window: one search at a time, results streamed over
-//! the event bus as `searchResults` / `searchDone` events. Nothing is kept
-//! once a search ends.
+//! the event bus as `searchResults` / `searchDone` events. The files come
+//! from the project's file list (`ProjectFiles`); nothing else is kept once
+//! a search ends.
 
 use crate::events::UiEvent;
 use crate::session::Session;
@@ -76,8 +77,7 @@ pub fn start(session: &Session, id: u64, args: QueryArgs) -> Result<(), String> 
     std::thread::Builder::new()
         .name("fennec-search".into())
         .spawn(move || {
-            let exclusions = files.exclusions();
-            let summary = search.run_with(&exclusions, &extra, &token, &|f| {
+            let summary = search.run_with(&files, &extra, &token, &|f| {
                 bus.send(UiEvent::SearchResults { id, files: vec![f] });
             });
             bus.send(UiEvent::SearchDone { id, summary });
