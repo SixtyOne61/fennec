@@ -259,7 +259,7 @@ export function commands(): Command[] {
       run: () => api.semanticCancel().catch(showError),
       enabled: () => app.semantic != null && ["waiting", "running", "paused", "needsModel"].includes(app.semantic.state),
     },
-    // No default keybinding: users can bind them in Settings.
+    // Ctrl+Alt+E explains the selection or the symbol; the others have no default key.
     { id: "explain_symbol", label: t("action.explain_symbol"), run: explainSymbolAtCursor, enabled: canExplainSymbol },
     { id: "explain_file", label: t("action.explain_file"), run: explainActiveFile, enabled: canExplainFile },
     { id: "explain_error", label: t("action.explain_error"), run: explainSelectedProblem, enabled: canExplainProblem },

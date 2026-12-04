@@ -162,8 +162,9 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("who_includes", ""),
         // No default key: bound in Settings by those who want one.
         ("reveal_active_file", ""),
-        // AI explanations (spec 3b): no default key either.
-        ("explain_symbol", ""),
+        // AI explanations (spec 3b): the selection, else the symbol at
+        // the cursor (phase 4 ticket 07); the others from the palette.
+        ("explain_symbol", "Ctrl+Alt+E"),
         ("explain_file", ""),
         ("explain_error", ""),
     ]
@@ -468,6 +469,18 @@ mod tests {
         assert_eq!(back, settings);
         assert_eq!(back.module_enabled().get("unreal"), Some(&false));
         assert!(!back.module_values()["unreal"].contains_key("enabled"));
+    }
+
+    #[test]
+    fn explain_has_its_own_default_key() {
+        let k = default_keybindings();
+        assert_eq!(k["explain_symbol"], "Ctrl+Alt+E");
+        // No two default actions share a key.
+        let mut keys: Vec<&String> = k.values().filter(|key| !key.is_empty()).collect();
+        let all = keys.len();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), all, "two default actions share a key");
     }
 
     #[test]

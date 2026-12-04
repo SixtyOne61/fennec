@@ -17,7 +17,7 @@
   import { openAt, openPath, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
-  import { actionFor } from "./lib/keys";
+  import { actionFor, isTextField, typesAltGrCharacter } from "./lib/keys";
   import { app, applyBootstrap, handleBatch, moduleEnabled, showError } from "./lib/state.svelte";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
@@ -46,6 +46,8 @@
       else if (app.picker) app.picker = null;
       return;
     }
+    // AltGr+E types € in a field: not Ctrl+Alt+E.
+    if (typesAltGrCharacter(e) && isTextField(e.target)) return;
     const action = actionFor(e, app.keybindings);
     if (action) {
       e.preventDefault();

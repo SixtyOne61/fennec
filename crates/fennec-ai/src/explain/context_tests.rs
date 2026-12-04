@@ -455,3 +455,164 @@ fn identifiers_are_unique_in_order_of_appearance() {
         ["UFoo", "FBaz", "Qux_Two"]
     );
 }
+
+fn selection(file: &str, start_line: u32, end_line: u32) -> Target {
+    Target::Selection {
+        file: file.into(),
+        start_line,
+        end_line,
+    }
+}
+
+/// The project with the engine's `AActor` attached, as the index gives it.
+fn with_engine() -> Fake {
+    let mut fake = project().file(
+        "Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h",
+        "class AActor : public UObject\n{\npublic:\n    void Tick(float DeltaSeconds);\n};\n",
+    );
+    fake.symbols.push((
+        "Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h".into(),
+        Symbol {
+            name: "AActor".into(),
+            qualified_name: "AActor".into(),
+            kind: SymbolKind::Class,
+            container: String::new(),
+            line: 1,
+            column: 0,
+            is_definition: true,
+            end_line: 5,
+        },
+        true,
+    ));
+    fake
+}
+
+#[test]
+fn a_selection_is_its_whole_lines_numbered_with_the_definition_around_it() {
+    let c = build(&project(), &selection("Source/Spawner.cpp", 9, 10)).unwrap();
+    assert_eq!(c.kind, TargetKind::Selection);
+    assert_eq!(c.title, "Source/Spawner.cpp:9-10");
+    assert!(!c.truncated);
+    assert!(c.text.starts_with("Selection: Source/Spawner.cpp:9-10\n"));
+    assert!(
+        c.text
+            .contains("Inside: ASpawner::SpawnNPC (method), Source/Spawner.cpp:7-12"),
+        "{}",
+        c.text
+    );
+    assert!(
+        c.text.contains(
+            "9:     UNpcRegistry* registry = GetRegistry();\n10:     registry->Add(NpcId);"
+        )
+    );
+    assert!(!c.text.contains("8: {"), "only the selected lines");
+    assert!(!c.text.contains("11:"), "only the selected lines");
+    // The type it names, from its header.
+    assert!(
+        c.text
+            .contains("// Source/NpcRegistry.h\n1: class UNpcRegistry"),
+        "{}",
+        c.text
+    );
+}
+
+#[test]
+fn a_selection_is_put_in_order_and_kept_within_the_file() {
+    let p = project();
+    // Backwards (selected upwards) and past the end of the file.
+    let c = build(&p, &selection("Source/Spawner.cpp", 40, 11)).unwrap();
+    assert_eq!(c.title, "Source/Spawner.cpp:11-12");
+    assert!(c.text.contains("11:     PlaceNpc(registry);\n12: }"));
+    // One line.
+    let one = build(&p, &selection("Source/Spawner.cpp", 0, 1)).unwrap();
+    assert_eq!(one.title, "Source/Spawner.cpp:1");
+    assert!(!one.text.contains("Inside:"), "no definition around line 1");
+    // Nothing there: past the end, or only blank lines.
+    assert_eq!(
+        build(&p, &selection("Source/Spawner.cpp", 50, 60)),
+        Err(ContextError::Empty)
+    );
+    assert_eq!(
+        build(&p, &selection("Source/Spawner.cpp", 2, 2)),
+        Err(ContextError::Empty)
+    );
+    assert_eq!(
+        build(&p, &selection("Source/Nope.cpp", 1, 2)),
+        Err(ContextError::NoFile("Source/Nope.cpp".into()))
+    );
+}
+
+#[test]
+fn a_huge_selection_is_cut_to_the_budget_and_leaves_room_for_declarations() {
+    let mut body = String::from("UNpcRegistry* R = nullptr;\n");
+    for i in 0..4000 {
+        body.push_str(&format!("DoSomethingWithAVeryLongName({i});\n"));
+    }
+    let fake = project().file("Source/Big.cpp", &body);
+    let c = build(&fake, &selection("Source/Big.cpp", 1, 4001)).unwrap();
+    assert!(c.truncated);
+    assert!(c.text.chars().count() <= CONTEXT_CHARS + 200);
+    assert!(c.text.contains("1: UNpcRegistry* R = nullptr;"));
+    assert!(!c.text.contains("4001:"), "the end is cut");
+    assert!(
+        c.text.contains("class UNpcRegistry"),
+        "the declarations still fit"
+    );
+}
+
+#[test]
+fn a_selection_gets_engine_declarations_after_the_projects() {
+    let fake = with_engine().file(
+        "Source/Use.cpp",
+        "void Use(AActor* Actor, UNpcRegistry* R)\n{\n}\n",
+    );
+    let c = build(&fake, &selection("Source/Use.cpp", 1, 1)).unwrap();
+    assert!(
+        c.text.contains(
+            "// Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h\n1: class AActor"
+        ),
+        "{}",
+        c.text
+    );
+    assert!(c.text.contains("// Source/NpcRegistry.h"));
+    // An error still looks up the project only.
+    let error = build(
+        &fake,
+        &Target::Error {
+            message: "error: AActor is not UNpcRegistry".into(),
+        },
+    )
+    .unwrap();
+    assert!(!error.text.contains("Engine/"));
+}
+
+#[test]
+fn an_engine_header_can_be_explained_with_its_engine_path() {
+    let fake = with_engine();
+    let header = "Engine/Source/Runtime/Engine/Classes/GameFramework/Actor.h";
+    let file = build(
+        &fake,
+        &Target::File {
+            file: header.into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(file.title, header);
+    assert!(file.text.contains("class AActor (line 1)"));
+    let symbol = build(&fake, &symbol(header, 4)).unwrap();
+    assert_eq!(symbol.title, "AActor");
+    assert!(symbol.text.contains(&format!("{header}:1-5")));
+    let lines = build(&fake, &selection(header, 4, 4)).unwrap();
+    assert_eq!(lines.title, format!("{header}:4"));
+    assert!(lines.text.contains("4:     void Tick(float DeltaSeconds);"));
+}
+
+#[test]
+fn engine_files_are_told_apart_by_their_first_folder() {
+    assert!(is_engine_file(
+        "Engine/Source/Runtime/Core/Public/Misc/Guid.h"
+    ));
+    assert!(is_engine_file("engine/Plugins/X/Source/Public/X.h"));
+    assert!(!is_engine_file("Source/Engine/A.h"));
+    assert!(!is_engine_file("EngineStuff/A.h"));
+}

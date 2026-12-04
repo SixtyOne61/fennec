@@ -3,7 +3,7 @@
   // as Markdown. One answer at a time, no history.
   import { tick } from "svelte";
   import { statusLabel } from "../lib/aiInstall";
-  import { customEndpoint, enableExplanations, explanation, resumeWhenReady, stopExplanation } from "../lib/explain.svelte";
+  import { copyAnswer, customEndpoint, enableExplanations, explanation, openCitation, resumeWhenReady, stopExplanation } from "../lib/explain.svelte";
   import { explanationsReady, isBusy, isLoadingModel, offerLabel } from "../lib/explain";
   import { language, t } from "../lib/i18n.svelte";
   import { app } from "../lib/state.svelte";
@@ -52,6 +52,9 @@
   <header>
     <Icon name="sparkles" size={15} />
     <h2>{t("explain.title")}</h2>
+    {#if s.text}
+      <button class="btn ghost small" onclick={copyAnswer} title={t("explain.copyHint")}><Icon name="copy" size={12} />{t("explain.copy")}</button>
+    {/if}
     {#if busy}
       <button class="btn small" onclick={stopExplanation} title={t("explain.stop")}><Icon name="stop" size={12} />{t("explain.stop")}</button>
     {/if}
@@ -85,7 +88,7 @@
         <p class="state"><span class="spinner" aria-hidden="true"></span>{loadingModel ? t("explain.loading") : t("explain.preparing")}</p>
       {/if}
       {#if s.text}
-        <Markdown text={s.text} />
+        <Markdown text={s.text} open={openCitation} />
       {/if}
       {#if s.status === "generating"}
         <p class="state"><span class="spinner" aria-hidden="true"></span>{t("explain.generating")}</p>

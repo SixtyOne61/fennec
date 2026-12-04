@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { EditorView } from "@codemirror/view";
   import { untrack } from "svelte";
-  import { explainAvailable, explainTarget } from "../lib/explain.svelte";
-  import { viewerTargets } from "../lib/explainEntries";
+  import { engineAttached, explainAvailable, explainTarget } from "../lib/explain.svelte";
+  import { selectedLines, viewerTargets } from "../lib/explainEntries";
+  import type { ExplainTarget } from "../lib/ipc";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
   import {
@@ -91,13 +92,19 @@
     void import("../lib/codeNav").then((m) => m.goToDefinition(path, line, lineText, column)).catch(showError);
   }
 
-  // F12 reads what the cursor is on.
+  /** The whole lines of the selection, `null` when it is empty. */
+  function selection(v: EditorView) {
+    const sel = v.state.selection.main;
+    return selectedLines(sel.anchor, sel.head, (pos) => v.state.doc.lineAt(pos));
+  }
+
+  // F12 reads what the cursor is on; Ctrl+Alt+E the selection too.
   $effect(() => {
     setViewerCursor(() => {
       if (!view || !loadedPath) return null;
       const head = view.state.selection.main.head;
       const line = view.state.doc.lineAt(head);
-      return { path: loadedPath, line: line.number, lineText: line.text, column: head - line.from };
+      return { path: loadedPath, line: line.number, lineText: line.text, column: head - line.from, selection: selection(view) };
     });
     return () => setViewerCursor(null);
   });
@@ -157,28 +164,34 @@
     menu = { x: e.clientX, y: e.clientY, items };
   }
 
+  const MENU_LABEL: Record<ExplainTarget["kind"], string> = {
+    selection: "explain.menu.selection",
+    symbol: "explain.menu.symbol",
+    file: "explain.menu.file",
+    error: "explain.thisError",
+  };
+
   /**
-   * Right-click in the code: "Explain this symbol" (the definition at the
-   * clicked line, or the one around it) and "Explain this file" while the
-   * `ai` module is on, and Copy when text is selected. With none of them the
-   * webview's own menu stays.
+   * Right-click in the code: "Explain the selection" when text is selected,
+   * "Explain this symbol" (the definition at the clicked line, or the one
+   * around it) and "Explain this file" while the `ai` module is on (engine
+   * headers too while they are attached), and Copy when text is selected.
+   * With none of them the webview's own menu stays.
    */
   function openCodeMenu(e: MouseEvent) {
     if (!view || !loadedPath) return;
     const v = view;
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head;
     const line = v.state.doc.lineAt(pos).number;
-    const items: MenuItem[] = [];
-    if (explainAvailable()) {
-      for (const target of viewerTargets(projectRoot(), loadedPath, line)) {
-        items.push({ label: t(target.kind === "symbol" ? "action.explain_symbol" : "action.explain_file"), run: () => explainTarget(target) });
-      }
-    }
-    if (items.length === 0) return;
+    const targets = explainAvailable() ? viewerTargets(projectRoot(), loadedPath, line, { selection: selection(v), engine: engineAttached() }) : [];
+    if (targets.length === 0) return;
+    const items: MenuItem[] = targets.map((target) => ({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) }));
     const sel = v.state.selection.main;
     if (!sel.empty) {
+      // After "Explain the selection", which comes first.
       const text = v.state.sliceDoc(sel.from, sel.to);
-      items.unshift({ label: t("viewer.copy"), run: () => navigator.clipboard.writeText(text).catch(showError) });
+      const at = targets[0].kind === "selection" ? 1 : 0;
+      items.splice(at, 0, { label: t("viewer.copy"), run: () => navigator.clipboard.writeText(text).catch(showError) });
     }
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, items };

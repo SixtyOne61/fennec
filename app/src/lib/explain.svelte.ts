@@ -1,11 +1,11 @@
 // The explanation of the AI panel: sends requests, follows the `ai-explain`
 // events. Loaded with import() only once the module's explanations are on.
 import { listen } from "@tauri-apps/api/event";
-import { IDLE, apply, begin, failed, offer, stopping, waitingModel, type ExplainState } from "./explain";
+import { IDLE, answerMarkdown, apply, begin, citationPath, failed, offer, stopping, waitingModel, type ExplainState } from "./explain";
 import { problemText, viewerTargets } from "./explainEntries";
 import { language } from "./i18n.svelte";
 import { api, type ExplainEvent, type ExplainTarget } from "./ipc";
-import { app, moduleEnabled, problems, projectRoot, viewerCursor } from "./state.svelte";
+import { app, moduleEnabled, navigate, problems, projectRoot, showError, viewerCursor } from "./state.svelte";
 import { activeTab } from "./viewerTabs";
 
 /** The answer being shown. Replaced by each request, emptied when the project closes. */
@@ -90,16 +90,28 @@ export function resumeWhenReady(): void {
 
 // ------------------------------------------------- palette commands
 
-/** The symbol and file targets of the viewer's cursor, if any. */
+/** Whether engine headers are attached to the index (they can be explained then). */
+export function engineAttached(): boolean {
+  return app.index?.engine != null;
+}
+
+/** The selection, symbol and file targets of the viewer's cursor, if any. */
 function cursorTargets(): ExplainTarget[] {
+  const engine = engineAttached();
   const c = viewerCursor();
-  if (c) return viewerTargets(projectRoot(), c.path, c.line);
+  if (c) return viewerTargets(projectRoot(), c.path, c.line, { selection: c.selection, engine });
   const tab = activeTab(app.viewerTabs);
-  return tab ? viewerTargets(projectRoot(), tab.path, tab.line ?? 1) : [];
+  return tab ? viewerTargets(projectRoot(), tab.path, tab.line ?? 1, { engine }) : [];
+}
+
+/** What `explain_symbol` explains: the selection when there is one, else the symbol at the cursor. */
+function selectionOrSymbol(): ExplainTarget | undefined {
+  const targets = cursorTargets();
+  return targets.find((t) => t.kind === "selection") ?? targets.find((t) => t.kind === "symbol");
 }
 
 export function canExplainSymbol(): boolean {
-  return explainAvailable() && cursorTargets().some((t) => t.kind === "symbol");
+  return explainAvailable() && selectionOrSymbol() != null;
 }
 
 export function canExplainFile(): boolean {
@@ -110,9 +122,9 @@ export function canExplainProblem(): boolean {
   return explainAvailable() && app.selectedProblem != null && problems.has(app.selectedProblem);
 }
 
-/** Palette: the symbol at the cursor (or the one around it). */
+/** Palette and Ctrl+Alt+E: the selection, else the symbol at the cursor (or the one around it). */
 export function explainSymbolAtCursor(): void {
-  const t = cursorTargets().find((t) => t.kind === "symbol");
+  const t = selectionOrSymbol();
   if (t) void explainTarget(t);
 }
 
@@ -126,6 +138,17 @@ export function explainActiveFile(): void {
 export function explainSelectedProblem(): void {
   const p = app.selectedProblem != null ? problems.get(app.selectedProblem) : undefined;
   if (p) void explainTarget({ kind: "error", message: problemText(p) });
+}
+
+/** A `file:line` cited in the answer: opens the viewer there (an `Engine/...` path in the engine). */
+export function openCitation(file: string, line: number): void {
+  const path = citationPath(file, projectRoot(), explanation.s.engineRoot);
+  if (path) navigate(path, line, 0);
+}
+
+/** The panel's Copy: the answer as Markdown. */
+export function copyAnswer(): void {
+  navigator.clipboard.writeText(answerMarkdown(explanation.s)).catch(showError);
 }
 
 /** Stop: the answer stays as it is. */

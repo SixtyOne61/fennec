@@ -64,6 +64,9 @@ fn instruction(lang: Lang, kind: TargetKind, title: &str) -> String {
         (Lang::Fr, TargetKind::Error) => {
             "Explique cette erreur: donne la cause probable puis comment la corriger.".to_string()
         }
+        (Lang::Fr, TargetKind::Selection) => format!(
+            "Explique ces lignes dans leur contexte: {title}. Dis ce qu'elles font et leur rôle dans la fonction ou le type qui les contient."
+        ),
         (Lang::En, TargetKind::Symbol) => format!(
             "Explain this symbol: {title}. Say what it does, its role and the real points of attention (edge cases visible in the code)."
         ),
@@ -73,6 +76,9 @@ fn instruction(lang: Lang, kind: TargetKind, title: &str) -> String {
         (Lang::En, TargetKind::Error) => {
             "Explain this error: give the likely cause, then how to fix it.".to_string()
         }
+        (Lang::En, TargetKind::Selection) => format!(
+            "Explain these lines in their context: {title}. Say what they do and their role in the function or type that holds them."
+        ),
     }
 }
 
@@ -153,6 +159,18 @@ mod tests {
         assert!(file[1].content.starts_with("Explique ce fichier:"));
         let error = messages(Lang::Fr, &ctx(TargetKind::Error, false));
         assert!(error[1].content.starts_with("Explique cette erreur"));
+        let lines = messages(Lang::En, &ctx(TargetKind::Selection, false));
+        assert!(
+            lines[1]
+                .content
+                .starts_with("Explain these lines in their context: ASpawner::SpawnNPC.")
+        );
+        let lignes = messages(Lang::Fr, &ctx(TargetKind::Selection, false));
+        assert!(
+            lignes[1]
+                .content
+                .starts_with("Explique ces lignes dans leur contexte:")
+        );
     }
 
     #[test]

@@ -219,11 +219,19 @@ export type AiRuntimeState =
   | { role: "embeddings" | "llm"; state: "stopped" | "loading" | "ready" }
   | { role: "embeddings" | "llm"; state: "failed"; reason: string };
 
-/** What to explain (`explain`): the definition at `line` (from 1) of a project file, a whole file, or an error as text. */
+/**
+ * What to explain (`explain`): the definition at `line` (from 1) of a file, a
+ * whole file, whole lines `startLine..=endLine` of a file (the viewer's
+ * selection), or an error as text. `file`: relative to the project, or
+ * `Engine/...` for an engine header (while the engine headers are attached).
+ */
 export type ExplainTarget =
   | { kind: "symbol"; file: string; line: number }
   | { kind: "file"; file: string }
+  | { kind: "selection"; file: string; startLine: number; endLine: number }
   | { kind: "error"; message: string };
+
+export type ExplainKind = ExplainTarget["kind"];
 
 /**
  * An `ai-explain` event: the answer of `explain`, tagged with the `id` the
@@ -234,7 +242,8 @@ export type ExplainTarget =
  * explain there), `invalidEndpoint`, `failed`.
  */
 export type ExplainEvent =
-  | { event: "started"; id: number; kind: "symbol" | "file" | "error"; title: string; truncated: boolean }
+  /** `engineRoot`: where cited `Engine/...` paths are, while the engine headers are attached. */
+  | { event: "started"; id: number; kind: ExplainKind; title: string; truncated: boolean; engineRoot: string | null }
   | { event: "token"; id: number; text: string }
   | { event: "done"; id: number }
   | { event: "cancelled"; id: number }
