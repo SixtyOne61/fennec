@@ -9,10 +9,13 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { csharp } from "@codemirror/legacy-modes/mode/clike";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { closeSearchPanel, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
+import { EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import {
   EditorView,
+  ViewPlugin,
+  type Panel,
+  type ViewUpdate,
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
@@ -20,6 +23,9 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { mount, unmount } from "svelte";
+import FindBar from "../components/FindBar.svelte";
+import { currentIndex, matchesOf } from "./findMatches";
 
 function languageFor(path: string): Extension {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -49,7 +55,139 @@ const theme = EditorView.theme({
   "&.cm-ctrl .cm-content, &.cm-ctrl .cm-line": { cursor: "pointer" },
   ".cm-cursor": { borderLeftColor: "var(--accent)" },
   ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)" },
+  ".cm-panels.cm-panels-top": { borderBottom: "none" },
+  ".cm-searchMatch": {
+    backgroundColor: "color-mix(in srgb, var(--warn) 24%, transparent) !important",
+    outline: "1px solid color-mix(in srgb, var(--warn) 55%, transparent)",
+    borderRadius: "2px",
+  },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "color-mix(in srgb, var(--accent) 35%, transparent) !important",
+    outline: "1px solid var(--accent)",
+  },
+  ".cm-match-ruler": {
+    position: "absolute",
+    width: "10px",
+    zIndex: "5",
+    cursor: "pointer",
+    backgroundColor: "color-mix(in srgb, var(--bg-sunken) 70%, transparent)",
+    borderLeft: "1px solid var(--border)",
+  },
+  ".cm-match-ruler > div": {
+    position: "absolute",
+    left: "2px",
+    right: "2px",
+    height: "2px",
+    borderRadius: "1px",
+    backgroundColor: "var(--warn)",
+    pointerEvents: "none",
+  },
+  ".cm-match-ruler > div.current": { height: "3px", left: "0", right: "0", backgroundColor: "var(--accent)" },
 });
+
+/** The find bar (FindBar.svelte) as CodeMirror's search panel. */
+function findPanel(view: EditorView): Panel {
+  const dom = document.createElement("div");
+  const bar = mount(FindBar, { target: dom, props: { view } });
+  return { dom, top: true, update: () => bar.refresh(), destroy: () => void unmount(bar) };
+}
+
+/** Ctrl+F opens the find bar, and closes it when it is open. */
+const toggleFind = Prec.high(
+  keymap.of([
+    {
+      key: "Mod-f",
+      scope: "editor search-panel",
+      preventDefault: true,
+      run: (v) => (searchPanelOpen(v.state) ? closeSearchPanel(v) : openSearchPanel(v)),
+    },
+  ]),
+);
+
+function selectMatch(view: EditorView, from: number, to: number) {
+  view.dispatch({ selection: EditorSelection.single(from, to), effects: EditorView.scrollIntoView(from, { y: "center" }) });
+}
+
+/**
+ * While the find bar is open, a strip beside the scrollbar marks the lines
+ * with a match (the current one in the accent color). A click goes to the
+ * nearest marked match, or scrolls there if none is close.
+ */
+const matchRuler = ViewPlugin.fromClass(
+  class {
+    dom: HTMLDivElement;
+    marks: { y: number; from: number; to: number }[] = [];
+    drawn = "";
+    constructor(readonly view: EditorView) {
+      this.dom = document.createElement("div");
+      this.dom.className = "cm-match-ruler";
+      this.dom.style.display = "none";
+      this.dom.addEventListener("mousedown", (e) => this.click(e));
+      view.dom.appendChild(this.dom);
+      this.measure();
+    }
+    update(_u: ViewUpdate) {
+      this.measure();
+    }
+    measure() {
+      this.view.requestMeasure({
+        key: this,
+        read: (v) => ({
+          top: v.scrollDOM.offsetTop,
+          height: v.scrollDOM.clientHeight,
+          right: v.scrollDOM.offsetWidth - v.scrollDOM.clientWidth,
+        }),
+        write: (g) => this.draw(g),
+      });
+    }
+    draw(g: { top: number; height: number; right: number }) {
+      const state = this.view.state;
+      const matches = searchPanelOpen(state) ? matchesOf(state) : [];
+      const sel = state.selection.main;
+      const cur = currentIndex(matches, sel.from, sel.to);
+      const key = `${matches.length}|${matches[0]?.from}|${cur}|${g.top}|${g.height}|${g.right}`;
+      if (key === this.drawn) return;
+      this.drawn = key;
+      if (!matches.length || g.height <= 0) {
+        this.dom.style.display = "none";
+        this.marks = [];
+        return;
+      }
+      Object.assign(this.dom.style, { display: "block", top: `${g.top}px`, height: `${g.height}px`, right: `${g.right}px` });
+      const lines = state.doc.lines;
+      const yOf = (pos: number) => Math.round(((state.doc.lineAt(pos).number - 1) / Math.max(1, lines - 1)) * (g.height - 3));
+      this.marks = [];
+      const seen = new Set<number>();
+      const frag = document.createDocumentFragment();
+      matches.forEach((m, i) => {
+        const y = yOf(m.from);
+        if (i !== cur && seen.has(y)) return;
+        seen.add(y);
+        this.marks.push({ y, from: m.from, to: m.to });
+        const d = document.createElement("div");
+        d.style.top = `${y}px`;
+        if (i === cur) d.className = "current";
+        frag.appendChild(d);
+      });
+      this.dom.replaceChildren(frag);
+    }
+    click(e: MouseEvent) {
+      e.preventDefault(); // keep the focus in the find bar
+      const y = e.clientY - this.dom.getBoundingClientRect().top;
+      let best: { y: number; from: number; to: number } | null = null;
+      for (const m of this.marks) if (!best || Math.abs(m.y - y) < Math.abs(best.y - y)) best = m;
+      if (best && Math.abs(best.y - y) <= 6) {
+        selectMatch(this.view, best.from, best.to);
+      } else {
+        const s = this.view.scrollDOM;
+        s.scrollTop = (y / this.dom.clientHeight) * s.scrollHeight - s.clientHeight / 2;
+      }
+    }
+    destroy() {
+      this.dom.remove();
+    }
+  },
+);
 
 /**
  * Ctrl+click (Cmd+click) on code calls `onDefinition` with the line number
@@ -94,8 +232,10 @@ export function createViewer(
       drawSelection(),
       bracketMatching(),
       highlightSelectionMatches(),
-      search({ top: true }),
+      search({ top: true, createPanel: findPanel }),
+      toggleFind,
       keymap.of(searchKeymap),
+      matchRuler,
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       EditorView.contentAttributes.of({ tabindex: "0" }),

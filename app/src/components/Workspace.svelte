@@ -137,6 +137,8 @@
   }
   .main {
     display: grid;
+    /* One column held to the slot: a wide child must not push the layout right. */
+    grid-template-columns: minmax(0, 1fr);
     min-height: 0;
     min-width: 0;
   }

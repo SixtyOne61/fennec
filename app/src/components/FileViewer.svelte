@@ -171,6 +171,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     background: var(--bg-elev);
   }
   .tabs {
@@ -272,7 +273,8 @@
   .host {
     flex: 1;
     min-height: 0;
-    overflow: hidden;
+    /* clip, not hidden: focusing the find field must never scroll this box sideways. */
+    overflow: clip;
   }
   .host.hidden {
     display: none;
