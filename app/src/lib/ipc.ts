@@ -431,6 +431,7 @@ export const api = {
   search: (id: number, query: SearchQuery) => invoke<void>("files_search", { id, query }),
   cancelSearch: () => invoke<void>("files_search_cancel"),
   revealInExplorer: (path: string) => invoke<void>("reveal_in_explorer", { path }),
+  openLogsFolder: () => invoke<void>("open_logs_folder"),
   /** `null` when the `index` module is off. */
   indexStatus: () => invoke<IndexStatus | null>("index_status"),
   indexRebuild: () => invoke<void>("index_rebuild"),

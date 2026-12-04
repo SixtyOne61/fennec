@@ -1201,6 +1201,22 @@ pub fn reveal_in_explorer(path: PathBuf) -> Result<(), String> {
     }
 }
 
+/// Opens `%LOCALAPPDATA%\Fennec\logs` in Windows Explorer.
+#[tauri::command]
+pub fn open_logs_folder() -> Result<(), String> {
+    let dir = crate::logging::logs_dir().ok_or("no local data folder")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    #[cfg(windows)]
+    let program = "explorer.exe";
+    #[cfg(not(windows))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("cannot open {}: {e}", dir.display()))
+}
+
 // ------------------------------------------------------------ unreal module
 
 #[tauri::command]

@@ -1057,6 +1057,7 @@ dependencies = [
 name = "fennec-app"
 version = "0.8.0"
 dependencies = [
+ "directories",
  "fennec-ai",
  "fennec-core",
  "fennec-diagnostics",
@@ -1066,6 +1067,7 @@ dependencies = [
  "fennec-runner",
  "fennec-settings",
  "fennec-unreal",
+ "log",
  "serde",
  "serde_json",
  "tauri",
@@ -1075,6 +1077,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "winreg 0.55.0",
 ]
 

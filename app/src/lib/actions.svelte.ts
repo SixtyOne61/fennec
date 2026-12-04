@@ -266,6 +266,7 @@ export function commands(): Command[] {
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
+    { id: "open_logs_folder", label: t("action.open_logs_folder"), run: () => api.openLogsFolder().catch(showError) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },
     { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },

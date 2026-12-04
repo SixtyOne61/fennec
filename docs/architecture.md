@@ -48,4 +48,5 @@ Nothing is written inside projects, except when the user explicitly enables remo
 | Settings | `%APPDATA%\Fennec\config\settings.toml` |
 | Recent projects, per-project state | `%APPDATA%\Fennec\data\` (OS data dir) |
 | Explorer menu | `HKCU\Software\Classes\Directory\shell\Fennec` |
+| Logs: `fennec.log` (rotated at 512 KB, 2 old files) and `crash-<timestamp>.txt` written by the panic hook; `FENNEC_LOG=debug` raises the level; "Open logs folder" in the palette | `%LOCALAPPDATA%\Fennec\logs\` |
 | Local AI (`ai` module): server, models, vectors | `%LOCALAPPDATA%\Fennec\ai\` (`bin\`, `models\`, `vectors\`, `run\`), deleted with the module |

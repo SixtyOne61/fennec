@@ -5,6 +5,7 @@ mod commands;
 mod context_menu;
 mod core;
 mod events;
+mod logging;
 mod search;
 mod session;
 
@@ -105,6 +106,7 @@ fn launch_target(core: &AppCore) {
 }
 
 pub fn run() {
+    logging::init();
     let started = std::time::Instant::now();
     let store = fennec_settings::Store::system().expect("no config directory for this user");
     let first_run = !store.settings_path().exists();
@@ -175,6 +177,7 @@ pub fn run() {
             commands::files_search,
             commands::files_search_cancel,
             commands::reveal_in_explorer,
+            commands::open_logs_folder,
             commands::open_external,
             commands::set_module_enabled,
             commands::set_module_setting,
