@@ -1,8 +1,13 @@
 //! Settings (`settings.toml` in the OS config dir), recent projects and
 //! per-project state (in the OS data dir). Nothing is written inside projects.
 
+mod external_agent;
 mod external_editor;
 
+pub use external_agent::{
+    AgentPreset, AgentValues, CLAUDE_TEMPLATE, CODEX_TEMPLATE, TemplateError, agent_command,
+    agent_template, split_template,
+};
 pub use external_editor::{EditorPreset, external_editor_command};
 
 use fennec_core::{RunMode, Selection};
@@ -38,6 +43,9 @@ pub struct General {
     /// Serve the read-only MCP pipe to `fennec mcp` (ADR-0010). Off by
     /// default: nothing is listening until the user turns it on.
     pub mcp: bool,
+    /// "Ask the external agent": the agent launched with a context file.
+    /// Off (`none`) by default.
+    pub external_agent: ExternalAgent,
 }
 
 impl Default for General {
@@ -49,8 +57,18 @@ impl Default for General {
             external_editor: ExternalEditor::default(),
             context_menu: true,
             mcp: false,
+            external_agent: ExternalAgent::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExternalAgent {
+    pub preset: AgentPreset,
+    /// For `custom`: a command template with `{contextFile}`, `{root}`,
+    /// `{file}` and `{line}`.
+    pub command: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -539,6 +557,30 @@ mod tests {
         assert!(!s.load_settings().general.mcp);
         std::fs::write(s.settings_path(), "[general]\nmcp = true\n").unwrap();
         assert!(s.load_settings().general.mcp);
+    }
+
+    #[test]
+    fn external_agent_is_off_by_default_and_round_trips() {
+        assert_eq!(
+            Settings::default().general.external_agent.preset,
+            AgentPreset::None
+        );
+        let (_t, s) = store();
+        std::fs::create_dir_all(s.settings_path().parent().unwrap()).unwrap();
+        std::fs::write(s.settings_path(), "[general]\nlanguage = \"fr\"\n").unwrap();
+        assert_eq!(
+            s.load_settings().general.external_agent,
+            ExternalAgent::default()
+        );
+        let mut settings = Settings::default();
+        settings.general.external_agent = ExternalAgent {
+            preset: AgentPreset::Custom,
+            command: r#""C:\a b\agent.exe" --file "{contextFile}""#.into(),
+        };
+        s.save_settings(&settings).unwrap();
+        assert_eq!(s.load_settings(), settings);
+        let text = std::fs::read_to_string(s.settings_path()).unwrap();
+        assert!(text.contains("preset = \"custom\""), "{text}");
     }
 
     #[test]

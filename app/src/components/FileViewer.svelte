@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { EditorView } from "@codemirror/view";
   import { untrack } from "svelte";
+  import { agentViewerTarget } from "../lib/agent";
+  import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
   import { engineAttached, explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { selectedLines, viewerTargets } from "../lib/explainEntries";
   import type { ExplainTarget } from "../lib/ipc";
@@ -178,21 +180,29 @@
    * "Explain this symbol" (the definition at the clicked line, or the one
    * around it) and "Explain this file" while the `ai` module is on (engine
    * headers too while they are attached), and Copy when text is selected.
-   * With none of them the webview's own menu stays.
+   * Then, for the selection or else the symbol, "Ask the external agent"
+   * (when one is configured) and "Copy context", with or without the `ai`
+   * module. With none of them the webview's own menu stays.
    */
   function openCodeMenu(e: MouseEvent) {
     if (!view || !loadedPath) return;
     const v = view;
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head;
     const line = v.state.doc.lineAt(pos).number;
-    const targets = explainAvailable() ? viewerTargets(projectRoot(), loadedPath, line, { selection: selection(v), engine: engineAttached() }) : [];
-    if (targets.length === 0) return;
-    const items: MenuItem[] = targets.map((target) => ({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) }));
+    const targets = contextAvailable() ? viewerTargets(projectRoot(), loadedPath, line, { selection: selection(v), engine: engineAttached() }) : [];
+    const explained = explainAvailable() ? targets : [];
+    const items: MenuItem[] = explained.map((target) => ({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) }));
+    const handed = agentViewerTarget(targets);
+    if (handed) {
+      if (agentAvailable()) items.push({ label: t("agent.ask"), run: () => askAgent(handed) });
+      items.push({ label: t("agent.copyContext"), run: () => copyContext(handed) });
+    }
+    if (items.length === 0) return;
     const sel = v.state.selection.main;
     if (!sel.empty) {
       // After "Explain the selection", which comes first.
       const text = v.state.sliceDoc(sel.from, sel.to);
-      const at = targets[0].kind === "selection" ? 1 : 0;
+      const at = explained[0]?.kind === "selection" ? 1 : 0;
       items.splice(at, 0, { label: t("viewer.copy"), run: () => navigator.clipboard.writeText(text).catch(showError) });
     }
     e.preventDefault();

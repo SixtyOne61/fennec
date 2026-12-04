@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { problemLocation } from "../lib/agent";
+  import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
   import { explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { problemText } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
@@ -21,6 +23,10 @@
   const order = $derived(groups.flatMap((g) => g.problems));
 
   const explainable = $derived(explainAvailable());
+  const withContext = $derived(contextAvailable());
+  const withAgent = $derived(agentAvailable());
+  // Buttons at the end of a row (copy context, external agent, ✨).
+  const actions = $derived(Number(withContext) + Number(withAgent) + Number(explainable));
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
   const sources = $derived<ProblemSource[]>(isUnreal ? ["build", "editor", "run"] : ["build", "run"]);
@@ -233,9 +239,8 @@
           aria-selected={app.selectedProblem === p.id}
           class:open={expanded.has(p.id)}
           class:selected={app.selectedProblem === p.id}
-          class:explainable
         >
-          <button class="head" tabindex="-1" onclick={() => onRowClick(p)}>
+          <button class="head" tabindex="-1" onclick={() => onRowClick(p)} style:padding-right="{40 + 28 * actions}px">
             <span class="sev-{d.severity} ic"><Icon name={icon[d.severity]} /></span>
             <span class="msg">
               {#if d.code}<span class="code mono">{d.code}</span>{/if}
@@ -247,11 +252,27 @@
             </span>
             <span class="src faint">{t(`source.${p.source}`)}</span>
           </button>
-          {#if explainable}
-            <button class="btn ghost icon explain" tabindex="-1" title={t("explain.thisError")} aria-label={t("explain.thisError")}
-              onclick={() => explainTarget({ kind: "error", message: problemText(p) })}>
-              <Icon name="sparkles" size={14} />
-            </button>
+          {#if actions > 0}
+            <span class="actions">
+              {#if withContext}
+                <button class="btn ghost icon" tabindex="-1" title={t("agent.copyContext")} aria-label={t("agent.copyContext")}
+                  onclick={() => copyContext({ kind: "error", message: problemText(p) })}>
+                  <Icon name="copy" size={14} />
+                </button>
+              {/if}
+              {#if withAgent}
+                <button class="btn ghost icon" tabindex="-1" title={t("agent.ask")} aria-label={t("agent.ask")}
+                  onclick={() => askAgent({ kind: "error", message: problemText(p) }, problemLocation(p))}>
+                  <Icon name="terminal" size={14} />
+                </button>
+              {/if}
+              {#if explainable}
+                <button class="btn ghost icon explain" tabindex="-1" title={t("explain.thisError")} aria-label={t("explain.thisError")}
+                  onclick={() => explainTarget({ kind: "error", message: problemText(p) })}>
+                  <Icon name="sparkles" size={14} />
+                </button>
+              {/if}
+            </span>
           {/if}
           <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
             <Icon name="chevron" size={14} />
@@ -462,14 +483,14 @@
     right: 6px;
     top: 3px;
   }
-  .explain {
+  .actions {
     position: absolute;
     right: 34px;
     top: 3px;
-    color: var(--accent);
+    display: flex;
   }
-  .item.explainable .head {
-    padding-right: 68px;
+  .explain {
+    color: var(--accent);
   }
   .details {
     padding: 2px 12px 10px 40px;

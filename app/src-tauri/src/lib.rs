@@ -5,6 +5,7 @@ mod commands;
 mod context_menu;
 mod core;
 mod events;
+mod handoff;
 mod logging;
 pub mod mcp;
 mod search;
@@ -131,6 +132,13 @@ pub fn run() {
         .setup(|app| {
             crate::core::set_app_handle(app.handle().clone());
             crate::mcp::sync(app.handle());
+            // Context files of hand-offs older than a day (left by a crash, or
+            // by a project still open when Fennec was killed).
+            handoff::remove_old_files(
+                &handoff::context_dir(),
+                handoff::MAX_AGE,
+                std::time::SystemTime::now(),
+            );
             Ok(())
         })
         .manage(core)
@@ -192,6 +200,8 @@ pub fn run() {
             commands::semantic_cancel,
             commands::explain,
             commands::explain_cancel,
+            handoff::agent_context,
+            handoff::agent_handoff,
             commands::index_definitions,
             commands::index_local_declaration,
             commands::index_resolve_include,
