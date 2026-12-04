@@ -1,7 +1,7 @@
 <script lang="ts">
   // Under an `ai` option's checkbox: its disk size, the download in
   // progress (with Cancel), or a Download button when files are missing.
-  import { cancelAiDownload, downloadAi } from "../../lib/ai.svelte";
+  import { cancelAiDownload, downloadAi } from "../../lib/aiActions";
   import { optionHint, percent } from "../../lib/aiInstall";
   import { language, t } from "../../lib/i18n.svelte";
   import type { AiFeature } from "../../lib/ipc";

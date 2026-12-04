@@ -99,12 +99,20 @@ struct State {
     symbol_generation: u64,
 }
 
+/// Editor monitor period: 2 s while an editor of the project runs, 4 s otherwise.
+fn monitor_interval(editor_running: bool) -> Duration {
+    Duration::from_secs(if editor_running { 2 } else { 4 })
+}
+
 pub struct Session {
     pub label: String,
     pub bus: EventBus,
     core: Arc<AppCore>,
     state: Mutex<State>,
     problems: Mutex<ProblemStore>,
+    /// Whether an editor of the project runs, kept by the editor monitor; the
+    /// log tails poll faster while it is set.
+    editor_running: Arc<AtomicBool>,
     /// Text search (see `search::start`).
     pub searches: crate::search::Searches,
 }
@@ -178,6 +186,7 @@ impl Session {
             core,
             state: Mutex::default(),
             problems: Mutex::default(),
+            editor_running: Arc::default(),
             searches: Default::default(),
         })
     }
@@ -1285,7 +1294,7 @@ impl Session {
         // session (log recreated) alerts normally.
         let replaying = AtomicBool::new(silent_backlog);
         let root = self.project_root();
-        spawn_tail(log, from_start, Duration::from_millis(250), move |event| {
+        spawn_tail(log, from_start, self.editor_running.clone(), move |event| {
             let Some(me) = me.upgrade() else { return };
             match event {
                 TailEvent::SessionStarted { replay } => {
@@ -1351,6 +1360,7 @@ impl Session {
                     None
                 };
                 let running = editor_running(&uproject, &log).unwrap_or(connected);
+                me.editor_running.store(running, Ordering::Relaxed);
                 let ours = me.st().run.as_ref().is_some_and(ProcessHandle::is_running);
                 let now = (running, running && !ours, connected, discovery_error);
                 if last.as_ref() != Some(&now) {
@@ -1363,7 +1373,7 @@ impl Session {
                     last = Some(now);
                 }
                 drop(me);
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(monitor_interval(running));
             }
         });
     }
@@ -1456,6 +1466,12 @@ impl Session {
 mod tests {
     use super::*;
     use fennec_files::Change;
+
+    #[test]
+    fn the_monitor_slows_down_without_an_editor() {
+        assert_eq!(monitor_interval(true), Duration::from_secs(2));
+        assert_eq!(monitor_interval(false), Duration::from_secs(4));
+    }
 
     #[test]
     fn watch_events_are_sent_relative_to_the_root() {
