@@ -841,6 +841,11 @@ pub enum ExplainTarget {
         start_line: u32,
         end_line: u32,
     },
+    /// A question about the project: answered from the chunks semantic
+    /// search ranks best for it.
+    Question {
+        text: String,
+    },
 }
 
 /// Event of an explanation, sent to the window that asked (`ai-explain`).
@@ -884,7 +889,7 @@ pub enum ExplainEvent {
 const EXPLAIN_EVENT: &str = "ai-explain";
 
 /// Explains a symbol, a file, a selection or an error of this window's
-/// project (or of the engine headers attached to its index): answers
+/// project, or answers a question about it from semantic search (or of the engine headers attached to its index): answers
 /// with `ai-explain` events, the answer streaming as `token` events. A
 /// request cancels the one before it (one answer at a time, no history).
 #[tauri::command]
@@ -984,6 +989,30 @@ fn run_explanation(
             start_line,
             end_line,
         },
+        ExplainTarget::Question { text } => {
+            let Some(semantic) = session.semantic() else {
+                return fail("noContext", "semantic search is off".into());
+            };
+            let hits = match semantic.search(&text) {
+                Ok(hits) => hits,
+                Err(e) => return fail("failed", e.to_string()),
+            };
+            if hits.is_empty() {
+                return fail(
+                    "noContext",
+                    "semantic search found nothing for this question".into(),
+                );
+            }
+            if token.is_cancelled() {
+                return send(ExplainEvent::Cancelled { id });
+            }
+            let passages = hits
+                .iter()
+                .take(fennec_ai::explain::QUESTION_PASSAGES)
+                .map(fennec_ai::explain::Passage::from)
+                .collect();
+            Target::Question { text, passages }
+        }
     };
     let engine_root = index.engine().map(|e| e.root().to_path_buf());
     let context = match fennec_ai::explain::build(&ProjectCode::new(files, index), &target) {

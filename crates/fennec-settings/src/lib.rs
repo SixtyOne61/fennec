@@ -171,6 +171,9 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("explain_symbol", "Ctrl+Alt+E"),
         ("explain_file", ""),
         ("explain_error", ""),
+        // A question answered from semantic search (phase 4 ticket 10):
+        // the Search view's Ask, Ctrl+Enter there.
+        ("ask_project", ""),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))

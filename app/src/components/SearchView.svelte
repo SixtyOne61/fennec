@@ -1,12 +1,14 @@
 <script lang="ts">
   // Search view: text search in the project's files. Results are
   // virtualized (only visible rows are in the DOM): up to 10,000 matches.
+  import { explanationsOn } from "../lib/explain.svelte";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
   import { app, showError } from "../lib/state.svelte";
   import {
     absolute,
     allCollapsed,
+    askQuestion,
     openMatch,
     resultRows,
     runSearch,
@@ -18,7 +20,7 @@
     toggleAllFiles,
     toggleFile,
   } from "../lib/search.svelte";
-  import { effectiveMode, location, semanticBanner, semanticBody, type SearchMode } from "../lib/semanticView";
+  import { askButton, effectiveMode, location, semanticBanner, semanticBody, usedForAnswer, type SearchMode } from "../lib/semanticView";
   import { MAX_RESULTS, segments, splitPath, type ResultRow } from "../lib/searchResults";
   import Icon from "./Icon.svelte";
 
@@ -37,6 +39,7 @@
   const mode = $derived(effectiveMode(app.layout.searchMode, app.semantic));
   const banner = $derived(semanticBanner(app.semantic, app.index?.symbols ?? 0, t));
   const body = $derived(semanticBody(semantic, app.semantic, app.aiRuntime));
+  const ask = $derived(askButton(app.semantic, explanationsOn()));
   let semanticList: HTMLDivElement | undefined = $state();
 
   function setMode(m: SearchMode) {
@@ -115,9 +118,18 @@
     e.preventDefault();
   }
 
+  /** Ask (Ctrl+Enter): the question, or what it is missing. */
+  function onAsk() {
+    if (ask === "prepare") api.semanticPrepare().catch(showError);
+    else if (ask === "ask" || ask === "enable") askQuestion();
+  }
+
   function onQueryKey(e: KeyboardEvent) {
     if (mode === "semantic") {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        onAsk();
+      } else if (e.key === "Enter") {
         e.preventDefault();
         void runSemantic();
       } else if (e.key === "ArrowDown") {
@@ -179,6 +191,14 @@
         aria-label={t("search.query")}
         spellcheck="false"
       />
+      {#if mode === "semantic" && ask}
+        <button
+          class="btn small ask"
+          disabled={ask === "preparing" || (ask !== "prepare" && !search.query.trim())}
+          title={t(`search.askHint.${ask}`)}
+          onclick={onAsk}>{t("search.ask")}</button
+        >
+      {/if}
       {#if mode === "text"}
       <div class="options">
         <button class="option" aria-pressed={search.matchCase} title={t("search.matchCase")} aria-label={t("search.matchCase")} onclick={() => toggleOption("matchCase")}>Aa</button>
@@ -248,13 +268,13 @@
       {:else if body.kind === "noResults"}
         <span class="faint">{t("search.noResults")}</span>
       {:else if body.kind === "results"}
-        <span class="faint">{t("search.semanticCount", { count: body.hits.length })}</span>
+        <span class="faint">{t(semantic.asked ? "search.semanticCountAsked" : "search.semanticCount", { count: body.hits.length })}</span>
       {/if}
     </div>
     <div class="viewport hits" bind:this={semanticList}>
       {#if body.kind === "results"}
-        {#each body.hits as hit (hit.file + ":" + hit.line + ":" + hit.name)}
-          <button class="hit" title={absolute(hit.file)} onclick={() => openMatch(hit.file, hit.line, 0)} onkeydown={onHitKey}>
+        {#each body.hits as hit, i (hit.file + ":" + hit.line + ":" + hit.name)}
+          <button class="hit" class:used={usedForAnswer(i, semantic.asked)} title={absolute(hit.file)} onclick={() => openMatch(hit.file, hit.line, 0)} onkeydown={onHitKey}>
             <span class="hit-head">
               <span class="hit-name">{hit.name}</span>
               <span class="hit-kind">{hit.kind}</span>
@@ -369,6 +389,10 @@
   .query.semantic {
     padding-right: 6px;
   }
+  .ask {
+    flex: none;
+    margin-left: 4px;
+  }
   .modes {
     display: flex;
     gap: 2px;
@@ -436,6 +460,10 @@
   }
   .hit:hover {
     background: var(--bg-hover);
+  }
+  /* Given to the model for the question. */
+  .hit.used {
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .hit:focus-visible {
     outline: none;

@@ -66,6 +66,34 @@ export function semanticBody(query: SemanticQuery, status: SemanticStatus | null
   return { kind: "hint" };
 }
 
+/**
+ * Chunks the backend gives the model for a question: the first ones of the
+ * search, in its order (`fennec_ai::explain::QUESTION_PASSAGES`).
+ */
+export const QUESTION_PASSAGES = 10;
+
+/**
+ * The Ask button of Semantic mode (Ctrl+Enter): `ask` sends the question;
+ * `prepare` while nothing is embedded and no pass runs (it starts the first
+ * pass); `preparing` (disabled) while the first pass has embedded nothing
+ * yet; `enable` while explanations are off: it asks anyway, the AI panel
+ * offers to turn them on and sends the question once the model is ready.
+ */
+export type AskButton = "ask" | "prepare" | "preparing" | "enable";
+
+export function askButton(status: SemanticStatus | null, explanationsOn: boolean): AskButton | null {
+  if (!status) return null;
+  if (!status.prepared && status.chunks === 0) {
+    return status.state === "notPrepared" || status.state === "failed" ? "prepare" : "preparing";
+  }
+  return explanationsOn ? "ask" : "enable";
+}
+
+/** Whether the hit at `index` was given to the model: the query shown was a question. */
+export function usedForAnswer(index: number, asked: boolean): boolean {
+  return asked && index < QUESTION_PASSAGES;
+}
+
 /** "Source/Game/Hero.cpp:12". */
 export function location(hit: SemanticHit): string {
   return `${hit.file}:${hit.line}`;

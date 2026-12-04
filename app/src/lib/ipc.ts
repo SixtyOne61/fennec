@@ -230,14 +230,16 @@ export type AiRuntimeState =
 /**
  * What to explain (`explain`): the definition at `line` (from 1) of a file, a
  * whole file, whole lines `startLine..=endLine` of a file (the viewer's
- * selection), or an error as text. `file`: relative to the project, or
+ * selection), an error as text, or a question about the project (answered
+ * from the chunks semantic search ranks best for it). `file`: relative to the project, or
  * `Engine/...` for an engine header (while the engine headers are attached).
  */
 export type ExplainTarget =
   | { kind: "symbol"; file: string; line: number }
   | { kind: "file"; file: string }
   | { kind: "selection"; file: string; startLine: number; endLine: number }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "question"; text: string };
 
 export type ExplainKind = ExplainTarget["kind"];
 

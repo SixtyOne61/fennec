@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { SemanticHit, SemanticStatus } from "./ipc";
-import { effectiveMode, location, prepareEstimate, semanticBanner, semanticBody, type SemanticQuery } from "./semanticView";
+import {
+  QUESTION_PASSAGES,
+  askButton,
+  effectiveMode,
+  location,
+  prepareEstimate,
+  semanticBanner,
+  semanticBody,
+  usedForAnswer,
+  type SemanticQuery,
+} from "./semanticView";
 
 const t = (key: string, vars: Record<string, string | number> = {}) =>
   key + (Object.keys(vars).length ? " " + JSON.stringify(vars) : "");
@@ -31,6 +41,35 @@ describe("effectiveMode (the switch)", () => {
     expect(effectiveMode("semantic", status())).toBe("semantic");
     expect(effectiveMode("semantic", null)).toBe("text");
     expect(effectiveMode("text", status())).toBe("text");
+  });
+});
+
+describe("askButton (Ask, Ctrl+Enter)", () => {
+  it("is hidden while semantic search is off", () => {
+    expect(askButton(null, true)).toBeNull();
+  });
+
+  it("asks once something is embedded and explanations are on", () => {
+    expect(askButton(status(), true)).toBe("ask");
+    // A first pass under way already answers from what it embedded.
+    expect(askButton(status({ state: "running", prepared: false, chunks: 300 }), true)).toBe("ask");
+  });
+
+  it("offers what is missing", () => {
+    expect(askButton(status(), false)).toBe("enable");
+    expect(askButton(status({ state: "notPrepared", prepared: false, chunks: 0 }), true)).toBe("prepare");
+    expect(askButton(status({ state: "failed", prepared: false, chunks: 0 }), false)).toBe("prepare");
+    expect(askButton(status({ state: "running", prepared: false, chunks: 0 }), true)).toBe("preparing");
+    expect(askButton(status({ state: "needsModel", prepared: false, chunks: 0 }), true)).toBe("preparing");
+  });
+});
+
+describe("usedForAnswer", () => {
+  it("marks the first hits of a question only", () => {
+    expect(usedForAnswer(0, true)).toBe(true);
+    expect(usedForAnswer(QUESTION_PASSAGES - 1, true)).toBe(true);
+    expect(usedForAnswer(QUESTION_PASSAGES, true)).toBe(false);
+    expect(usedForAnswer(0, false)).toBe(false);
   });
 });
 

@@ -8,7 +8,9 @@
 //!   declarations of the symbols it names;
 //! - a selection: its whole lines, the definition around it, then the
 //!   declarations of the symbols it names (the engine's too, when its
-//!   headers are attached).
+//!   headers are attached);
+//! - a question: the chunks semantic search ranks best for it, in their
+//!   order, each with its path and lines.
 //!
 //! Lines are numbered (`87: code`) so the answer can cite `file:line`.
 //! Files are project files, or engine files written `Engine/...` (relative
@@ -41,6 +43,10 @@ const ERROR_WINDOW: u32 = 20;
 const MAX_OUTLINE: usize = 80;
 /// The longest error message kept, in characters.
 const MAX_MESSAGE_CHARS: usize = 4_000;
+/// Chunks of the semantic search given to a question, best first.
+pub const QUESTION_PASSAGES: usize = 10;
+/// The longest question kept, in characters.
+const MAX_QUESTION_CHARS: usize = 1_000;
 
 /// What the project and its index give to the builders.
 pub trait CodeSource {
@@ -79,6 +85,39 @@ pub enum Target {
         start_line: u32,
         end_line: u32,
     },
+    /// A question about the project, answered from `passages`: the chunks
+    /// semantic search ranks best for it, best first (only the first
+    /// [`QUESTION_PASSAGES`] are used).
+    Question {
+        text: String,
+        passages: Vec<Passage>,
+    },
+}
+
+/// A chunk found by semantic search, as a question's context shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    /// Relative to the project, `/`-separated.
+    pub file: String,
+    /// The chunk's lines, from 1.
+    pub line: u32,
+    pub end_line: u32,
+    /// Qualified name, or the file name for a window of a text file.
+    pub name: String,
+    /// `SymbolKind::as_str()` or `window`.
+    pub kind: String,
+}
+
+impl From<&crate::pipeline::SemanticHit> for Passage {
+    fn from(hit: &crate::pipeline::SemanticHit) -> Self {
+        Self {
+            file: hit.file.clone(),
+            line: hit.line,
+            end_line: hit.end_line,
+            name: hit.name.clone(),
+            kind: hit.kind.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -88,6 +127,7 @@ pub enum TargetKind {
     File,
     Error,
     Selection,
+    Question,
 }
 
 /// The context of one explanation.
@@ -124,6 +164,7 @@ pub fn build(source: &dyn CodeSource, target: &Target) -> Result<Context, Contex
             start_line,
             end_line,
         } => selection_context(source, file, *start_line, *end_line),
+        Target::Question { text, passages } => question_context(source, text, passages),
     }
 }
 
@@ -393,6 +434,74 @@ fn selection_context(
         kind: TargetKind::Selection,
         title: range,
         text: out,
+        truncated: budget.truncated,
+    })
+}
+
+fn question_context(
+    source: &dyn CodeSource,
+    question: &str,
+    passages: &[Passage],
+) -> Result<Context, ContextError> {
+    let question = question.trim();
+    if question.is_empty() {
+        return Err(ContextError::Empty);
+    }
+    let question: String = question.chars().take(MAX_QUESTION_CHARS).collect();
+    let mut budget = Budget::new();
+    let mut out = format!("Question: {question}\n\nExcerpts of the project, best match first:\n");
+    budget.left = budget.left.saturating_sub(out.chars().count());
+    let mut seen = HashSet::new();
+    let passages: Vec<&Passage> = passages
+        .iter()
+        .filter(|p| seen.insert((p.file.as_str(), p.line, p.end_line)))
+        .take(QUESTION_PASSAGES)
+        .collect();
+    let mut shown = 0;
+    for (i, p) in passages.iter().enumerate() {
+        if budget.left < 200 {
+            budget.truncated = true;
+            break;
+        }
+        let Some(text) = source.read(&p.file) else {
+            continue;
+        };
+        let code = numbered(&text, p.line, p.end_line);
+        if code.is_empty() {
+            continue;
+        }
+        let head = format!(
+            "\n// {}:{}-{} {} ({})\n",
+            p.file, p.line, p.end_line, p.name, p.kind
+        );
+        budget.left = budget.left.saturating_sub(head.chars().count());
+        // Each excerpt gets at most an equal share of what is left, so the
+        // last ones are not crowded out by a long first one; a short one
+        // leaves the rest to those after it.
+        let share = budget.left / (passages.len() - i);
+        let kept = budget.take(&code, share);
+        if kept.is_empty() {
+            continue;
+        }
+        out.push_str(&head);
+        out.push_str(&kept);
+        out.push('\n');
+        shown += 1;
+    }
+    if shown == 0 {
+        return Err(ContextError::Empty);
+    }
+    let title: String = question
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(100)
+        .collect();
+    Ok(Context {
+        kind: TargetKind::Question,
+        title,
+        text: out.trim_end().to_string(),
         truncated: budget.truncated,
     })
 }

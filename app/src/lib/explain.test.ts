@@ -28,6 +28,8 @@ describe("explanation states", () => {
     expect(targetTitle({ kind: "error", message: "x".repeat(300) })).toHaveLength(100);
     expect(targetTitle({ kind: "selection", file: "A/B.cpp", startLine: 3, endLine: 9 })).toBe("A/B.cpp:3-9");
     expect(targetTitle({ kind: "selection", file: "A/B.cpp", startLine: 3, endLine: 3 })).toBe("A/B.cpp:3");
+    expect(targetTitle({ kind: "question", text: "  Where are NPCs spawned?\nand why" })).toBe("Where are NPCs spawned?");
+    expect(targetTitle({ kind: "question", text: "q".repeat(300) })).toHaveLength(100);
   });
 
   it("keeps the engine root the backend gives, for the cited engine paths", () => {

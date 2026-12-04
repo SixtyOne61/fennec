@@ -1,6 +1,7 @@
 // The Search view's state, wired to the backend: debounced queries, one
 // search at a time (a new one cancels the last), streamed results.
 // Loaded with the Search view (or Ctrl+Shift+F), not at startup.
+import { explainTarget } from "./explain.svelte";
 import { toAbsolute } from "./fileTree";
 import { api, type SearchSummary, type SemanticHit } from "./ipc";
 import { SearchResults, type ResultRow } from "./searchResults";
@@ -37,6 +38,8 @@ export const semantic = $state({
   running: false,
   error: null as string | null,
   hits: null as SemanticHit[] | null,
+  /** The query was sent as a question (Ask): its first hits were given to the model. */
+  asked: false,
 });
 let semanticSeq = 0;
 
@@ -86,14 +89,28 @@ export function syncProject() {
   semantic.running = false;
   semantic.error = null;
   semantic.hits = null;
+  semantic.asked = false;
 }
 
-/** Sends the query as a semantic search (Enter in Semantic mode). */
-export async function runSemantic() {
+/**
+ * Sends the query as a question (Ask, Ctrl+Enter in Semantic mode): the AI
+ * panel answers it from the first chunks of the semantic search, and the
+ * list shows that search, the chunks given to the model marked.
+ */
+export function askQuestion() {
+  const text = search.query.trim();
+  if (!text || !projectRoot()) return;
+  void explainTarget({ kind: "question", text });
+  void runSemantic(true);
+}
+
+/** Sends the query as a semantic search (Enter in Semantic mode; `asked` for Ask). */
+export async function runSemantic(asked = false) {
   syncProject();
   const id = ++semanticSeq;
   const query = search.query.trim();
   semantic.error = null;
+  semantic.asked = asked;
   if (!query || !projectRoot()) {
     semantic.running = false;
     semantic.hits = null;

@@ -169,6 +169,8 @@
     symbol: "explain.menu.symbol",
     file: "explain.menu.file",
     error: "explain.thisError",
+    // Not in the viewer's menu: questions are asked from the Search view.
+    question: "search.ask",
   };
 
   /**

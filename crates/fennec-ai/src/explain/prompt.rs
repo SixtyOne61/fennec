@@ -67,6 +67,10 @@ fn instruction(lang: Lang, kind: TargetKind, title: &str) -> String {
         (Lang::Fr, TargetKind::Selection) => format!(
             "Explique ces lignes dans leur contexte: {title}. Dis ce qu'elles font et leur rôle dans la fonction ou le type qui les contient."
         ),
+        (Lang::Fr, TargetKind::Question) => {
+            "Réponds à la question ci-dessous à partir de ces extraits du projet uniquement. Cite `chemin/fichier.cpp:ligne` pour chaque point. Si les extraits ne permettent pas de répondre, dis-le clairement et dis ce qu'il faudrait voir, sans deviner."
+                .to_string()
+        }
         (Lang::En, TargetKind::Symbol) => format!(
             "Explain this symbol: {title}. Say what it does, its role and the real points of attention (edge cases visible in the code)."
         ),
@@ -79,6 +83,10 @@ fn instruction(lang: Lang, kind: TargetKind, title: &str) -> String {
         (Lang::En, TargetKind::Selection) => format!(
             "Explain these lines in their context: {title}. Say what they do and their role in the function or type that holds them."
         ),
+        (Lang::En, TargetKind::Question) => {
+            "Answer the question below from these excerpts of the project only. Cite `path/file.cpp:line` for each point. If the excerpts do not answer it, say so plainly and say what would need to be seen, without guessing."
+                .to_string()
+        }
     }
 }
 
@@ -171,6 +179,26 @@ mod tests {
                 .content
                 .starts_with("Explique ces lignes dans leur contexte:")
         );
+    }
+
+    #[test]
+    fn a_question_is_answered_from_the_excerpts_only() {
+        let en = messages(Lang::En, &ctx(TargetKind::Question, false));
+        assert!(
+            en[1]
+                .content
+                .starts_with("Answer the question below from these excerpts of the project only.")
+        );
+        assert!(en[1].content.contains("`path/file.cpp:line`"));
+        assert!(en[1].content.contains("do not answer it, say so plainly"));
+        let fr = messages(Lang::Fr, &ctx(TargetKind::Question, false));
+        assert!(
+            fr[1]
+                .content
+                .starts_with("Réponds à la question ci-dessous")
+        );
+        assert!(fr[1].content.contains("`chemin/fichier.cpp:ligne`"));
+        assert!(fr[1].content.contains("dis-le clairement"));
     }
 
     #[test]

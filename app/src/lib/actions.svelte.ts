@@ -3,6 +3,7 @@ import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type FileGoto, type Outcome } from "./ipc";
 import {
+  canAskProject,
   canExplainFile,
   canExplainProblem,
   canExplainSymbol,
@@ -151,6 +152,12 @@ export function toggleSidebar() {
   app.layout.sidebarVisible = !app.layout.sidebarVisible;
 }
 
+/** Palette "Ask the project...": the Search view in Semantic mode, its query focused. */
+export async function askProject() {
+  app.layout.searchMode = "semantic";
+  await findInFiles();
+}
+
 /** Shows the Search view and focuses its query. */
 export async function findInFiles() {
   app.layout.sidebarVisible = true;
@@ -263,6 +270,7 @@ export function commands(): Command[] {
     { id: "explain_symbol", label: t("action.explain_symbol"), run: explainSymbolAtCursor, enabled: canExplainSymbol },
     { id: "explain_file", label: t("action.explain_file"), run: explainActiveFile, enabled: canExplainFile },
     { id: "explain_error", label: t("action.explain_error"), run: explainSelectedProblem, enabled: canExplainProblem },
+    { id: "ask_project", label: t("action.ask_project"), run: () => void askProject(), enabled: canAskProject },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },

@@ -616,3 +616,142 @@ fn engine_files_are_told_apart_by_their_first_folder() {
     assert!(!is_engine_file("Source/Engine/A.h"));
     assert!(!is_engine_file("EngineStuff/A.h"));
 }
+
+fn passage(file: &str, line: u32, end_line: u32, name: &str) -> Passage {
+    Passage {
+        file: file.into(),
+        line,
+        end_line,
+        name: name.into(),
+        kind: "method".into(),
+    }
+}
+
+fn question(text: &str, passages: Vec<Passage>) -> Target {
+    Target::Question {
+        text: text.into(),
+        passages,
+    }
+}
+
+#[test]
+fn a_question_shows_its_excerpts_numbered_in_the_search_order() {
+    let fake = Fake::default()
+        .file("Source/A.cpp", &lines(30, "a"))
+        .file("Source/B.cpp", &lines(30, "b"));
+    let c = build(
+        &fake,
+        &question(
+            "  Where are NPCs spawned?\nAnd why?  ",
+            vec![
+                passage("Source/B.cpp", 10, 12, "B::Spawn"),
+                passage("Source/A.cpp", 3, 4, "A::Tick"),
+            ],
+        ),
+    )
+    .unwrap();
+    assert_eq!(c.kind, TargetKind::Question);
+    assert_eq!(c.title, "Where are NPCs spawned?");
+    assert!(!c.truncated);
+    assert!(
+        c.text
+            .starts_with("Question: Where are NPCs spawned?\nAnd why?\n\nExcerpts")
+    );
+    let b = c
+        .text
+        .find("// Source/B.cpp:10-12 B::Spawn (method)\n10: b10\n11: b11\n12: b12");
+    let a = c
+        .text
+        .find("// Source/A.cpp:3-4 A::Tick (method)\n3: a3\n4: a4");
+    assert!(b.is_some() && a.is_some(), "{}", c.text);
+    // The ranking of the search is kept.
+    assert!(b < a);
+    assert!(!c.text.contains("b13"));
+}
+
+#[test]
+fn a_question_uses_the_first_ten_excerpts_once_each() {
+    let mut fake = Fake::default();
+    let mut passages = Vec::new();
+    for i in 1..=14 {
+        let file = format!("Source/F{i:02}.cpp");
+        fake = fake.file(&file, &lines(5, &format!("f{i}_")));
+        passages.push(passage(&file, 1, 2, "X"));
+        // A chunk found twice is shown once.
+        if i == 1 {
+            passages.push(passage(&file, 1, 2, "X"));
+        }
+    }
+    let c = build(&fake, &question("What?", passages)).unwrap();
+    assert_eq!(c.text.matches("// Source/F").count(), QUESTION_PASSAGES);
+    assert!(c.text.contains("// Source/F10.cpp"));
+    assert!(!c.text.contains("// Source/F11.cpp"));
+    assert_eq!(c.text.matches("// Source/F01.cpp").count(), 1);
+}
+
+#[test]
+fn a_question_keeps_within_the_budget_and_leaves_room_for_every_excerpt() {
+    let long = "x".repeat(100);
+    let big: String = (1..=2_000)
+        .map(|i| format!("{long}{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let fake = Fake::default()
+        .file("Source/Big.cpp", &big)
+        .file("Source/Small.cpp", "small one\nsmall two");
+    let c = build(
+        &fake,
+        &question(
+            "What?",
+            vec![
+                passage("Source/Big.cpp", 1, 2_000, "Big"),
+                passage("Source/Small.cpp", 1, 2, "Small"),
+            ],
+        ),
+    )
+    .unwrap();
+    assert!(c.truncated);
+    assert!(c.text.chars().count() <= CONTEXT_CHARS + 50);
+    // The long first excerpt did not crowd out the second.
+    assert!(
+        c.text.contains("1: small one\n2: small two"),
+        "{}",
+        &c.text[c.text.len() - 200..]
+    );
+}
+
+#[test]
+fn a_question_without_readable_excerpts_or_text_is_empty() {
+    let fake = Fake::default().file("Source/A.cpp", "a");
+    assert_eq!(
+        build(&fake, &question("What?", vec![])),
+        Err(ContextError::Empty)
+    );
+    assert_eq!(
+        build(
+            &fake,
+            &question("What?", vec![passage("Source/Gone.cpp", 1, 3, "X")])
+        ),
+        Err(ContextError::Empty)
+    );
+    assert_eq!(
+        build(
+            &fake,
+            &question("  ", vec![passage("Source/A.cpp", 1, 1, "X")])
+        ),
+        Err(ContextError::Empty)
+    );
+    // A missing file is skipped, the others stay.
+    let c = build(
+        &fake,
+        &question(
+            "What?",
+            vec![
+                passage("Source/Gone.cpp", 1, 3, "X"),
+                passage("Source/A.cpp", 1, 1, "A"),
+            ],
+        ),
+    )
+    .unwrap();
+    assert!(c.text.contains("// Source/A.cpp:1-1 A (method)\n1: a"));
+}

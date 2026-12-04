@@ -118,6 +118,11 @@ export function canExplainFile(): boolean {
   return explainAvailable() && cursorTargets().some((t) => t.kind === "file");
 }
 
+/** Palette "Ask the project...": semantic search on (prepared or not: the view offers it). */
+export function canAskProject(): boolean {
+  return explainAvailable() && app.semantic != null;
+}
+
 export function canExplainProblem(): boolean {
   return explainAvailable() && app.selectedProblem != null && problems.has(app.selectedProblem);
 }

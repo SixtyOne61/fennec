@@ -1,4 +1,5 @@
-//! Explanations (3b): the context of a symbol, a file or an error, the
+//! Explanations (3b): the context of a symbol, a file, a selection, an
+//! error or a question (from semantic search), the
 //! prompts, and the streamed answer of the LLM (the pinned one in a
 //! `llama-server` process, or a custom endpoint on this machine).
 
@@ -10,7 +11,8 @@ mod prompt;
 
 pub use chat::{CancelToken, ChatError, Outcome, stream_chat};
 pub use context::{
-    CONTEXT_CHARS, CONTEXT_TOKENS, CodeSource, Context, ContextError, Target, TargetKind, build,
+    CONTEXT_CHARS, CONTEXT_TOKENS, CodeSource, Context, ContextError, Passage, QUESTION_PASSAGES,
+    Target, TargetKind, build,
 };
 pub use endpoint::{CustomEndpoint, EndpointError};
 pub use project::ProjectCode;

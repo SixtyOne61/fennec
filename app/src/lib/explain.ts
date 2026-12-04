@@ -58,7 +58,8 @@ export function targetTitle(target: ExplainTarget): string {
   if (target.kind === "file") return target.file;
   if (target.kind === "selection")
     return target.startLine === target.endLine ? `${target.file}:${target.startLine}` : `${target.file}:${target.startLine}-${target.endLine}`;
-  return target.message.trim().split("\n")[0].slice(0, 100);
+  const text = target.kind === "error" ? target.message : target.text;
+  return text.trim().split("\n")[0].slice(0, 100);
 }
 
 /** A request was sent: the previous answer is replaced. */
