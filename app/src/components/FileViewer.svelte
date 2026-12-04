@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { EditorView } from "@codemirror/view";
   import { untrack } from "svelte";
+  import { explainAvailable, explainTarget } from "../lib/explain.svelte";
+  import { viewerTargets } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
   import {
     activateViewerTab,
     app,
+    projectRoot,
     closeAllViewerTabs,
     closeOtherViewerTabs,
     closeViewerTab,
@@ -153,6 +156,33 @@
     ];
     menu = { x: e.clientX, y: e.clientY, items };
   }
+
+  /**
+   * Right-click in the code: "Explain this symbol" (the definition at the
+   * clicked line, or the one around it) and "Explain this file" while the
+   * `ai` module is on, and Copy when text is selected. With none of them the
+   * webview's own menu stays.
+   */
+  function openCodeMenu(e: MouseEvent) {
+    if (!view || !loadedPath) return;
+    const v = view;
+    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head;
+    const line = v.state.doc.lineAt(pos).number;
+    const items: MenuItem[] = [];
+    if (explainAvailable()) {
+      for (const target of viewerTargets(projectRoot(), loadedPath, line)) {
+        items.push({ label: t(target.kind === "symbol" ? "action.explain_symbol" : "action.explain_file"), run: () => explainTarget(target) });
+      }
+    }
+    if (items.length === 0) return;
+    const sel = v.state.selection.main;
+    if (!sel.empty) {
+      const text = v.state.sliceDoc(sel.from, sel.to);
+      items.unshift({ label: t("viewer.copy"), run: () => navigator.clipboard.writeText(text).catch(showError) });
+    }
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY, items };
+  }
 </script>
 
 <section class="viewer">
@@ -190,7 +220,7 @@
       <button class="btn" onclick={() => api.revealInExplorer(target.path).catch(showError)}>{t("files.revealInExplorer")}</button>
     </div>
   {:else if error}<p class="sev-error err">{error}</p>{/if}
-  <div class="host" class:hidden={!!error} bind:this={host}></div>
+  <div class="host" class:hidden={!!error} bind:this={host} oncontextmenu={openCodeMenu} role="presentation"></div>
 </section>
 
 {#if menu}

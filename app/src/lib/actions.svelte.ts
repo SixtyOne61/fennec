@@ -2,6 +2,14 @@
 import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type Outcome } from "./ipc";
+import {
+  canExplainFile,
+  canExplainProblem,
+  canExplainSymbol,
+  explainActiveFile,
+  explainSelectedProblem,
+  explainSymbolAtCursor,
+} from "./explain.svelte";
 import { checkForUpdates } from "./update.svelte";
 import {
   app,
@@ -245,6 +253,10 @@ export function commands(): Command[] {
       run: () => api.semanticCancel().catch(showError),
       enabled: () => app.semantic != null && ["waiting", "running", "paused", "needsModel"].includes(app.semantic.state),
     },
+    // No default keybinding: users can bind them in Settings.
+    { id: "explain_symbol", label: t("action.explain_symbol"), run: explainSymbolAtCursor, enabled: canExplainSymbol },
+    { id: "explain_file", label: t("action.explain_file"), run: explainActiveFile, enabled: canExplainFile },
+    { id: "explain_error", label: t("action.explain_error"), run: explainSelectedProblem, enabled: canExplainProblem },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },

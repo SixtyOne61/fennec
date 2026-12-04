@@ -2,9 +2,10 @@
   // The AI side panel: what is being explained and its answer, streaming in
   // as Markdown. One answer at a time, no history.
   import { tick } from "svelte";
-  import { explanation, stopExplanation } from "../lib/explain.svelte";
-  import { isBusy, isLoadingModel } from "../lib/explain";
-  import { t } from "../lib/i18n.svelte";
+  import { statusLabel } from "../lib/aiInstall";
+  import { customEndpoint, enableExplanations, explanation, resumeWhenReady, stopExplanation } from "../lib/explain.svelte";
+  import { explanationsReady, isBusy, isLoadingModel, offerLabel } from "../lib/explain";
+  import { language, t } from "../lib/i18n.svelte";
   import { app } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
@@ -19,6 +20,15 @@
         : t(`explain.error.${s.error.code}`)
       : "",
   );
+
+  // With the option off: one button that turns it on (and downloads the model).
+  const endpoint = $derived(customEndpoint());
+  const offerText = $derived(offerLabel(endpoint, app.aiInstall, t, language()));
+  const download = $derived(statusLabel(app.aiInstall, t));
+  // The option was just turned on: send the request once its model is there.
+  $effect(() => {
+    if (s.status === "waitingModel" && explanationsReady(app.aiInstall)) resumeWhenReady();
+  });
 
   // Follow the answer while it grows, unless the reader scrolled up.
   let body: HTMLElement | undefined = $state();
@@ -58,6 +68,19 @@
       <span class="title mono">{s.title}</span>
     </div>
     <div class="body" bind:this={body} onscroll={onScroll} aria-live="polite" aria-busy={busy}>
+      {#if s.status === "off"}
+        <div class="offer">
+          <p>{t(endpoint.trim() ? "explain.offerEndpoint" : "explain.offer")}</p>
+          <button class="btn primary" onclick={enableExplanations}><Icon name="sparkles" size={14} />{offerText}</button>
+        </div>
+      {:else if s.status === "waitingModel"}
+        <p class="state"><span class="spinner" aria-hidden="true"></span>{download ?? t("explain.waiting")}</p>
+        {#if app.aiInstall?.error}
+          <p class="state error" role="alert"><Icon name="error" size={14} />{app.aiInstall.error}</p>
+        {:else}
+          <p class="state faint">{t("explain.waitingHint")}</p>
+        {/if}
+      {/if}
       {#if s.status === "starting"}
         <p class="state"><span class="spinner" aria-hidden="true"></span>{loadingModel ? t("explain.loading") : t("explain.preparing")}</p>
       {/if}
@@ -75,7 +98,7 @@
         <p class="state faint">{t("explain.truncated")}</p>
       {/if}
     </div>
-    <footer>{t("explain.disclaimer")}</footer>
+    {#if s.status !== "off" && s.status !== "waitingModel"}<footer>{t("explain.disclaimer")}</footer>{/if}
   {/if}
 </aside>
 
@@ -142,6 +165,18 @@
     color: var(--text-muted);
     font-size: 13px;
     line-height: 1.5;
+  }
+  .offer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+  .offer p {
+    margin: 0;
   }
   .state {
     display: flex;

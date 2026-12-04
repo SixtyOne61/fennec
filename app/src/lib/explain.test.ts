@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { IDLE, apply, begin, failed, isBusy, isLoadingModel, stopping, targetTitle } from "./explain";
-import type { ExplainEvent } from "./ipc";
+import {
+  IDLE,
+  apply,
+  begin,
+  explanationsReady,
+  failed,
+  isBusy,
+  isLoadingModel,
+  offer,
+  offerLabel,
+  stopping,
+  targetTitle,
+  waitingModel,
+} from "./explain";
+import type { AiInstallStatus, ExplainEvent } from "./ipc";
 
 const symbol = { kind: "symbol", file: "Source/Foo.cpp", line: 42 } as const;
 const tok = (id: number, text: string): ExplainEvent => ({ event: "token", id, text });
@@ -74,8 +87,8 @@ describe("explanation states", () => {
   });
 
   it("an error before anything starts carries its code", () => {
-    const s = apply(begin(1, symbol), { event: "error", id: 1, code: "explanationsOff", message: "off" });
-    expect(s.error?.code).toBe("explanationsOff");
+    const s = apply(begin(1, symbol), { event: "error", id: 1, code: "notInstalled", message: "not downloaded" });
+    expect(s.error?.code).toBe("notInstalled");
   });
 
   it("a request that cannot be sent is an error", () => {
@@ -88,5 +101,50 @@ describe("explanation states", () => {
     expect(s).toMatchObject({ id: 2, status: "starting", text: "", title: "A.h" });
     expect(apply(s, tok(1, "tard")).text).toBe("");
     expect(old.text).toBe("ancienne");
+  });
+});
+
+describe("download prompt (option off)", () => {
+  const t = (key: string, vars: Record<string, string | number> = {}) => key + (vars.size ? ` ${vars.size}` : vars.n ? ` ${vars.n}` : "");
+  const install = (wanted: boolean, ready: boolean, toDownload: number): AiInstallStatus => ({
+    features: [
+      { feature: "semantic_search", wanted: true, ready: true, frees: 0, toDownload: 0 },
+      { feature: "explanations", wanted, ready, frees: 0, toDownload },
+    ],
+    progress: null,
+    error: null,
+    pendingDeletes: 0,
+  });
+
+  it("asks nothing of the backend and keeps the target", () => {
+    const s = offer(3, symbol);
+    expect(s).toMatchObject({ id: 3, status: "off", kind: "symbol", title: "Source/Foo.cpp:42", target: symbol });
+    expect(isBusy(s)).toBe(false);
+  });
+
+  it("turns an explanationsOff reply into the offer", () => {
+    const s = apply(begin(1, symbol), { event: "error", id: 1, code: "explanationsOff", message: "explanations are off" });
+    expect(s).toMatchObject({ status: "off", error: null, target: symbol });
+  });
+
+  it("waits for the model once the option is checked", () => {
+    expect(waitingModel(offer(1, symbol)).status).toBe("waitingModel");
+    // Only from the offer.
+    expect(waitingModel(begin(1, symbol)).status).toBe("starting");
+  });
+
+  it("says what the button downloads, or only turns the option on with a custom endpoint", () => {
+    expect(offerLabel("", install(false, false, 2_500_000_000), t, "en")).toBe("explain.download size.gb 2.5");
+    expect(offerLabel("http://localhost:11434", install(false, false, 2_500_000_000), t, "en")).toBe("explain.enable");
+    // Nothing left to download (files already there).
+    expect(offerLabel("", install(false, false, 0), t)).toBe("explain.enable");
+    expect(offerLabel("", null, t)).toBe("explain.enable");
+  });
+
+  it("is ready when the option is wanted and its model there", () => {
+    expect(explanationsReady(install(true, true, 0))).toBe(true);
+    expect(explanationsReady(install(true, false, 10))).toBe(false);
+    expect(explanationsReady(install(false, true, 0))).toBe(false);
+    expect(explanationsReady(null)).toBe(false);
   });
 });

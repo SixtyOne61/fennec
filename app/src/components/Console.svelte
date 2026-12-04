@@ -2,6 +2,8 @@
   // Virtualized console: only visible rows are in the DOM, so 50k lines cost
   // the same to render as 50.
   import { CategoryCounts, FilteredView, filterKey, type LineFilter } from "../lib/console";
+  import { explainAvailable, explainTarget } from "../lib/explain.svelte";
+  import { isErrorLine, lineError } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
   import { api, type Line, type Pane } from "../lib/ipc";
   import { app, consoles, navigate, problems, revealProblem } from "../lib/state.svelte";
@@ -97,6 +99,13 @@
     else revealProblem(l.p);
   }
 
+  const explainable = $derived(explainAvailable());
+
+  function explainLine(e: MouseEvent, l: Line) {
+    e.stopPropagation();
+    void explainTarget(lineError(l, l.p != null ? problems.get(l.p) : undefined));
+  }
+
   function clearPane() {
     consoles[pane].clear();
     app.consoleVersion[pane] = consoles[pane].version;
@@ -157,7 +166,9 @@
         <!-- Keyed by the line object: rows survive old lines being dropped. -->
         {#each rows as l (l)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="row lvl-{l.l}" class:link={l.p != null} onclick={() => clickLine(l)}>{l.t}</div>
+          <div class="row lvl-{l.l}" class:link={l.p != null} onclick={() => clickLine(l)}>{l.t}{#if explainable && isErrorLine(l)}<button
+                class="explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
+              ><Icon name="sparkles" size={12} /></button>{/if}</div>
         {/each}
       </div>
     </div>
@@ -286,6 +297,29 @@
   }
   .row.link {
     cursor: pointer;
+  }
+  .row {
+    position: relative;
+  }
+  /* Over the end of the line, which is cut there anyway. */
+  .explain {
+    position: absolute;
+    right: 4px;
+    top: 1px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elev);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .explain:hover {
+    background: var(--bg-hover);
   }
   .row.link:hover {
     text-decoration: underline;

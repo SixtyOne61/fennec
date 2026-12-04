@@ -1,7 +1,8 @@
 // State of the AI panel's explanation: pure functions over the `ai-explain`
 // events, so the states (starting, generating, stopped, error...) are tested
 // without the UI. One answer at a time, no history.
-import type { ExplainEvent, ExplainTarget } from "./ipc";
+import { formatSize } from "./aiInstall";
+import type { AiInstallStatus, ExplainEvent, ExplainTarget } from "./ipc";
 
 export type ExplainStatus =
   /** Nothing asked yet. */
@@ -12,7 +13,11 @@ export type ExplainStatus =
   | "done"
   /** The user pressed Stop (or the server was unloaded): what came is kept. */
   | "stopped"
-  | "error";
+  | "error"
+  /** Asked while the Explanations option is off: the panel offers to turn it on. */
+  | "off"
+  /** The option was just turned on: waiting for its model, then the request is sent again. */
+  | "waitingModel";
 
 export type ExplainErrorCode = Extract<ExplainEvent, { event: "error" }>["code"];
 
@@ -28,9 +33,11 @@ export interface ExplainState {
   /** The context was cut to fit the model's budget. */
   truncated: boolean;
   error: { code: ExplainErrorCode; message: string } | null;
+  /** What was asked, to send it again once the option is on. */
+  target: ExplainTarget | null;
 }
 
-export const IDLE: ExplainState = { id: 0, status: "idle", kind: null, title: "", text: "", truncated: false, error: null };
+export const IDLE: ExplainState = { id: 0, status: "idle", kind: null, title: "", text: "", truncated: false, error: null, target: null };
 
 /** What the panel shows before the backend names the target. */
 export function targetTitle(target: ExplainTarget): string {
@@ -41,7 +48,35 @@ export function targetTitle(target: ExplainTarget): string {
 
 /** A request was sent: the previous answer is replaced. */
 export function begin(id: number, target: ExplainTarget): ExplainState {
-  return { ...IDLE, id, status: "starting", kind: target.kind, title: targetTitle(target) };
+  return { ...IDLE, id, status: "starting", kind: target.kind, title: targetTitle(target), target };
+}
+
+/** Asked with the option off: nothing is sent, the panel offers to turn it on. */
+export function offer(id: number, target: ExplainTarget): ExplainState {
+  return { ...IDLE, id, status: "off", kind: target.kind, title: targetTitle(target), target };
+}
+
+/** The option was turned on from the panel: the request waits for the model. */
+export function waitingModel(state: ExplainState): ExplainState {
+  return state.status === "off" ? { ...state, status: "waitingModel" } : state;
+}
+
+type T = (key: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * The button of the `off` state: with a custom endpoint there is nothing to
+ * download, so it only turns the option on; else it says what it downloads.
+ */
+export function offerLabel(customEndpoint: string, install: AiInstallStatus | null, t: T, locale?: string): string {
+  if (customEndpoint.trim()) return t("explain.enable");
+  const size = install?.features.find((f) => f.feature === "explanations")?.toDownload ?? 0;
+  return size > 0 ? t("explain.download", { size: formatSize(size, t, locale) }) : t("explain.enable");
+}
+
+/** The model of the Explanations option is there (or a custom endpoint stands in for it). */
+export function explanationsReady(install: AiInstallStatus | null): boolean {
+  const f = install?.features.find((x) => x.feature === "explanations");
+  return !!f && f.wanted && f.ready;
 }
 
 /** The user pressed Stop: shown at once, the backend confirms later. */
@@ -70,6 +105,8 @@ export function apply(state: ExplainState, e: ExplainEvent): ExplainState {
     case "cancelled":
       return state.status === "error" ? state : { ...state, status: "stopped" };
     case "error":
+      // The option was turned off meanwhile (or in another window): offer it again.
+      if (e.code === "explanationsOff") return { ...state, status: "off", error: null };
       return { ...state, status: "error", error: { code: e.code, message: e.message } };
   }
 }

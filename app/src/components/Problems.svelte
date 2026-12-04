@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { explainAvailable, explainTarget } from "../lib/explain.svelte";
+  import { problemText } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
   import { api, type Problem, type ProblemSource, type Severity } from "../lib/ipc";
   import { groupByFile, matchesProblem, sortProblems, type ProblemGroup } from "../lib/problems";
@@ -17,6 +19,8 @@
   const groups = $derived<ProblemGroup[]>(grouped ? groupByFile(sorted) : [{ file: null, problems: sorted }]);
   // The order of the rows on screen, for the arrow keys.
   const order = $derived(groups.flatMap((g) => g.problems));
+
+  const explainable = $derived(explainAvailable());
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
   const sources = $derived<ProblemSource[]>(isUnreal ? ["build", "editor", "run"] : ["build", "run"]);
@@ -229,6 +233,7 @@
           aria-selected={app.selectedProblem === p.id}
           class:open={expanded.has(p.id)}
           class:selected={app.selectedProblem === p.id}
+          class:explainable
         >
           <button class="head" tabindex="-1" onclick={() => onRowClick(p)}>
             <span class="sev-{d.severity} ic"><Icon name={icon[d.severity]} /></span>
@@ -242,6 +247,12 @@
             </span>
             <span class="src faint">{t(`source.${p.source}`)}</span>
           </button>
+          {#if explainable}
+            <button class="btn ghost icon explain" tabindex="-1" title={t("explain.thisError")} aria-label={t("explain.thisError")}
+              onclick={() => explainTarget({ kind: "error", message: problemText(p) })}>
+              <Icon name="sparkles" size={14} />
+            </button>
+          {/if}
           <button class="btn ghost icon more" tabindex="-1" aria-label={t("problems.details")} aria-expanded={expanded.has(p.id)} onclick={() => toggle(p.id)}>
             <Icon name="chevron" size={14} />
           </button>
@@ -450,6 +461,15 @@
     position: absolute;
     right: 6px;
     top: 3px;
+  }
+  .explain {
+    position: absolute;
+    right: 34px;
+    top: 3px;
+    color: var(--accent);
+  }
+  .item.explainable .head {
+    padding-right: 68px;
   }
   .details {
     padding: 2px 12px 10px 40px;

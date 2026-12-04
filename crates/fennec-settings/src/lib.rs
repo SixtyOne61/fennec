@@ -162,6 +162,10 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("who_includes", ""),
         // No default key: bound in Settings by those who want one.
         ("reveal_active_file", ""),
+        // AI explanations (spec 3b): no default key either.
+        ("explain_symbol", ""),
+        ("explain_file", ""),
+        ("explain_error", ""),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))

@@ -1,10 +1,12 @@
 // The explanation of the AI panel: sends requests, follows the `ai-explain`
 // events. Loaded with import() only once the module's explanations are on.
 import { listen } from "@tauri-apps/api/event";
-import { IDLE, apply, begin, failed, stopping, type ExplainState } from "./explain";
+import { IDLE, apply, begin, failed, offer, stopping, waitingModel, type ExplainState } from "./explain";
+import { problemText, viewerTargets } from "./explainEntries";
 import { language } from "./i18n.svelte";
 import { api, type ExplainEvent, type ExplainTarget } from "./ipc";
-import { app, moduleEnabled } from "./state.svelte";
+import { app, moduleEnabled, problems, projectRoot, viewerCursor } from "./state.svelte";
+import { activeTab } from "./viewerTabs";
 
 /** The answer being shown. Replaced by each request, emptied when the project closes. */
 export const explanation = $state({ s: IDLE as ExplainState });
@@ -32,10 +34,29 @@ export function explanationsOn(): boolean {
   return app.modules.find((m) => m.manifest.id === "ai")?.values["explanations"] === true;
 }
 
+/**
+ * Whether the "Explain" entries show: the `ai` module on, and a project with
+ * its index (the context comes from it). The Explanations option may be off:
+ * the panel then offers to turn it on.
+ */
+export function explainAvailable(): boolean {
+  return moduleEnabled("ai") && app.index != null;
+}
+
+/** The custom endpoint setting of the `ai` module ("" when unset). */
+export function customEndpoint(): string {
+  const v = app.modules.find((m) => m.manifest.id === "ai")?.values["custom_endpoint"];
+  return typeof v === "string" ? v : "";
+}
+
 /** Explains `target` in the panel (opens it); a new request replaces the answer. */
 export async function explainTarget(target: ExplainTarget): Promise<void> {
   const id = nextId++;
   app.layout.aiPanelOpen = true;
+  if (!explanationsOn()) {
+    explanation.s = offer(id, target);
+    return;
+  }
   explanation.s = begin(id, target);
   try {
     await follow();
@@ -43,6 +64,68 @@ export async function explainTarget(target: ExplainTarget): Promise<void> {
   } catch (e) {
     explanation.s = failed(explanation.s, e instanceof Error ? e.message : String(e));
   }
+}
+
+/**
+ * The panel's "Download the explanation model" (or "Turn on explanations"
+ * with a custom endpoint): checks the option, which downloads the model; the
+ * panel sends the request again once it is ready (`resumeWhenReady`).
+ */
+export async function enableExplanations(): Promise<void> {
+  const ai = app.modules.find((m) => m.manifest.id === "ai");
+  if (!ai || explanation.s.status !== "off") return;
+  explanation.s = waitingModel(explanation.s);
+  try {
+    ai.values["explanations"] = await api.setModuleSetting("ai", "explanations", true);
+  } catch (e) {
+    explanation.s = failed(explanation.s, e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Called by the panel when the model is ready: the waiting request goes. */
+export function resumeWhenReady(): void {
+  const s = explanation.s;
+  if (s.status === "waitingModel" && s.target && explanationsOn()) void explainTarget(s.target);
+}
+
+// ------------------------------------------------- palette commands
+
+/** The symbol and file targets of the viewer's cursor, if any. */
+function cursorTargets(): ExplainTarget[] {
+  const c = viewerCursor();
+  if (c) return viewerTargets(projectRoot(), c.path, c.line);
+  const tab = activeTab(app.viewerTabs);
+  return tab ? viewerTargets(projectRoot(), tab.path, tab.line ?? 1) : [];
+}
+
+export function canExplainSymbol(): boolean {
+  return explainAvailable() && cursorTargets().some((t) => t.kind === "symbol");
+}
+
+export function canExplainFile(): boolean {
+  return explainAvailable() && cursorTargets().some((t) => t.kind === "file");
+}
+
+export function canExplainProblem(): boolean {
+  return explainAvailable() && app.selectedProblem != null && problems.has(app.selectedProblem);
+}
+
+/** Palette: the symbol at the cursor (or the one around it). */
+export function explainSymbolAtCursor(): void {
+  const t = cursorTargets().find((t) => t.kind === "symbol");
+  if (t) void explainTarget(t);
+}
+
+/** Palette: the file in the viewer. */
+export function explainActiveFile(): void {
+  const t = cursorTargets().find((t) => t.kind === "file");
+  if (t) void explainTarget(t);
+}
+
+/** Palette: the problem selected in Problems. */
+export function explainSelectedProblem(): void {
+  const p = app.selectedProblem != null ? problems.get(app.selectedProblem) : undefined;
+  if (p) void explainTarget({ kind: "error", message: problemText(p) });
 }
 
 /** Stop: the answer stays as it is. */

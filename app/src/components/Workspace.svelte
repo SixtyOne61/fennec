@@ -1,9 +1,9 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import { pickProjectFileForPlainFolder } from "../lib/actions.svelte";
-  import { explanationsOn, resetExplanation } from "../lib/explain.svelte";
+  import { explanation, explanationsOn, resetExplanation } from "../lib/explain.svelte";
   import { clampAiPanelWidth, clampSidebarWidth, clampSplit } from "../lib/layout";
-  import { app, persistLayout, projectRoot } from "../lib/state.svelte";
+  import { app, moduleEnabled, persistLayout, projectRoot } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import Icon from "./Icon.svelte";
   import StatusBar from "./StatusBar.svelte";
@@ -21,8 +21,10 @@
   $effect(() => {
     if (sidebarShown && !Sidebar) Sidebar = import("./Sidebar.svelte");
   });
-  // The AI panel on the right, only while the module and its Explanations option are on.
-  const aiShown = $derived(app.layout.aiPanelOpen && explanationsOn());
+  // The AI panel on the right, while the module and its Explanations option
+  // are on; with the option off, only to offer turning it on after an "Explain".
+  const offering = $derived(moduleEnabled("ai") && (explanation.s.status === "off" || explanation.s.status === "waitingModel"));
+  const aiShown = $derived(app.layout.aiPanelOpen && (explanationsOn() || offering));
   let AiPanel: Promise<typeof import("./AiPanel.svelte")> | null = $state(null);
   $effect(() => {
     if (aiShown && !AiPanel) AiPanel = import("./AiPanel.svelte");
