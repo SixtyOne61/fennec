@@ -125,7 +125,7 @@ Powerz (9,031 code files, 147,134 symbols; 61,283 chunks: symbols and text windo
 - **First pass**: 11.6 minutes here; an earlier run of the same pass (ticket 06, without the measuring script) took 10.2 minutes (100 chunks/s). It runs in the background, pauses during builds and Play, and resumes where it stopped. 8 of the 61,283 chunks are refused by the server at full length (more than 2,048 tokens for 2,800 characters) and embedded from the first half of their text.
 - **A pass with nothing to embed** (project opened once prepared, watcher rescan) reads every file again and compares hashes: 22 s in the background (17.5 s in the ticket 06 run).
 - **`llama-server`**: 692 MB of RAM at its peak and 546 MB of video memory (the fit projected 484 MiB), all given back when it stops.
-- **Fennec's own memory** with the model unloaded grows by about 20 MB with semantic search on. The whole app was 172 MB on v0.5.1 with an indexed Unreal project (above), so the 250 MB target should hold; the whole-app reading with AI on, model unloaded, is left to the daily validation of v0.7 (`./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <project> -IdleSeconds 15` with the `ai` module on).
+- **Fennec's own memory** with the model unloaded grows by about 20 MB with semantic search on. The whole-app reading with AI on and no model loaded is in the explanations section below: 105 MB on Powerz with semantic search prepared.
 - **With the Unreal editor open**: not measured here. The ticket 01 benchmark found 88 to 104 chunks/s on the GPU with the editor open (VRAM margin respected); the measure is to be repeated with the editor open during the daily validation of v0.7.
 
 ## Explanations (phase 3b)
@@ -145,5 +145,14 @@ Powerz (9,031 code files, 147,134 symbols), author's workstation (RTX 4060 Ti 8 
 - **Generation**: 84 to 89 tokens/s with the GPU free, 62 to 66 with the editor open (a quarter slower), and 67 and 50 for the long file prompt; answers of 290 to 410 tokens, so 4 to 6 s each. Ticket 09 found 86 (editor closed) and 72 (editor open) with its own harness.
 - **Load**: 2.4 s with the GPU free, 4.2 s with the editor open (ticket 09: 3.4 s and 4.3 s). After the idle delay (5 min by default) the model is unloaded, and the next explanation pays the load again.
 - **`llama-server`**: 3.5 GB of RAM at its peak and 3.9 GB of video memory in both runs, all layers on the GPU (the fit projected 3,902 MiB; with the editor idle there was room); everything is given back when it stops. With the embedding model loaded too, add the figures of the semantic search section.
-- **Fennec's own memory**: about 1 MB more once the model is unloaded (the HTTP client and the explainer); the whole-app reading with AI on, model unloaded, is still the one left to the daily validation (see the semantic search section, the explanations add nothing measurable to it).
+- **Fennec's own memory**: about 1 MB more once the model is unloaded (the HTTP client and the explainer).
+
+Whole app (WebView2 included) with the `ai` module on, both options checked, no model loaded, measured with `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <Powerz.uproject> -IdleSeconds 90` (median of 3 runs; 90 s because reopening the Powerz index takes about 40 s; no `llama-server` started during the runs):
+
+| Date | Build | Project | RAM (whole process tree) | Processes | Target |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-04 | `main` after ticket 13 (0.7.0 + 3b) | Powerz, indexed, semantic search prepared (the pipeline checked the files on open, nothing to embed) | 105.2 MB | 7 | < 250 MB |
+| 2026-12-04 | idem | Powerz (another workspace), indexed, semantic search not prepared | 88.8 MB | 7 | < 250 MB |
+
+Well within the target, and lower than the 172 MB read on v0.5.1 after a long session with a busy console: these are controlled readings 90 s after opening, the console nearly empty. Startup was 258 to 276 ms (UI loaded).
 - **Under VRAM pressure** (editor in Play): not measured, as in ticket 09; the fit would then leave layers on the CPU, with fewer tokens per second.
