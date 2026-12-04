@@ -1,8 +1,9 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import { pickProjectFileForPlainFolder } from "../lib/actions.svelte";
-  import { clampSidebarWidth, clampSplit } from "../lib/layout";
-  import { app, persistLayout } from "../lib/state.svelte";
+  import { explanationsOn, resetExplanation } from "../lib/explain.svelte";
+  import { clampAiPanelWidth, clampSidebarWidth, clampSplit } from "../lib/layout";
+  import { app, persistLayout, projectRoot } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import Icon from "./Icon.svelte";
   import StatusBar from "./StatusBar.svelte";
@@ -20,10 +21,22 @@
   $effect(() => {
     if (sidebarShown && !Sidebar) Sidebar = import("./Sidebar.svelte");
   });
+  // The AI panel on the right, only while the module and its Explanations option are on.
+  const aiShown = $derived(app.layout.aiPanelOpen && explanationsOn());
+  let AiPanel: Promise<typeof import("./AiPanel.svelte")> | null = $state(null);
+  $effect(() => {
+    if (aiShown && !AiPanel) AiPanel = import("./AiPanel.svelte");
+  });
+  // Nothing is kept when the project closes or another one opens.
+  $effect(() => {
+    void projectRoot();
+    return () => resetExplanation();
+  });
   const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
 
   let dragging = false;
   let draggingSidebar = false;
+  let draggingAi = false;
 
   // Remember the layout and viewer tabs per project whenever they change.
   $effect(() => {
@@ -46,6 +59,16 @@
     draggingSidebar = true;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   }
+  function startAiDrag(e: PointerEvent) {
+    draggingAi = true;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onAiDrag(e: PointerEvent) {
+    if (!draggingAi) return;
+    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
+    // Leave the middle column at least 320 px.
+    app.layout.aiPanelWidth = clampAiPanelWidth(Math.min(box.right - e.clientX, box.width - 320));
+  }
   function onSidebarDrag(e: PointerEvent) {
     if (!draggingSidebar) return;
     const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
@@ -56,7 +79,12 @@
 
 <div class="workspace">
   <Toolbar />
-  <div class="body" style:grid-template-columns={sidebarShown ? `min(${app.layout.sidebarWidth}px, calc(100% - 325px)) 5px minmax(0, 1fr)` : "minmax(0, 1fr)"}>
+  <div
+    class="body"
+    style:grid-template-columns={(sidebarShown ? `min(${app.layout.sidebarWidth}px, calc(100% - 325px)) 5px ` : "") +
+      "minmax(0, 1fr)" +
+      (aiShown ? ` 5px min(${app.layout.aiPanelWidth}px, calc(100% - 325px))` : "")}
+  >
     {#if sidebarShown}
       <div class="sidebar-slot">
         {#if Sidebar}
@@ -102,6 +130,21 @@
         <BottomPanel />
       {/if}
     </div>
+    {#if aiShown}
+      <div
+        class="vdivider"
+        role="separator"
+        aria-orientation="vertical"
+        onpointerdown={startAiDrag}
+        onpointermove={onAiDrag}
+        onpointerup={() => (draggingAi = false)}
+      ></div>
+      <div class="ai-slot">
+        {#if AiPanel}
+          {#await AiPanel then m}<m.default />{/await}
+        {/if}
+      </div>
+    {/if}
   </div>
   <StatusBar />
 </div>
@@ -125,6 +168,11 @@
     min-width: 0;
     overflow: hidden;
     background: var(--bg-elev);
+  }
+  .ai-slot {
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
   }
   .vdivider {
     cursor: col-resize;

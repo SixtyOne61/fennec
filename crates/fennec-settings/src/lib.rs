@@ -267,6 +267,10 @@ pub struct Layout {
     pub expanded_folders: Vec<String>,
     /// Search view mode (`text`, `semantic`); `None` means text.
     pub search_mode: Option<String>,
+    /// AI side panel open; `None` (old state files) means closed.
+    pub ai_panel_open: Option<bool>,
+    /// AI side panel width in pixels.
+    pub ai_panel_width: Option<f32>,
 }
 
 /// One file viewer tab remembered per project.
@@ -656,6 +660,8 @@ mod tests {
                 sidebar_visible: Some(false),
                 sidebar_view: Some("search".into()),
                 expanded_folders: vec!["Source".into(), "Source/Game".into()],
+                ai_panel_open: Some(true),
+                ai_panel_width: Some(420.0),
                 ..Default::default()
             },
             ..Default::default()
@@ -671,6 +677,7 @@ mod tests {
         assert_eq!(old.layout.sidebar_width, None);
         assert_eq!(old.layout.sidebar_visible, None);
         assert_eq!(old.layout.sidebar_view, None);
+        assert_eq!((old.layout.ai_panel_open, old.layout.ai_panel_width), (None, None));
         assert!(old.layout.expanded_folders.is_empty());
 
         // Folders that are gone, or that point outside the project, are dropped.

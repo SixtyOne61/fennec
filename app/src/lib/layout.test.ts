@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
+import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
 import type { Tab } from "./tabs";
 
 const unrealTabs: Tab[] = ["editor", "build", "run", "problems"];
@@ -17,6 +17,8 @@ describe("sanitizeLayout", () => {
     expect(l.sidebarView).toBe("files");
     expect(l.expandedFolders).toEqual([]);
     expect(l.searchMode).toBe("text");
+    expect(l.aiPanelOpen).toBe(false);
+    expect(l.aiPanelWidth).toBe(DEFAULT_AI_PANEL_WIDTH);
   });
 
   it("keeps valid values", () => {
@@ -31,6 +33,8 @@ describe("sanitizeLayout", () => {
         sidebarView: "search",
         expandedFolders: ["Source", "Source/Game"],
         searchMode: "semantic",
+        aiPanelOpen: true,
+        aiPanelWidth: 450,
       },
       unrealTabs,
       "editor",
@@ -45,6 +49,8 @@ describe("sanitizeLayout", () => {
       sidebarView: "search",
       expandedFolders: ["Source", "Source/Game"],
       searchMode: "semantic",
+      aiPanelOpen: true,
+      aiPanelWidth: 450,
     });
   });
 
@@ -81,6 +87,17 @@ describe("toSaved", () => {
     const back = sanitizeLayout(toSaved(l), dotnetTabs, "build");
     expect(back.viewerSplit).toBe(33.3);
     expect(back.tab).toBe("run");
+  });
+
+  it("remembers the AI panel width and keeps it in range", () => {
+    expect(sanitizeLayout({ aiPanelWidth: 9000 }, dotnetTabs, "build").aiPanelWidth).toBe(800);
+    expect(sanitizeLayout({ aiPanelWidth: 10 }, dotnetTabs, "build").aiPanelWidth).toBe(260);
+    expect(sanitizeLayout({ aiPanelWidth: Number.NaN }, dotnetTabs, "build").aiPanelWidth).toBe(DEFAULT_AI_PANEL_WIDTH);
+    // Only a real `true` opens it.
+    expect(sanitizeLayout({ aiPanelOpen: "yes" as unknown as boolean }, dotnetTabs, "build").aiPanelOpen).toBe(false);
+    const l = sanitizeLayout({ aiPanelOpen: true, aiPanelWidth: 400.4 }, dotnetTabs, "build");
+    const back = sanitizeLayout(toSaved(l), dotnetTabs, "build");
+    expect([back.aiPanelOpen, back.aiPanelWidth]).toEqual([true, 400]);
   });
 
   it("round-trips the sidebar", () => {

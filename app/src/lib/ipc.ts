@@ -84,6 +84,9 @@ export interface Layout {
   expandedFolders?: string[];
   /** Search view mode, `text` or `semantic` (absent in old state files). */
   searchMode?: string | null;
+  /** AI side panel (absent in old state files). */
+  aiPanelOpen?: boolean | null;
+  aiPanelWidth?: number | null;
 }
 
 export interface Candidate {

@@ -4,14 +4,17 @@ import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
-import { DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
+import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
 import {
   EMPTY_TABS,
   activateTab,
+  closeAllTabs,
+  closeOtherTabs,
   closeTab,
+  closeTabsToRight,
   activeTab,
   openTab,
   pathKey,
@@ -93,6 +96,8 @@ export const app = $state({
   aiInstall: null as AiInstallStatus | null,
   /** Last state of the embedding server; null until it is first used. */
   aiRuntime: null as AiRuntimeState | null,
+  /** Last state of the explanation server (the AI panel's model); null until it is first used. */
+  llmRuntime: null as AiRuntimeState | null,
 
   build: { running: false, label: "" },
   run: { running: false },
@@ -113,6 +118,9 @@ export const app = $state({
     expandedFolders: [] as string[],
     /** Search view mode; Semantic applies only while semantic search is on. */
     searchMode: "text" as SearchMode,
+    /** The AI side panel; it shows only while the module and its explanations option are on. */
+    aiPanelOpen: false,
+    aiPanelWidth: DEFAULT_AI_PANEL_WIDTH,
   },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,
@@ -333,6 +341,19 @@ export function activateViewerTab(path: string) {
 /** Closes a viewer tab, the active one by default. */
 export function closeViewerTab(path: string | null = app.viewerTabs.active) {
   if (path != null) app.viewerTabs = closeTab(app.viewerTabs, path);
+}
+
+/** Tab right-click menu: pinned tabs are never closed by these. */
+export function closeOtherViewerTabs(path: string) {
+  app.viewerTabs = closeOtherTabs(app.viewerTabs, path);
+}
+
+export function closeViewerTabsToRight(path: string) {
+  app.viewerTabs = closeTabsToRight(app.viewerTabs, path);
+}
+
+export function closeAllViewerTabs() {
+  app.viewerTabs = closeAllTabs(app.viewerTabs);
 }
 
 /** Ctrl+Tab: the previously used viewer tab. */

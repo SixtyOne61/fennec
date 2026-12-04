@@ -13,8 +13,8 @@
 
   /** Download of the `ai` module in progress (shared by every window). */
   const aiLabel = $derived(statusLabel(app.aiInstall, t));
-  /** The embedding server loading, or why it failed. */
-  const aiRuntime = $derived(runtimeLabel(app.aiRuntime, t));
+  /** The AI model loading or in memory, or why it failed: the explanation model when it is up, else the embedding one. */
+  const aiRuntime = $derived(runtimeLabel(app.llmRuntime && app.llmRuntime.state !== "stopped" ? app.llmRuntime : app.aiRuntime, t));
   /** Semantic search: "Prepare" while never done, progress while it works. */
   const semantic = $derived(semanticLabel(app.semantic, t));
 

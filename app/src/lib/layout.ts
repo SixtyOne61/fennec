@@ -14,6 +14,9 @@ const PANES: readonly Pane[] = ["build", "run", "editor"];
 export const SIDEBAR_MIN = 160;
 export const SIDEBAR_MAX = 800;
 export const DEFAULT_SIDEBAR_WIDTH = 280;
+export const AI_PANEL_MIN = 260;
+export const AI_PANEL_MAX = 800;
+export const DEFAULT_AI_PANEL_WIDTH = 380;
 export type SidebarView = "files" | "search";
 export const SIDEBAR_VIEWS: readonly SidebarView[] = ["files", "search"];
 
@@ -30,6 +33,10 @@ export interface WorkspaceLayout {
   /** Expanded folders of the file tree, relative, parents first. */
   expandedFolders: string[];
   searchMode: SearchMode;
+  /** The AI side panel on the right of the viewer. */
+  aiPanelOpen: boolean;
+  /** Pixels. */
+  aiPanelWidth: number;
 }
 
 export function clampSplit(n: number): number {
@@ -38,6 +45,10 @@ export function clampSplit(n: number): number {
 
 export function clampSidebarWidth(n: number): number {
   return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, n)));
+}
+
+export function clampAiPanelWidth(n: number): number {
+  return Math.round(Math.min(AI_PANEL_MAX, Math.max(AI_PANEL_MIN, n)));
 }
 
 export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: readonly Tab[], defaultTab: Tab): WorkspaceLayout {
@@ -60,6 +71,10 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
     sidebarView: SIDEBAR_VIEWS.find((v) => v === l?.sidebarView) ?? "files",
     expandedFolders: sanitizeExpandedFolders(l?.expandedFolders),
     searchMode: SEARCH_MODES.find((m) => m === l?.searchMode) ?? "text",
+    // Old state files: closed, default width.
+    aiPanelOpen: l?.aiPanelOpen === true,
+    aiPanelWidth:
+      typeof l?.aiPanelWidth === "number" && Number.isFinite(l.aiPanelWidth) ? clampAiPanelWidth(l.aiPanelWidth) : DEFAULT_AI_PANEL_WIDTH,
   };
 }
 
@@ -75,5 +90,7 @@ export function toSaved(l: WorkspaceLayout): Layout {
     sidebarView: l.sidebarView,
     expandedFolders: [...l.expandedFolders],
     searchMode: l.searchMode,
+    aiPanelOpen: l.aiPanelOpen,
+    aiPanelWidth: Math.round(l.aiPanelWidth),
   };
 }

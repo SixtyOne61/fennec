@@ -13,7 +13,10 @@ export async function startAi(): Promise<void> {
   started = true;
   try {
     await listen<AiInstallStatus>("ai-install", (e) => (app.aiInstall = e.payload));
-    await listen<AiRuntimeState>("ai-runtime", (e) => (app.aiRuntime = e.payload));
+    await listen<AiRuntimeState>("ai-runtime", (e) => {
+      if (e.payload.role === "llm") app.llmRuntime = e.payload;
+      else app.aiRuntime = e.payload;
+    });
     app.aiInstall = await api.ai.installStatus();
     app.aiRuntime = await api.ai.runtimeStatus();
   } catch (e) {
