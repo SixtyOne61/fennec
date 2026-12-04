@@ -20,6 +20,8 @@ export class LineBuffer {
   version = 0;
   /** Bumped when lines are removed (clear or trim): indexes are invalid. */
   generation = 0;
+  /** Bumped on clear only (not on trim): remembered lines are gone for good. */
+  epoch = 0;
 
   /** Sum of the text lengths of `lines`. */
   chars = 0;
@@ -50,6 +52,7 @@ export class LineBuffer {
     this.lines = [];
     this.chars = 0;
     this.generation++;
+    this.epoch++;
     this.version++;
   }
 }
@@ -132,4 +135,69 @@ export class CategoryCounts {
 
 export function filterKey(f: LineFilter): string {
   return `${f.text}\u0000${[...f.hiddenLevels].sort().join()}\u0000${[...f.mutedCategories].sort().join()}`;
+}
+
+/**
+ * First visible line after `seen`, the last line the user saw (a reference:
+ * the buffer drops old lines in chunks, so an index would not survive).
+ * `null`, or a line that was trimmed away, means nothing is remembered and
+ * every line is new. `indexes` are the visible lines (ascending). Scans from
+ * the end, where the new lines are; it runs when the user comes back, never
+ * per batch.
+ */
+export function firstUnseen(lines: Line[], indexes: number[], seen: Line | null): Line | null {
+  let seenAt = -1;
+  if (seen) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i] === seen) {
+        seenAt = i;
+        break;
+      }
+    }
+  }
+  // Binary search: first visible index after the seen line.
+  let lo = 0;
+  let hi = indexes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (indexes[mid] > seenAt) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < indexes.length ? lines[indexes[lo]] : null;
+}
+
+/**
+ * "New" divider of one pane: one line reference at a time. While the pane is
+ * away it holds the last line seen; once the user is back, the line the
+ * divider goes above. Not reactive: the console redraws on its own version.
+ */
+export class NewMarker {
+  private seen: Line | null = null;
+  private seenEpoch = 0;
+  /** The pane was left at least once: a first visit marks nothing. */
+  private left = false;
+  /** The line the divider is drawn above, or null. */
+  line: Line | null = null;
+
+  /** The pane stops being seen (tab left, window blurred). */
+  leave(buf: LineBuffer) {
+    this.line = null;
+    this.left = true;
+    this.seen = buf.lines.length ? buf.lines[buf.lines.length - 1] : null;
+    this.seenEpoch = buf.epoch;
+  }
+
+  /** The pane is seen again; `indexes` are its visible lines. */
+  enter(buf: LineBuffer, indexes: number[]) {
+    if (!this.left) return;
+    const seen = buf.epoch === this.seenEpoch ? this.seen : null;
+    this.seen = null;
+    this.line = firstUnseen(buf.lines, indexes, seen);
+  }
+
+  /** The pane was cleared while shown. */
+  reset() {
+    this.seen = null;
+    this.line = null;
+  }
 }
