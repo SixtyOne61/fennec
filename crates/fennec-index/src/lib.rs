@@ -22,7 +22,7 @@ pub use csharp::parse_csharp;
 pub use engine::{engine_database, engine_search_tree, forget_other_builds};
 pub use indexer::{
     CPP_EXTENSIONS, CSHARP_EXTENSIONS, Index, IndexError, IndexOptions, IndexState, IndexStatus,
-    is_cpp_file, is_csharp_file, is_indexed_file,
+    UNREAL_CODE_ROOTS, is_cpp_file, is_csharp_file, is_indexed_file, unreal_code_roots,
 };
 pub use locals::{LocalDeclaration, local_declaration};
 pub use mask::mask;

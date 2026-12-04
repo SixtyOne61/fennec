@@ -50,6 +50,33 @@ pub fn is_csharp_file(path: &Path) -> bool {
     has_extension(path, CSHARP_EXTENSIONS)
 }
 
+/// The code folders of an Unreal project, relative to its root: the only
+/// ones its index walks (`Content/` holds no code and most of the files).
+pub const UNREAL_CODE_ROOTS: &[&str] = &["Source", "Plugins"];
+
+/// Folders never entered under the code roots, at any depth: content and
+/// resources of plugins, and build output.
+const CODE_SKIPPED_DIRS: &[&str] = &[
+    "Content",
+    "Resources",
+    "Binaries",
+    "Intermediate",
+    "Saved",
+    "DerivedDataCache",
+];
+
+/// [`UNREAL_CODE_ROOTS`] under the Unreal project at `root`, for
+/// [`IndexOptions::code_roots`].
+pub fn unreal_code_roots(root: &Path) -> Vec<PathBuf> {
+    UNREAL_CODE_ROOTS.iter().map(|r| root.join(r)).collect()
+}
+
+fn is_code_skipped_dir(name: &str) -> bool {
+    CODE_SKIPPED_DIRS
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(name))
+}
+
 /// Whether a project index covers `path` (C++ or C#). The engine headers
 /// are C++ only.
 pub fn is_indexed_file(path: &Path) -> bool {
@@ -62,6 +89,12 @@ pub struct IndexOptions {
     pub threads: usize,
     /// Macros masked besides the built-in Unreal ones.
     pub extra_macros: Vec<String>,
+    /// The folders a project index walks (Unreal projects, see
+    /// [`unreal_code_roots`]), without the [`CODE_SKIPPED_DIRS`] under them;
+    /// `None` walks the whole project. Read by [`Index::open`] only: the
+    /// roots stay those of the opening. Roots outside the project are
+    /// ignored.
+    pub code_roots: Option<Vec<PathBuf>>,
 }
 
 impl Default for IndexOptions {
@@ -69,6 +102,7 @@ impl Default for IndexOptions {
         Self {
             threads: 2,
             extra_macros: Vec::new(),
+            code_roots: None,
         }
     }
 }
@@ -131,6 +165,8 @@ pub(crate) struct Inner {
     /// The engine headers consulted after this index (projects only).
     pub(crate) engine: RwLock<Option<Arc<Index>>>,
     pub(crate) root: PathBuf,
+    /// The code roots, relative to `root` (`None`: the whole project).
+    code_roots: Option<Vec<String>>,
     files: Arc<ProjectFiles>,
     options: RwLock<IndexOptions>,
     pub(crate) reader: Mutex<Connection>,
@@ -181,10 +217,20 @@ impl Index {
     ) -> Result<Self, IndexError> {
         let writer = store::open(db_path)?;
         let reader = store::open_reader(db_path)?;
+        let code_roots = match (&options.code_roots, scope) {
+            (Some(roots), Scope::Project) => Some(
+                roots
+                    .iter()
+                    .filter_map(|r| files.relative(&files.root().join(r)))
+                    .collect(),
+            ),
+            _ => None,
+        };
         let inner = Arc::new(Inner {
             scope,
             engine: RwLock::new(None),
             root: files.root().to_path_buf(),
+            code_roots,
             files: files.clone(),
             options: RwLock::new(options),
             reader: Mutex::new(reader),
@@ -265,6 +311,7 @@ impl Index {
 
     /// Applies new options; thread count and macros take effect on the next
     /// run (an index rebuild is needed for new macros to show in old files).
+    /// The code roots are not changed.
     pub fn set_options(&self, options: IndexOptions) {
         if let Some(engine) = self.engine() {
             engine.set_options(options.clone());
@@ -476,7 +523,23 @@ impl Inner {
             return crate::engine::scan(&self.root, &|| self.stale(epoch));
         }
         let mut out = Vec::new();
-        for (n, entry) in self.files.exclusions().walk_builder().build().enumerate() {
+        let exclusions = self.files.exclusions();
+        let walker = match &self.code_roots {
+            None => Some(exclusions.walk_builder()),
+            Some(roots) => {
+                // The walker always enters its starting folders.
+                let dirs: Vec<PathBuf> = roots
+                    .iter()
+                    .map(|r| self.root.join(r))
+                    .filter(|d| d.is_dir() && !exclusions.is_excluded(d, true))
+                    .collect();
+                exclusions.walk_builder_in(&dirs, is_code_skipped_dir)
+            }
+        };
+        let Some(walker) = walker else {
+            return out;
+        };
+        for (n, entry) in walker.build().enumerate() {
             if n % 512 == 0 && self.stale(epoch) {
                 break;
             }
@@ -501,6 +564,24 @@ impl Inner {
         out
     }
 
+    /// Whether the file at `rel` is under a code root and not under a
+    /// skipped folder there (always true without code roots).
+    fn in_code_roots(&self, rel: &str) -> bool {
+        let Some(roots) = &self.code_roots else {
+            return true;
+        };
+        let rel = rel.to_lowercase();
+        roots.iter().any(|r| {
+            rel.strip_prefix(&r.to_lowercase())
+                .and_then(|below| below.strip_prefix('/'))
+                .is_some_and(|below| {
+                    let mut dirs: Vec<&str> = below.split('/').collect();
+                    dirs.pop(); // the file name
+                    !dirs.iter().any(|d| is_code_skipped_dir(d))
+                })
+        })
+    }
+
     /// Indexes what the watcher reported.
     fn apply_changes(&self, db: &mut Connection, epoch: u64, changes: Vec<(PathBuf, ChangeKind)>) {
         let exclusions = self.files.exclusions();
@@ -517,6 +598,10 @@ impl Inner {
                 if kind == ChangeKind::Removed {
                     removed_dirs.push(format!("{rel}/"));
                 }
+                continue;
+            }
+            // The sync does not walk there either.
+            if !self.in_code_roots(&rel) {
                 continue;
             }
             if !seen.insert(rel.clone()) {

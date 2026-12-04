@@ -411,6 +411,13 @@ impl Session {
                     return;
                 };
                 let bus = self.bus.clone();
+                // Unreal code never lives in `Content/`: walk only the code folders.
+                let options = fennec_index::IndexOptions {
+                    code_roots: self
+                        .unreal()
+                        .map(|_| fennec_index::unreal_code_roots(files.root())),
+                    ..options
+                };
                 let started = Index::open(files.clone(), &db, options, move |status| {
                     bus.send(UiEvent::IndexStatus {
                         status: Some(status.clone()),

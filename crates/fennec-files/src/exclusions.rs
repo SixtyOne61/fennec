@@ -240,6 +240,30 @@ impl Exclusions {
         self.builder(&self.root, false)
     }
 
+    /// A walker over `dirs` (folders under the root) with the same
+    /// exclusions as [`Exclusions::walk_builder`], that also skips the
+    /// folders whose name `skip_dir` accepts. The `dirs` themselves are
+    /// always entered: the caller leaves out the excluded ones. `None` when
+    /// `dirs` is empty.
+    pub fn walk_builder_in(
+        &self,
+        dirs: &[PathBuf],
+        skip_dir: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Option<WalkBuilder> {
+        let (first, rest) = dirs.split_first()?;
+        let mut b = self.builder(first, false);
+        for d in rest {
+            b.add(d);
+        }
+        let rules = self.rules.clone();
+        b.filter_entry(move |e| {
+            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
+            !rules.matches(e.path(), is_dir)
+                && !(is_dir && e.file_name().to_str().is_some_and(&skip_dir))
+        });
+        Some(b)
+    }
+
     /// The walker for the fuzzy list, from `start` (the root or a folder
     /// under it, assumed not excluded): also skips folders the fuzzy globs
     /// exclude (files are checked by the caller).
@@ -491,6 +515,34 @@ mod tests {
                 "Tools/App/App.cs",
             ]
         );
+    }
+
+    #[test]
+    fn a_walk_of_some_folders_keeps_the_exclusions_and_skips_named_folders() {
+        let t = project(&[
+            (".gitignore", "*.gen.h\n"),
+            ("Source/A.h", ""),
+            ("Source/A.gen.h", ""),
+            ("Source/Old/B.h", ""),
+            ("Plugins/X/Source/C.h", ""),
+            ("Plugins/X/Content/D.h", ""),
+            ("Plugins/X/Binaries/E.h", ""),
+            ("Content/F.h", ""),
+            ("Root.h", ""),
+        ]);
+        let e = ex(&t, &["Source/Old/"]);
+        let dirs = [t.path().join("Source"), t.path().join("Plugins")];
+        let mut walked: Vec<String> = e
+            .walk_builder_in(&dirs, |n| n.eq_ignore_ascii_case("content"))
+            .expect("walker")
+            .build()
+            .filter_map(Result::ok)
+            .filter(|d| d.file_type().is_some_and(|t| t.is_file()))
+            .map(|d| rel(t.path(), d.path()))
+            .collect();
+        walked.sort();
+        assert_eq!(walked, vec!["Plugins/X/Source/C.h", "Source/A.h"]);
+        assert!(e.walk_builder_in(&[], |_| false).is_none());
     }
 
     fn rel(root: &Path, p: &Path) -> String {
