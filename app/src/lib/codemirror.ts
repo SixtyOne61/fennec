@@ -51,7 +51,12 @@ const theme = EditorView.theme({
   ".cm-gutters": { backgroundColor: "var(--bg-elev)", color: "var(--text-faint)", border: "none" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent-soft) 60%, transparent)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--accent)" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--bg-active) !important" },
+  // Accent-tinted so it stands out from the active line (accent-soft) and
+  // stays a step below the current search match (35%).
+  ".cm-selectionBackground": { backgroundColor: "color-mix(in srgb, var(--accent) 18%, transparent) !important" },
+  "&.cm-focused .cm-selectionBackground": {
+    backgroundColor: "color-mix(in srgb, var(--accent) 28%, transparent) !important",
+  },
   // Read-only content would show the arrow; the I-beam says text can be
   // selected. Ctrl (go to definition) still turns it into a hand.
   ".cm-content": { cursor: "text" },
