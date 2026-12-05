@@ -36,7 +36,8 @@ pub struct Definitions {
 /// Ranking of one candidate; later fields only break ties of earlier ones.
 /// This is the order of the spec: qualified context, same file, files the
 /// current file includes, project before engine, definitions before
-/// declarations. One more rule comes before the ranking: a class and its
+/// declarations. A definition is ranked at least as high as its own
+/// declaration, so a declaration leads to its body. One more rule comes before the ranking: a class and its
 /// constructors share a name, and with no scope written the class is what the
 /// name means, so the constructors are left out when the class is a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -121,6 +122,35 @@ pub fn rank_definitions(
             (rank, h)
         })
         .collect();
+    // A definition is where its declaration leads: it takes the context of
+    // its best declaration, so F12 on a method declared in the current
+    // header jumps to its body in the .cpp rather than to the line itself.
+    let lifted: Vec<(bool, bool, u8, bool)> = ranked
+        .iter()
+        .map(|(rank, h)| {
+            if !h.symbol.is_definition {
+                return rank.context();
+            }
+            ranked
+                .iter()
+                .filter(|(_, d)| {
+                    !d.symbol.is_definition
+                        && d.symbol.qualified_name == h.symbol.qualified_name
+                        && d.symbol.kind == h.symbol.kind
+                })
+                .map(|(r, _)| r.context())
+                .fold(rank.context(), std::cmp::max)
+        })
+        .collect();
+    for ((rank, _), (qualified, same_file, included, project)) in ranked.iter_mut().zip(lifted) {
+        *rank = Rank {
+            qualified,
+            same_file,
+            included,
+            project,
+            definition: rank.definition,
+        };
+    }
     ranked.sort_by(|(ra, a), (rb, b)| {
         rb.cmp(ra)
             .then_with(|| a.file.cmp(&b.file))

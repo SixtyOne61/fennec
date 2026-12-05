@@ -188,6 +188,30 @@ fn a_scope_that_matches_nothing_filters_nothing() {
 }
 
 #[test]
+fn a_declaration_in_the_current_header_leads_to_its_body() {
+    // Ctrl+click on `Jump` declared in Hero.h: the body is in Hero.cpp.
+    let hits = vec![
+        hit("Hero.h", "AHero", "Jump", SymbolKind::Method, 8, false),
+        hit("Hero.cpp", "AHero", "Jump", SymbolKind::Method, 2, true),
+        hit("Enemy.cpp", "AEnemy", "Jump", SymbolKind::Method, 4, true),
+    ];
+    let d = rank_definitions(hits, &query("Hero.h", "Jump", ""), &HashMap::new());
+    assert_eq!(files(&d)[..2], ["Hero.cpp:2", "Hero.h:8"]);
+    assert!(d.decisive);
+}
+
+#[test]
+fn a_declaration_without_a_body_is_still_found() {
+    let hits = vec![
+        hit("Hero.h", "AHero", "Jump", SymbolKind::Method, 8, false),
+        hit("Enemy.cpp", "AEnemy", "Jump", SymbolKind::Method, 4, true),
+    ];
+    let d = rank_definitions(hits, &query("Hero.h", "Jump", ""), &HashMap::new());
+    assert_eq!(files(&d), ["Hero.h:8", "Enemy.cpp:4"]);
+    assert!(d.decisive);
+}
+
+#[test]
 fn a_definition_comes_before_its_declaration_and_wins() {
     let hits = vec![
         hit("Hero.h", "AHero", "Jump", SymbolKind::Method, 8, false),
@@ -199,14 +223,14 @@ fn a_definition_comes_before_its_declaration_and_wins() {
 }
 
 #[test]
-fn a_declaration_in_an_included_header_wins_over_a_distant_definition() {
+fn a_declaration_in_an_included_header_leads_to_its_distant_definition() {
     let hits = vec![
         hit("Hero.h", "AHero", "Jump", SymbolKind::Method, 8, false),
         hit("Hero.cpp", "AHero", "Jump", SymbolKind::Method, 2, true),
     ];
     let included = HashMap::from([("Hero.h".to_string(), 2)]);
     let d = rank_definitions(hits, &query("Other.cpp", "Jump", ""), &included);
-    assert_eq!(files(&d), ["Hero.h:8", "Hero.cpp:2"]);
+    assert_eq!(files(&d), ["Hero.cpp:2", "Hero.h:8"]);
     assert!(d.decisive);
 }
 
