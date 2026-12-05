@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-ai"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "directories",
  "fennec-core",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-app"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "directories",
  "fennec-ai",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-core"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "fennec-diagnostics",
  "serde",
@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-diagnostics"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "regex",
  "serde",
@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-dotnet"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "fennec-core",
  "fennec-diagnostics",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-files"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "ignore",
  "log",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-index"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "directories",
  "fennec-core",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-mcp"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "fennec-diagnostics",
  "log",
@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-runner"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "fennec-core",
  "libc",
@@ -1177,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-settings"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "directories",
  "fennec-core",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "fennec-unreal"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "fennec-core",
  "fennec-diagnostics",
