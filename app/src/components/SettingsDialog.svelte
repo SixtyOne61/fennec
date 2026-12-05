@@ -260,9 +260,13 @@
                       <input type="number" min={f.kind.min} max={f.kind.max} value={m.values[f.key]} onchange={(e) => setModuleValue(m, f.key, Number(e.currentTarget.value))} />
                     </label>
                   {:else}
+                    {@const phKey = `modules.${m.manifest.id}.${f.key}.placeholder`}
+                    {@const placeholder = t(phKey) === phKey ? "" : t(phKey)}
+                    <!-- The model name means nothing without a server address: greyed out until one is typed. -->
+                    {@const disabled = m.manifest.id === "ai" && f.key === "custom_endpoint_model" && !String(m.values["custom_endpoint"] ?? "").trim()}
                     <label class="field">
                       <span>{label}</span>
-                      <input type="text" value={m.values[f.key]} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.value)} />
+                      <input type="text" value={m.values[f.key]} {placeholder} {disabled} onchange={(e) => setModuleValue(m, f.key, e.currentTarget.value)} />
                     </label>
                   {/if}
                 {/each}
