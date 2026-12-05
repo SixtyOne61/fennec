@@ -59,7 +59,10 @@ const theme = EditorView.theme({
   },
   // Read-only content would show the arrow; the I-beam says text can be
   // selected. Ctrl (go to definition) still turns it into a hand.
-  ".cm-content": { cursor: "text" },
+  // `user-select: text` undoes the body's `none` (app.css): without it the
+  // webview keeps no DOM selection in the code, so CodeMirror's copy handler
+  // ignores Ctrl+C even though the selection is drawn.
+  ".cm-content": { cursor: "text", userSelect: "text" },
   "&.cm-ctrl .cm-content, &.cm-ctrl .cm-line": { cursor: "pointer" },
   ".cm-cursor": { borderLeftColor: "var(--accent)" },
   ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)" },
