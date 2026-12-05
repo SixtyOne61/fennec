@@ -15,10 +15,12 @@ use tauri::{AppHandle, State, WebviewWindow};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ModuleView {
     manifest: ModuleManifest,
     enabled: bool,
     schema: Vec<SettingField>,
+    #[cfg_attr(test, ts(type = "Record<string, unknown>"))]
     values: Map<String, Value>,
 }
 
@@ -40,6 +42,7 @@ fn module_views(core: &AppCore) -> Vec<ModuleView> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Bootstrap {
     version: &'static str,
     platform: &'static str,

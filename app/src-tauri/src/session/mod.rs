@@ -79,6 +79,7 @@ pub struct Session {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OpenedProject {
     pub info: ProjectInfo,
     pub selection: Selection,

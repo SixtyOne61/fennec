@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CleanTarget {
     /// `Binaries`, `Intermediate`, `DerivedDataCache` or `Saved`.
     pub name: &'static str,

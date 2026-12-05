@@ -189,6 +189,7 @@ impl ChunkSource for ProjectSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SemanticState {
     /// No first pass completed: search offers "Prepare".
     NotPrepared,
@@ -209,6 +210,7 @@ pub enum SemanticState {
 /// What the status bar and the Search view show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SemanticStatus {
     pub state: SemanticState,
     /// A first pass completed once: updates run by themselves.
@@ -218,10 +220,12 @@ pub struct SemanticStatus {
     pub total: usize,
     /// Seconds left in the current run, once the rate is known.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub eta_seconds: Option<u64>,
     /// Chunks in the store.
     pub chunks: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub error: Option<String>,
 }
 
@@ -231,6 +235,7 @@ type OnNeedsModel = dyn Fn() + Send + Sync;
 /// A semantic search result.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SemanticHit {
     /// Relative to the project root, `/`-separated.
     pub file: String,

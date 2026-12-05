@@ -57,6 +57,7 @@ impl Wanted {
 /// One option as the settings show it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FeatureStatus {
     pub feature: Feature,
     /// Checked (and the module on).
@@ -72,6 +73,7 @@ pub struct FeatureStatus {
 /// A download in progress, over the whole run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Progress {
     /// Id of the asset being downloaded or extracted.
     pub asset: &'static str,
@@ -83,6 +85,7 @@ pub struct Progress {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InstallStatus {
     pub features: Vec<FeatureStatus>,
     pub progress: Option<Progress>,

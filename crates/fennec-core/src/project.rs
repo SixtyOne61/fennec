@@ -32,6 +32,7 @@ pub trait ProjectProvider: Send + Sync {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TargetInfo {
     pub name: String,
     /// `Editor`, `Game`, `Client`, `Server`, `Program`, or `Exe` for .NET.
@@ -40,6 +41,7 @@ pub struct TargetInfo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RunMode {
     /// Unreal editor.
     Editor,
@@ -51,6 +53,7 @@ pub enum RunMode {
 
 /// Everything the UI needs to render the toolbar for a project.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectInfo {
     pub provider: &'static str,
     pub name: String,
@@ -67,6 +70,7 @@ pub struct ProjectInfo {
 
 /// The toolbar choice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Selection {
     pub configuration: String,
     pub platform: String,
@@ -75,6 +79,7 @@ pub struct Selection {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Action {
     Build,
     Rebuild,

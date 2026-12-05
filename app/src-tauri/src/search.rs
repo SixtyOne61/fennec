@@ -31,6 +31,7 @@ impl Searches {
 /// A query as sent by the Search view.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueryArgs {
     pub pattern: String,
     pub regex: bool,

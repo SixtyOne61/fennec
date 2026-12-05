@@ -122,6 +122,7 @@ impl From<&crate::pipeline::SemanticHit> for Passage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TargetKind {
     Symbol,
     File,

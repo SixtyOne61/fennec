@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ModuleManifest {
     pub id: &'static str,
     /// i18n key prefix for the name and description (`modules.<id>.name`).
@@ -19,6 +20,7 @@ pub struct ModuleManifest {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SettingKind {
     Bool {
         default: bool,
@@ -39,12 +41,14 @@ pub enum SettingKind {
 
 /// One field of a module's settings form.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SettingField {
     pub key: &'static str,
     pub kind: SettingKind,
     /// Kept and validated but not shown in the settings form (an option
     /// whose feature is not shipped yet).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub hidden: bool,
 }
 

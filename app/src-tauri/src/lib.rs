@@ -1,5 +1,7 @@
 //! Fennec desktop app: a thin Tauri shell over the `fennec-*` crates.
 
+#[cfg(test)]
+mod bindings;
 mod cli;
 mod commands;
 mod context_menu;

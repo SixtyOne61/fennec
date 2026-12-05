@@ -78,8 +78,8 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
   };
 }
 
-/** What is saved. Search text and scroll position are not. */
-export function toSaved(l: WorkspaceLayout): Layout {
+/** What is saved (the viewer tabs come from `toSavedTabs`). Search text and scroll position are not. */
+export function toSaved(l: WorkspaceLayout): Omit<Layout, "viewerTabs" | "activeViewerTab"> {
   return {
     viewerSplit: Math.round(l.viewerSplit * 10) / 10,
     tab: l.tab,

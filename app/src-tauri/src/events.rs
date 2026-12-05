@@ -13,6 +13,7 @@ use tauri::ipc::Channel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Pane {
     Build,
     Run,
@@ -21,17 +22,21 @@ pub enum Pane {
 
 /// One console line. Short field names: there can be a lot of them.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Line {
     /// Text.
     pub t: String,
     /// Level: `v` verbose, `l` log, `d` display, `w` warning, `e` error, `f` fatal/crash,
     /// `c` command echo, `i` Fennec info.
+    #[cfg_attr(test, ts(type = r#""v" | "l" | "d" | "w" | "e" | "f" | "c" | "i""#))]
     pub l: char,
     /// Unreal log category.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub c: Option<String>,
     /// Problem id, when the line produced or repeated a problem.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub p: Option<u64>,
 }
 
@@ -65,6 +70,7 @@ impl Line {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum UiEvent {
     Lines {
         pane: Pane,
@@ -140,9 +146,11 @@ pub enum UiEvent {
 
 /// One changed path, relative to the project root with `/` separators.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FileChange {
     pub path: String,
     /// `created`, `modified` or `removed`.
+    #[cfg_attr(test, ts(type = r#""created" | "modified" | "removed""#))]
     pub kind: &'static str,
 }
 

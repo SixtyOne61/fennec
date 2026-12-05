@@ -7,6 +7,7 @@ use serde::Serialize;
 /// A user-facing option of the module that needs downloaded files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Feature {
     SemanticSearch,
     Explanations,

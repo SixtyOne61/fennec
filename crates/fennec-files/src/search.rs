@@ -125,6 +125,7 @@ impl CancelToken {
 
 /// The matches of one file, sent as soon as the file is searched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FileMatches {
     /// Relative to the project root, `/`-separated.
     pub path: String,
@@ -134,6 +135,7 @@ pub struct FileMatches {
 
 /// One line with at least one match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LineMatch {
     /// 1-based.
     pub line: u32,
@@ -152,6 +154,7 @@ pub struct LineMatch {
 /// The end of a search.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SearchSummary {
     /// Files with at least one reported match.
     pub files: usize,

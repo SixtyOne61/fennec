@@ -9,7 +9,10 @@ use crate::mask::mask;
 use std::cell::RefCell;
 use tree_sitter::{Node, Parser};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Serialized (to the window) as [`SymbolKind::as_str`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SymbolKind {
     Class,
     Struct,

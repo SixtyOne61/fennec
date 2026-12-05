@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use tauri::{State, WebviewWindow};
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FileContent {
     content: String,
     truncated: bool,
@@ -42,6 +43,7 @@ pub fn index_status(
 /// project root, `/`-separated; `column` is 0-based.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct IndexSymbol {
     /// Relative to the project root, or to the engine root when `engine`.
     path: String,
@@ -49,7 +51,7 @@ pub struct IndexSymbol {
     absolute: String,
     name: String,
     qualified_name: String,
-    kind: &'static str,
+    kind: fennec_index::SymbolKind,
     container: String,
     line: u32,
     column: u32,
@@ -73,7 +75,7 @@ impl IndexSymbol {
             path: h.file,
             name: h.symbol.name,
             qualified_name: h.symbol.qualified_name,
-            kind: h.symbol.kind.as_str(),
+            kind: h.symbol.kind,
             container: h.symbol.container,
             line: h.symbol.line,
             column: h.symbol.column,
@@ -85,6 +87,7 @@ impl IndexSymbol {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct IndexDefinitions {
     candidates: Vec<IndexSymbol>,
     /// Jump to the first one without asking.
@@ -120,6 +123,7 @@ pub async fn index_definitions(
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LocalDeclaration {
     line: u32,
     column: u32,
@@ -171,6 +175,7 @@ pub async fn index_resolve_include(
 /// A line of the project that includes a file.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct IncludeView {
     /// Relative to the project root, `/`-separated.
     path: String,
@@ -220,6 +225,7 @@ pub async fn index_who_includes(
 /// A Ctrl+T result.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct IndexSymbolMatch {
     symbol: IndexSymbol,
     /// Matched character positions in the qualified name.
@@ -273,10 +279,11 @@ pub fn index_symbols_close(window: WebviewWindow, core: Core, sessions: State<Se
 /// A row of a file outline.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OutlineView {
     /// Name with the scopes shown by indentation left out.
     label: String,
-    kind: &'static str,
+    kind: fennec_index::SymbolKind,
     line: u32,
     column: u32,
     depth: u32,
@@ -300,7 +307,7 @@ pub async fn index_outline(
             .into_iter()
             .map(|e| OutlineView {
                 label: e.label,
-                kind: e.symbol.kind.as_str(),
+                kind: e.symbol.kind,
                 line: e.symbol.line,
                 column: e.symbol.column,
                 depth: e.depth,
@@ -322,6 +329,7 @@ pub fn index_rebuild(window: WebviewWindow, core: Core, sessions: State<Sessions
 
 /// A Ctrl+P result.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FuzzyResult {
     /// Relative to the project root, `/`-separated.
     path: String,
@@ -388,6 +396,7 @@ pub fn record_recent_file(
 /// One entry of a folder listed for the tree.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TreeEntry {
     name: String,
     is_dir: bool,

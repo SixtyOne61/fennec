@@ -45,6 +45,15 @@ winreg.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+ts-rs.workspace = true
+# Their IPC types derive `ts_rs::TS` (bindings test, see `src/bindings.rs`).
+fennec-core = { workspace = true, features = ["ts"] }
+fennec-diagnostics = { workspace = true, features = ["ts"] }
+fennec-settings = { workspace = true, features = ["ts"] }
+fennec-files = { workspace = true, features = ["ts"] }
+fennec-index = { workspace = true, features = ["ts"] }
+fennec-ai = { workspace = true, features = ["ts"] }
+fennec-unreal = { workspace = true, features = ["ts"] }
 
 [lints]
 workspace = true

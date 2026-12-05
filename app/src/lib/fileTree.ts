@@ -4,21 +4,13 @@
 // them. Paths are relative to the project root, `/`-separated, "" = root.
 // No Svelte here: `files.svelte.ts` drives it and bumps a version counter.
 
-/** One entry of a listed folder (`files_list_folder`). */
-export interface TreeEntry {
-  name: string;
-  isDir: boolean;
-  /** Excluded (ignore files, default or user globs): dimmed, never searched. */
-  excluded: boolean;
-  /** OneDrive placeholder not stored locally: never read it implicitly. */
-  cloudOnly: boolean;
-}
+import type { FileChange } from "./bindings/FileChange";
+import type { TreeEntry } from "./bindings/TreeEntry";
 
-/** A change reported by the watcher (`filesChanged` event). */
-export interface FileChange {
-  path: string;
-  kind: "created" | "modified" | "removed";
-}
+/** One entry of a listed folder (`files_list_folder`), generated from Rust. */
+export type { TreeEntry } from "./bindings/TreeEntry";
+/** A change reported by the watcher (`filesChanged` event), generated from Rust. */
+export type { FileChange } from "./bindings/FileChange";
 
 /** One visible row of the tree. */
 export interface TreeRow extends TreeEntry {

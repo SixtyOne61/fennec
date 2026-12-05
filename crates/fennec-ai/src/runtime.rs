@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 /// What a server is for: its flags and its name in logs and key files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Role {
     Embeddings,
     /// The explanation model (3b).
@@ -158,6 +159,7 @@ impl ServerOptions {
 /// State of a server as the status bar shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ServerState {
     Stopped,
     Loading,

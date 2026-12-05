@@ -15,6 +15,7 @@ use std::path::PathBuf;
 /// How bad a problem is. Ordered: `Info < Warning < Error < Crash`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Severity {
     Info,
     Warning,
@@ -26,6 +27,7 @@ pub enum Severity {
 /// Where a problem came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ProblemSource {
     Build,
     Editor,
@@ -46,6 +48,7 @@ pub enum DiagnosticFormat {
 
 /// A position in a source file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Location {
     pub file: PathBuf,
     pub line: u32,
@@ -54,6 +57,7 @@ pub struct Location {
 
 /// A single error, warning or crash, before deduplication.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Diagnostic {
     pub severity: Severity,
     /// Compiler code (`C2065`, `CS0103`, `LNK2019`) when present.

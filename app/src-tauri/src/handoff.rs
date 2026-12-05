@@ -169,6 +169,7 @@ fn absolute_file(root: &Path, engine_root: Option<&Path>, rel: &str) -> Option<P
 
 /// Where an error is (its problem's location), for `{file}` and `{line}`.
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ErrorLocation {
     pub file: PathBuf,
     pub line: u32,
@@ -284,6 +285,7 @@ pub fn agent_context(
 /// What was opened, for the toast.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Handoff {
     /// The agent's program, by file name.
     pub agent: String,

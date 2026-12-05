@@ -99,6 +99,7 @@ pub fn semantic_cancel(window: WebviewWindow, core: Core, sessions: State<Sessio
 /// What to explain, as the window sends it.
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum ExplainTarget {
     /// The definition at `line` of `file` (cursor or outline). `file`, here
     /// and below: relative to the project, or `Engine/...` for an engine
@@ -132,6 +133,7 @@ pub enum ExplainTarget {
 /// `id` is the one the window gave: events of an older request are ignored.
 #[derive(Serialize, Clone)]
 #[serde(tag = "event", rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum ExplainEvent {
     /// The context is built and the model is being asked.
     #[serde(rename_all = "camelCase")]
@@ -161,6 +163,12 @@ pub enum ExplainEvent {
     /// `noContext` (nothing to explain there), `invalidEndpoint`, `failed`.
     Error {
         id: u64,
+        #[cfg_attr(
+            test,
+            ts(
+                type = r#""explanationsOff" | "notInstalled" | "noContext" | "invalidEndpoint" | "failed""#
+            )
+        )]
         code: &'static str,
         message: String,
     },

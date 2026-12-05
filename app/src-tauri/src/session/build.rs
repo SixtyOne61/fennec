@@ -22,6 +22,7 @@ use std::time::Duration;
 /// What `build` / `play` did, so the UI can follow up.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Outcome {
     Started,
     /// Live Coding was triggered in the running editor instead of a build.

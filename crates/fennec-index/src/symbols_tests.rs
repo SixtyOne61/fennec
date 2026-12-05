@@ -470,3 +470,26 @@ fn a_symbol_knows_where_its_declaration_ends() {
         .collect();
     assert_eq!(defs, [(17, 20)]);
 }
+
+#[test]
+fn a_kind_is_sent_to_the_window_under_its_stored_name() {
+    for name in [
+        "class",
+        "struct",
+        "union",
+        "enum",
+        "enum_value",
+        "namespace",
+        "function",
+        "method",
+        "field",
+        "interface",
+        "property",
+        "typedef",
+        "macro",
+    ] {
+        let kind = SymbolKind::parse(name).unwrap();
+        assert_eq!(kind.as_str(), name);
+        assert_eq!(serde_json::to_value(kind).unwrap(), name);
+    }
+}

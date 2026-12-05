@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 /// A deduplicated problem: one row in the Problems panel.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Problem {
     pub id: u64,
     pub source: ProblemSource,

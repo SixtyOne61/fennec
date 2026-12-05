@@ -18,6 +18,7 @@ pub struct Target {
 
 /// A file to show in the viewer once the project is open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Goto {
     pub path: PathBuf,
     pub line: Option<u32>,

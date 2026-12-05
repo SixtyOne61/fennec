@@ -243,6 +243,7 @@ fn new_ai_installer() -> fennec_ai::Installer {
 pub const AI_RUNTIME_EVENT: &str = "ai-runtime";
 
 #[derive(serde::Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AiRuntimeEvent {
     role: fennec_ai::Role,
     #[serde(flatten)]

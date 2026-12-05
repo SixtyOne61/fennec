@@ -30,6 +30,7 @@ pub enum SettingsError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct General {
     /// `auto` (OS language), `en` or `fr`.
     pub language: String,
@@ -64,6 +65,7 @@ impl Default for General {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExternalAgent {
     pub preset: AgentPreset,
     /// For `custom`: a command template with `{contextFile}`, `{root}`,
@@ -73,6 +75,7 @@ pub struct ExternalAgent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExternalEditor {
     pub preset: EditorPreset,
     /// For `custom`: a command line with `{file}`, `{line}` and `{column}`.
@@ -90,6 +93,7 @@ impl Default for ExternalEditor {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Notifications {
     /// Toast on the first error of a session.
     pub toast: bool,
@@ -113,6 +117,7 @@ impl Default for Notifications {
 /// Globs use `.gitignore` syntax relative to the project root.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Files {
     /// Extra excludes on top of ignore files and the default folders:
     /// dimmed in the tree, left out of every search.
@@ -134,6 +139,7 @@ impl Default for Files {
 /// Everything in `settings.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Settings {
     pub general: General,
     pub notifications: Notifications,
@@ -141,6 +147,7 @@ pub struct Settings {
     /// Action id -> key combo, e.g. `build = "Ctrl+Shift+B"`.
     pub keybindings: BTreeMap<String, String>,
     /// `[modules.<id>]`: `enabled` plus the module's own settings.
+    #[cfg_attr(feature = "ts", ts(type = "Record<string, Record<string, unknown>>"))]
     pub modules: BTreeMap<String, Map<String, Value>>,
 }
 
@@ -241,6 +248,7 @@ pub struct Store {
 const MAX_RECENT: usize = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RecentProject {
     pub path: PathBuf,
     pub name: String,
@@ -273,6 +281,7 @@ pub struct ProjectState {
 /// anything missing or invalid falls back to its default there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Layout {
     /// Height of the file viewer, in % of the main area.
     pub viewer_split: Option<f32>,
@@ -306,6 +315,7 @@ pub struct Layout {
 /// One file viewer tab remembered per project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ViewerTab {
     pub path: PathBuf,
     /// Line last navigated to (1-based).

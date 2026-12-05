@@ -87,6 +87,7 @@ fn apply(
 /// For the Settings help text.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct McpInfo {
     /// The command registering Fennec in Claude Code.
     command: String,

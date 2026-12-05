@@ -14,6 +14,7 @@ use std::path::Path;
 /// hand-off button.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum AgentPreset {
     #[default]
     None,

@@ -109,6 +109,7 @@ impl Default for IndexOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum IndexState {
     /// Scanning or parsing.
     Indexing,
@@ -119,6 +120,7 @@ pub enum IndexState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct IndexStatus {
     pub state: IndexState,
     /// Files parsed in the current run, out of `total`.
@@ -129,6 +131,7 @@ pub struct IndexStatus {
     pub symbols: usize,
     /// The engine headers, while they are attached to this index.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub engine: Option<Box<IndexStatus>>,
 }
 
