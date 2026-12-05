@@ -1,6 +1,6 @@
 # 3a measures and documentation
 
-Status: ready-for-human
+Status: done
 Type: task
 Blocked by: 07
 
@@ -29,3 +29,7 @@ Agent part done on 2026-12-04; two measures are left to the author (below).
 - **First pass with the Unreal editor open**: `./scripts/measure-perf.ps1 -Semantic -SemanticProject <Powerz>` with the editor open on Powerz, then add the row to `docs/performance.md`.
 - **Whole-app idle RAM with AI on and the model unloaded** (target < 250 MB): turn the `ai` module on (it downloads the model, about 350 MB), open Powerz, let the model unload (5 min idle, or `idle_unload_minutes` lower), then `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <Powerz> -IdleSeconds 15`. Not done by the agent: it needs the author's settings changed and the model installed in their `%LOCALAPPDATA%`. The component measure (about 20 MB kept by the pipeline) suggests about 190 MB against the 172 MB reading of v0.5.1.
 - Then v0.7 with the `release` skill after daily validation.
+
+## Closed
+
+2026-12-05: the whole-app idle RAM was measured in phase 3 ticket 13 (105.2 MB). The first pass with the Unreal editor open moves to phase 4 ticket 14.

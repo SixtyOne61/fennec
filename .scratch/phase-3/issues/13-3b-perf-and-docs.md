@@ -1,6 +1,6 @@
 # 3b measures and documentation
 
-Status: ready-for-human
+Status: done
 Type: task
 Blocked by: 12
 
@@ -32,3 +32,7 @@ Done on 2026-12-04; only the release is left to the author (below).
 ## Comments
 
 2026-12-04, triage: ready once 12 is resolved. Added the script work, which 08 showed is part of the ticket, and the author-only editor-open measures.
+
+## Closed
+
+2026-12-05: closed by the author; the release follows with the phase 4 work.
