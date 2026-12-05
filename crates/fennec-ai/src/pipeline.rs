@@ -315,6 +315,11 @@ impl Queue {
     fn is_empty(&self) -> bool {
         !self.rebuild && !self.prepare && !self.sync && self.files.is_empty()
     }
+
+    /// Asked by the user: runs even when updates are held.
+    fn is_asked(&self) -> bool {
+        self.rebuild || self.prepare
+    }
 }
 
 struct Shared {
@@ -324,6 +329,9 @@ struct Shared {
     wake: Condvar,
     paused: AtomicBool,
     cancel: AtomicBool,
+    /// Stopped by the user: the updates the watcher asks for are kept in
+    /// the queue but wait for the next "Prepare" or "Rebuild".
+    held: AtomicBool,
     closed: AtomicBool,
     status: Mutex<SemanticStatus>,
     on_status: Box<OnStatus>,
@@ -386,6 +394,7 @@ impl EmbeddingPipeline {
             wake: Condvar::new(),
             paused: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            held: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             status: Mutex::new(status),
             on_status: Box::new(on_status),
@@ -478,10 +487,14 @@ impl EmbeddingPipeline {
         });
     }
 
-    /// Stops after the current batch; what is done is kept.
+    /// Stops after the current batch; what is done is kept. The updates
+    /// that follow (files changed, rescans) wait for the next
+    /// [`EmbeddingPipeline::prepare`] or [`EmbeddingPipeline::rebuild`]:
+    /// otherwise the first change would start them again at once.
     pub fn cancel(&self) {
         let mut q = lock(&self.shared.queue);
         *q = Queue::default();
+        self.shared.held.store(true, Ordering::SeqCst);
         self.shared.cancel.store(true, Ordering::SeqCst);
         drop(q);
         self.shared.wake.notify_all();
@@ -669,7 +682,10 @@ impl Worker {
             if self.shared.closed.load(Ordering::SeqCst) {
                 return None;
             }
-            if !q.is_empty() {
+            if q.is_asked() {
+                self.shared.held.store(false, Ordering::SeqCst);
+            }
+            if !q.is_empty() && !self.shared.held.load(Ordering::SeqCst) {
                 // Under the queue lock: a cancel after this point stops the
                 // job, one before it emptied the queue.
                 self.shared.cancel.store(false, Ordering::SeqCst);

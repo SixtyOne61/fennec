@@ -415,6 +415,35 @@ fn it_waits_for_the_index() {
 }
 
 #[test]
+fn a_cancelled_update_waits_for_prepare_before_running_again() {
+    let fx = Fixture::new(FakeSource::with(&[("A.cpp", 3)]), FakeEmbedder::new());
+    {
+        let p = fx.start();
+        p.prepare();
+        wait_state(&p, SemanticState::Ready);
+    }
+    // Opened while the index works: the update waits for it.
+    fx.source.busy.store(true, Ordering::SeqCst);
+    fx.source.set("A.cpp", vec![chunk("A.cpp", "N", 1, 0)]);
+    let p = fx.start();
+    wait_state(&p, SemanticState::Waiting);
+
+    p.cancel();
+    wait_state(&p, SemanticState::Ready);
+    // The watcher keeps reporting changes and the index finishes.
+    p.files_changed(["A.cpp".to_string()]);
+    p.sync();
+    fx.source.busy.store(false, Ordering::SeqCst);
+    stays("held after the cancel", || {
+        p.status().state == SemanticState::Ready && fx.embedder.embedded() == 3
+    });
+
+    p.prepare();
+    eventually("resumed", || fx.embedder.embedded() == 4);
+    wait_state(&p, SemanticState::Ready);
+}
+
+#[test]
 fn a_build_pauses_between_batches_and_resumes() {
     let fx = Fixture::new(
         FakeSource::with(&[("A.cpp", BATCH * 4)]),
