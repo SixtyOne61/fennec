@@ -299,6 +299,18 @@ export function viewerCursor(): ViewerCursor | null {
   return viewerCursorSource();
 }
 
+let viewerFindHandler: (() => boolean) | null = null;
+
+/** The file viewer's find bar, opened by Ctrl+F when the code is not focused. */
+export function setViewerFind(handler: (() => boolean) | null) {
+  viewerFindHandler = handler;
+}
+
+/** Opens the viewer's find bar; false when no file is shown. */
+export function openViewerFind(): boolean {
+  return viewerFindHandler?.() ?? false;
+}
+
 /** Where the user is: the active tab, at the line the viewer shows if known. */
 function here(): Location | null {
   const tab = activeTab(app.viewerTabs);

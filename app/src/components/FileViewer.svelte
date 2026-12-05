@@ -17,6 +17,7 @@
     closeViewerTab,
     closeViewerTabsToRight,
     setViewerCursor,
+    setViewerFind,
     setViewerPosition,
     showError,
     toggleViewerPin,
@@ -109,6 +110,17 @@
       return { path: loadedPath, line: line.number, lineText: line.text, column: head - line.from, selection: selection(view) };
     });
     return () => setViewerCursor(null);
+  });
+
+  // Ctrl+F before clicking in the code: App.svelte asks for the find bar here.
+  $effect(() => {
+    setViewerFind(() => {
+      if (!view) return false;
+      const v = view;
+      void import("../lib/codemirror").then((cm) => cm.openFind(v));
+      return true;
+    });
+    return () => setViewerFind(null);
   });
 
   /**

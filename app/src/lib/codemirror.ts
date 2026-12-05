@@ -115,6 +115,14 @@ const toggleFind = Prec.high(
   ]),
 );
 
+/**
+ * Ctrl+F pressed outside the code (the viewer not focused yet): opens the
+ * find bar, or focuses its field when it is already open.
+ */
+export function openFind(view: EditorView) {
+  openSearchPanel(view);
+}
+
 function selectMatch(view: EditorView, from: number, to: number) {
   view.dispatch({ selection: EditorSelection.single(from, to), effects: EditorView.scrollIntoView(from, { y: "center" }) });
 }

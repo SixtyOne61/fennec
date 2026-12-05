@@ -18,7 +18,7 @@
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
   import { actionFor, isTextField, typesAltGrCharacter } from "./lib/keys";
-  import { app, applyBootstrap, handleBatch, moduleEnabled, showError } from "./lib/state.svelte";
+  import { app, applyBootstrap, handleBatch, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
   $effect(() => {
@@ -52,6 +52,14 @@
     if (action) {
       e.preventDefault();
       runCommand(action);
+      return;
+    }
+    // Ctrl+F outside the code (CodeMirror handles it, and prevents the default,
+    // when the code or its find bar has the focus): the viewer's find bar, never
+    // the webview's own find-in-page bar.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && !e.defaultPrevented) {
+      e.preventDefault();
+      openViewerFind();
     }
   }
 
