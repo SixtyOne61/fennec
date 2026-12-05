@@ -3,6 +3,7 @@
 // actions talk to Rust (`index_*` commands) and are imported only when the
 // `index` module is on and the user navigates.
 import { identifierAt, includeAt, isCSharp } from "./codeText";
+import { definitionTarget } from "./definitionTarget";
 import { toAbsolute } from "./fileTree";
 import { t } from "./i18n.svelte";
 import { api, type IndexSymbol } from "./ipc";
@@ -18,8 +19,8 @@ function open(c: IndexSymbol) {
  * Go to the definition of what is at `column` of `lineText` (line `line`,
  * from 1) in the file `path` (absolute): an `#include` opens its file, a
  * local variable or parameter jumps to its declaration, any other identifier
- * jumps to its best definition in the index, or shows the candidates when it
- * cannot choose.
+ * jumps to its best definition in the index (from a definition, to its
+ * declaration), or shows the candidates when it cannot choose.
  */
 export async function goToDefinition(path: string, line: number, lineText: string, column: number) {
   const include = isCSharp(path) ? null : includeAt(lineText);
@@ -46,8 +47,9 @@ export async function goToDefinition(path: string, line: number, lineText: strin
     toast({ severity: "info", title: t("codeNav.notFound", { name: id.name }), message: "" });
     return;
   }
-  if (found.decisive) open(found.candidates[0]);
-  else app.definitionPicker = { name: id.name, candidates: found.candidates };
+  const target = definitionTarget(found, path, line);
+  if (target.kind === "jump") open(target.symbol);
+  else app.definitionPicker = { name: id.name, candidates: target.candidates };
 }
 
 /** F12: go to the definition of what the cursor is on in the viewer. */
