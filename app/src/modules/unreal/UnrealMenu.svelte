@@ -2,6 +2,7 @@
   // Unreal module tools, loaded only for Unreal projects.
   import Icon from "../../components/Icon.svelte";
   import { t } from "../../lib/i18n.svelte";
+  import { liveCoding } from "../../lib/actions.svelte";
   import { api } from "../../lib/ipc";
   import { app, showError } from "../../lib/state.svelte";
 
@@ -19,8 +20,14 @@
 
 <div class="unreal">
   {#if app.editor.running}
-    <button class="btn" title={t("unreal.liveCoding")} onclick={() => run(api.unreal.liveCoding)}>
-      <Icon name="refresh" />Live Coding
+    <button
+      class="btn"
+      title={app.liveCoding ? t("unreal.liveCodingCompiling") : t("unreal.liveCoding")}
+      disabled={app.liveCoding}
+      aria-busy={app.liveCoding}
+      onclick={liveCoding}
+    >
+      {#if app.liveCoding}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="refresh" />{/if}Live Coding
     </button>
   {/if}
   <div class="wrap">
@@ -45,6 +52,26 @@
   }
   .wrap {
     position: relative;
+  }
+  .spinner {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin: 0 3px;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 3s;
+    }
   }
   .menu {
     position: absolute;

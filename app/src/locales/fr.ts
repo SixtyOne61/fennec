@@ -130,6 +130,7 @@ export const fr: Record<Key, string> = {
   "ask.liveCoding.yes": "Live Coding",
   "ask.liveCoding.no": "Annuler",
   "unreal.liveCoding": "Compilation Live Coding",
+  "unreal.liveCodingCompiling": "Compilation Live Coding en cours…",
   "unreal.liveCodingNoEditor": "Live Coding a besoin d'un éditeur lancé.",
   "unreal.focusEditor": "Afficher l'éditeur",
   "unreal.regenerate": "Regénérer les fichiers de projet",

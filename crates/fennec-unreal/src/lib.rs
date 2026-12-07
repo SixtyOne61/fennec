@@ -4,13 +4,14 @@ pub mod clean;
 pub mod config;
 pub mod editor_process;
 pub mod engine;
+pub mod live_coding;
 pub mod log_tail;
 pub mod project;
 pub mod remote;
 mod window;
 
 pub use project::{LaunchOptions, UnrealProject, UnrealProvider};
-pub use window::focus_process_window;
+pub use window::{focus_process_window, minimize_live_coding_console};
 
 use fennec_core::{Module, ModuleManifest, ProjectProvider, SettingField, SettingKind};
 use std::sync::Arc;

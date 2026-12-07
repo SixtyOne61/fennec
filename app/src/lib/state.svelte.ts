@@ -104,6 +104,8 @@ export const app = $state({
   /** Play was clicked and its command has not answered yet. */
   launching: false,
   editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
+  /** A Live Coding compile runs in the editor (whoever started it). */
+  liveCoding: false,
 
   tab: "build" as Tab,
   /** Layout remembered per project (with `tab`), see `persistLayout`. */
@@ -511,6 +513,9 @@ export function handleBatch(events: UiEvent[]) {
       case "editorSession":
         app.editor = { running: e.running, external: e.external, connected: e.connected, discoveryError: e.discoveryError };
         break;
+      case "liveCoding":
+        app.liveCoding = e.compiling;
+        break;
       case "alert":
         onAlert(e);
         break;
@@ -613,6 +618,7 @@ export function resetProject() {
   app.index = null;
   app.semantic = null;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
+  app.liveCoding = false;
   app.build = { running: false, label: "" };
   app.run = { running: false };
   for (const c of Object.values(consoles)) c.clear();

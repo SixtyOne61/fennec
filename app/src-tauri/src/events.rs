@@ -101,6 +101,10 @@ pub enum UiEvent {
         /// Why editor discovery is unavailable (e.g. UDP port in use).
         discovery_error: Option<String>,
     },
+    /// A Live Coding compile started or ended in the editor.
+    LiveCoding {
+        compiling: bool,
+    },
     /// A new problem worth an alert (toast / OS notification).
     #[serde(rename_all = "camelCase")]
     Alert {

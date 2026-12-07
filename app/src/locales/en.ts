@@ -128,6 +128,7 @@ export const en = {
   "ask.liveCoding.yes": "Live Coding",
   "ask.liveCoding.no": "Cancel",
   "unreal.liveCoding": "Live Coding compile",
+  "unreal.liveCodingCompiling": "Live Coding compile in progress…",
   "unreal.liveCodingNoEditor": "Live Coding needs a running editor.",
   "unreal.focusEditor": "Bring editor to front",
   "unreal.regenerate": "Regenerate project files",

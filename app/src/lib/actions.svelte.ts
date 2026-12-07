@@ -180,6 +180,8 @@ export function liveCoding() {
     toast({ severity: "info", title: t("unreal.liveCodingNoEditor"), message: "" });
     return;
   }
+  // A second request would be ignored by the editor anyway.
+  if (app.liveCoding) return;
   void api.unreal.liveCoding().catch(showError);
 }
 

@@ -14,9 +14,18 @@ pub fn unreal_open_asset(
     session(&window, &core, &sessions).open_asset(&asset)
 }
 
+/// Off the main thread: the editor may take seconds to answer (it starts the
+/// Live Coding console first), the window would freeze meanwhile.
 #[tauri::command]
-pub fn unreal_live_coding(window: WebviewWindow, core: Core, sessions: State<Sessions>) -> Outcome {
-    session(&window, &core, &sessions).live_coding()
+pub async fn unreal_live_coding(
+    window: WebviewWindow,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
+) -> Result<Outcome, String> {
+    let s = session(&window, &core, &sessions);
+    tauri::async_runtime::spawn_blocking(move || s.live_coding())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

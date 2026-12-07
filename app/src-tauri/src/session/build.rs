@@ -10,6 +10,7 @@ use fennec_diagnostics::{
 };
 use fennec_runner::{ProcessEvent, ProcessHandle, Stream};
 use fennec_unreal::editor_process::editor_running;
+use fennec_unreal::live_coding::parse_live_coding_line;
 use fennec_unreal::log_tail::{TailEvent, spawn_tail};
 use fennec_unreal::{UnrealProject, settings as ue};
 use serde::Serialize;
@@ -42,6 +43,11 @@ pub(super) struct BuildPart {
     /// Whether an editor of the project runs, kept by the editor monitor; the
     /// log tails poll faster while it is set.
     editor_running: Arc<AtomicBool>,
+    /// Held by `build` and `play` from start to end: they run off the main
+    /// thread, two clicks must not both start a build.
+    starting: Mutex<()>,
+    /// The Live Coding compile under way, if any (see `unreal.rs`).
+    pub(super) live_coding: Mutex<super::unreal::LiveCodingState>,
 }
 
 #[derive(Default)]
@@ -108,6 +114,7 @@ impl Session {
         }
         s.run = None;
         s.pending_play = None;
+        *self.build.live_coding.lock().expect("live coding") = Default::default();
         s.alerted.clear();
     }
 
@@ -231,6 +238,7 @@ impl Session {
         action: Action,
         strategy: Option<&str>,
     ) -> Result<Outcome, String> {
+        let _starting = self.build.starting.lock().expect("starting");
         let project = self.project().ok_or("no project")?;
         if self.build_running() {
             return Err("a build is already running".into());
@@ -375,6 +383,7 @@ impl Session {
 
     /// Play (F5): build then launch; `build_first = false` for Ctrl+F5.
     pub fn play(self: &Arc<Self>, build_first: bool) -> Result<Outcome, String> {
+        let _starting = self.build.starting.lock().expect("starting");
         let project = self.project().ok_or("no project")?;
         let mode = self.run_mode().ok_or("this project cannot be run")?;
         if self.build.st().pending_play.is_some() {
@@ -598,6 +607,13 @@ impl Session {
                         let mut out = Vec::with_capacity(lines.len());
                         let mut p = parser.lock().expect("parser");
                         for raw in lines {
+                            // Not in a replayed backlog: those compiles are over.
+                            if alert
+                                && source == ProblemSource::Editor
+                                && let Some(step) = parse_live_coding_line(&raw)
+                            {
+                                me.on_live_coding_step(step);
+                            }
                             let ev = p.feed(&raw);
                             let mut line = Line::new(raw, level_of(ev.entry.verbosity));
                             line.c = ev.entry.category;
@@ -648,6 +664,7 @@ impl Session {
                 };
                 let running = editor_running(&uproject, &log).unwrap_or(connected);
                 me.build.editor_running.store(running, Ordering::Relaxed);
+                me.check_live_coding(running);
                 let ours = me.run_running();
                 let now = (running, running && !ours, connected, discovery_error);
                 if last.as_ref() != Some(&now) {

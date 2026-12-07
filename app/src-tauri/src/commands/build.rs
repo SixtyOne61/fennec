@@ -17,25 +17,35 @@ pub fn set_selection(
     session(&window, &core, &sessions).set_selection(selection, run_mode);
 }
 
+/// Off the main thread, like `play`: with the editor open it may ask it for
+/// a Live Coding compile, which can take seconds to answer.
 #[tauri::command]
-pub fn build(
+pub async fn build(
     window: WebviewWindow,
-    core: Core,
-    sessions: State<Sessions>,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
     action: Action,
     strategy: Option<String>,
 ) -> Result<Outcome, String> {
-    session(&window, &core, &sessions).build(action, strategy.as_deref())
+    let s = session(&window, &core, &sessions);
+    tauri::async_runtime::spawn_blocking(move || s.build(action, strategy.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
+/// Off the main thread: with the editor open it asks it for a Live Coding
+/// compile and for its window, over the network.
 #[tauri::command]
-pub fn play(
+pub async fn play(
     window: WebviewWindow,
-    core: Core,
-    sessions: State<Sessions>,
+    core: Core<'_>,
+    sessions: State<'_, Sessions>,
     build_first: bool,
 ) -> Result<Outcome, String> {
-    session(&window, &core, &sessions).play(build_first)
+    let s = session(&window, &core, &sessions);
+    tauri::async_runtime::spawn_blocking(move || s.play(build_first))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
