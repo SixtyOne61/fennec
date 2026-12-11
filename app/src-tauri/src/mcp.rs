@@ -120,7 +120,7 @@ impl Rings {
         match pane {
             Pane::Build => Some(&mut self.build),
             Pane::Run => Some(&mut self.run),
-            Pane::Editor => None,
+            Pane::Editor | Pane::Debug => None,
         }
     }
 }

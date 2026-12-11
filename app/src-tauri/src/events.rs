@@ -18,6 +18,8 @@ pub enum Pane {
     Build,
     Run,
     Editor,
+    /// Output of a debug session (module `debug`).
+    Debug,
 }
 
 /// One console line. Short field names: there can be a lot of them.
@@ -139,6 +141,51 @@ pub enum UiEvent {
     /// or no project is open.
     SemanticStatus {
         status: Option<fennec_ai::SemanticStatus>,
+    },
+    /// The debug session changed phase (module `debug`). `attached`: Stop
+    /// detaches instead of killing.
+    DebugState {
+        phase: crate::session::DebugPhase,
+        attached: bool,
+    },
+    /// The debuggee stopped: `reason` is `breakpoint`, `step`, `pause` or
+    /// `exception` (with a `description`: `Debug break`, `Access violation
+    /// (0xC0000005)`...). Sent once the stack is read: `location` is the
+    /// first frame with a source file on this machine, if any; `stack` the
+    /// first page of the call stack. `stop` counts the stops of the window
+    /// (`debug_stack` asks for more frames of this one).
+    #[serde(rename_all = "camelCase")]
+    DebugStopped {
+        stop: u64,
+        thread_id: i64,
+        reason: String,
+        description: Option<String>,
+        text: Option<String>,
+        location: Option<crate::session::DebugLocation>,
+        stack: Option<crate::session::DebugStack>,
+    },
+    /// The breakpoints of a file changed (set, bound, unbound).
+    DebugBreakpoints {
+        file: crate::session::DebugFileBreakpoints,
+    },
+    /// The debug session ended: the debuggee's exit code when it exited,
+    /// `detached` for an attached process, `error` when the session failed
+    /// (the debug host died or did not start).
+    #[serde(rename_all = "camelCase")]
+    DebugEnded {
+        exit_code: Option<i64>,
+        detached: bool,
+        error: Option<String>,
+        /// The error is a denied attach (an elevated process, another
+        /// user's): Fennec must run as administrator.
+        access_denied: bool,
+    },
+    /// Debug is launching an editor whose engine has no PDB files: shown
+    /// once per project; `engine` names the engine build for "Don't show
+    /// again for this engine".
+    DebugSymbolsMissing {
+        engine: String,
+        kind: crate::session::DebugEngineKind,
     },
     /// Something the user should know or act on (`key` is an i18n key).
     Notice {

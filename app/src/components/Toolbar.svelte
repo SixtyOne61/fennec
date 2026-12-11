@@ -1,15 +1,24 @@
 <script lang="ts">
-  import { build, canRun, closeProject, play, stop, toggleSidebar } from "../lib/actions.svelte";
+  import { build, canAttach, canDebug, canRun, closeProject, debugPlay, debugging, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { app } from "../lib/state.svelte";
+  import { app, moduleEnabled } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
   import SelectionPicker from "./SelectionPicker.svelte";
 
   const info = $derived(app.project?.info);
   const isUnreal = $derived(info?.provider === "unreal");
+  /** Module `debug`: the Debug button beside Play. */
+  const showDebug = $derived(isUnreal && moduleEnabled("debug"));
   const UnrealMenu = $derived(isUnreal ? import("../modules/unreal/UnrealMenu.svelte") : null);
+  /** Module `debug`: Continue, Pause and the steps while a session exists. */
+  /** Depends on "a session exists" only: a new import per phase would re-render (flicker). */
+  const inSession = $derived(debugging());
+  const DebugControls = $derived(inSession ? import("../modules/debug/DebugControls.svelte") : null);
   let buildMenu = $state(false);
   let playMenu = $state(false);
+  let debugMenu = $state(false);
+  /** An attached session: Stop detaches, the process keeps running. */
+  const detach = $derived(app.debugAttached && !app.build.running && !app.run.running);
 
   function key(action: string) {
     const k = app.keybindings[action];
@@ -57,11 +66,14 @@
         <button class="btn primary" disabled>
           <span class="spinner" aria-hidden="true"></span>{t("toolbar.launching")}
         </button>
-      {:else if app.build.running || app.run.running}
+      {:else if app.build.running || app.run.running || debugging()}
         <!-- Stop takes Play's place while something Fennec started runs. -->
-        <button class="btn primary stop" onclick={stop} title={t("toolbar.stop") + key("stop")}>
-          <Icon name="stop" />{app.build.running ? t("toolbar.stopBuild") : t("toolbar.stop")}
+        <button class="btn primary stop" disabled={app.debugPhase === "ending"} onclick={stop} title={(detach ? t("toolbar.detachTitle") : t("toolbar.stop")) + key("stop")}>
+          <Icon name="stop" />{app.build.running ? t("toolbar.stopBuild") : detach ? t("toolbar.detach") : t("toolbar.stop")}
         </button>
+        {#if DebugControls}
+          {#await DebugControls then m}<m.default />{/await}
+        {/if}
       {:else}
         <div class="split play">
           <button class="btn primary" disabled={!canRun()} onclick={() => play(true)} title={t("toolbar.play") + key("play")}>
@@ -78,6 +90,23 @@
             </div>
           {/if}
         </div>
+        {#if showDebug}
+          <div class="split debug-split">
+            <button class="btn debug" disabled={!canDebug()} onclick={debugPlay} title={t("toolbar.debugTitle") + key("debug")}>
+              <Icon name="bug" />{t("toolbar.debug")}
+            </button>
+            <button class="btn icon caret" disabled={!canAttach()} aria-label={t("toolbar.debugMore")} aria-expanded={debugMenu} onclick={() => (debugMenu = !debugMenu)}>
+              <Icon name="chevron" size={14} />
+            </button>
+            {#if debugMenu}
+              <div class="menu" role="menu">
+                <button role="menuitem" onclick={() => { debugMenu = false; openAttachPicker(); }}>
+                  {t("action.debug_attach")}<span class="faint">{app.keybindings.debug_attach ?? ""}</span>
+                </button>
+              </div>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -100,6 +129,7 @@
     const inside = (e.target as HTMLElement).closest(".split");
     if (buildMenu && !inside?.classList.contains("build")) buildMenu = false;
     if (playMenu && !inside?.classList.contains("play")) playMenu = false;
+    if (debugMenu && !inside?.classList.contains("debug-split")) debugMenu = false;
   }}
 />
 

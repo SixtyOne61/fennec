@@ -33,6 +33,9 @@ impl Session {
         let Ok(root) = self.ue_root() else {
             return Outcome::Blocked;
         };
+        if self.editor_frozen() {
+            return Outcome::Blocked;
+        }
         // Before the request: the editor answers only once the console is
         // up, which takes a while the first time.
         self.live_coding_started(true);
@@ -58,6 +61,9 @@ impl Session {
 
     pub fn open_asset(&self, asset: &str) -> Result<(), String> {
         let root = self.ue_root()?;
+        if self.editor_frozen() {
+            return Ok(());
+        }
         let remote = self.core.remote().ok_or("discovery unavailable")?;
         remote.open_asset(&root, asset).map_err(|e| e.to_string())
     }
@@ -112,10 +118,24 @@ impl Session {
     }
 
     fn editor_pid(&self) -> Option<u32> {
-        self.own_run_pid().or_else(|| {
+        self.own_run_pid().or_else(|| self.debug_pid()).or_else(|| {
+            // Frozen in the debugger, it would not answer before the timeout.
+            if self.debug_paused() {
+                return None;
+            }
             let root = self.ue_root().ok()?;
             self.core.remote()?.editor_pid(&root).ok()
         })
+    }
+
+    /// The editor is paused in the debugger: remote execution would wait
+    /// for its timeout. Says so (a notice, not an error) and true.
+    fn editor_frozen(&self) -> bool {
+        let paused = self.debug_paused();
+        if paused {
+            self.bus.notice("notice.editorPausedInDebugger", None, None);
+        }
+        paused
     }
 
     /// Brings the editor window to the front.

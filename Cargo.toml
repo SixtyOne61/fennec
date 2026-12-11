@@ -20,6 +20,7 @@ fennec-files = { path = "crates/fennec-files" }
 fennec-index = { path = "crates/fennec-index" }
 fennec-ai = { path = "crates/fennec-ai" }
 fennec-mcp = { path = "crates/fennec-mcp" }
+fennec-debug = { path = "crates/fennec-debug" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
@@ -31,6 +32,11 @@ tempfile = "3"
 winreg = "0.55"
 libc = "0.2"
 windows-sys = "0.61"
+# DbgEng COM interfaces of the debug host (`fennec-debug`); the version Tauri
+# already pulls in.
+windows = "0.61"
+# `#[implement]` of the DbgEng callbacks names this crate.
+windows-core = "0.61"
 ignore = "0.4.35"
 # Matcher of `nucleo` without its thread pool: Ctrl+P scores ~30k paths per keystroke.
 nucleo-matcher = "0.3.1"

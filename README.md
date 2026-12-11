@@ -5,14 +5,14 @@
 <h1 align="center">Fennec</h1>
 
 <p align="center">
-  A light, Unreal-oriented code IDE without a debugger, for the coding agent you already use. Also for <b>.NET</b> projects.
+  A light, Unreal-oriented code IDE for the coding agent you already use, with an optional debugger. Also for <b>.NET</b> projects.
 </p>
 
 ---
 
-Fennec does the part of an IDE you use all day when you code elsewhere: build, run, stop, watch the logs, jump to the error, and find the code you need. It does not write code. Keep your own agent (Claude Code or another) and your editor alongside it.
+Fennec does the part of an IDE you use all day when you code elsewhere: build, run, stop, watch the logs, jump to the error, and find the code you need. When you need to, it also debugs your Unreal C++ code: breakpoints, stepping, the call stack and the locals, without opening Visual Studio or Rider. It does not write code. Keep your own agent (Claude Code or another) and your editor alongside it.
 
-It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 included) with an Unreal project open and indexed, and about 0.26 s to start. See [Performance](#performance).
+It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 included) with an Unreal project open and indexed, and about 0.26 s to start. See [Performance](#performance). The debugger is a module, off by default; turned on, it costs nothing until you start a debug session: its engine runs in a separate process that exists only during the session.
 
 **On AI:** Fennec uses only a small local model, which explains code, files and errors and finds code by meaning. Nothing leaves your machine, and Fennec embeds no coding agent: it never calls a cloud API and works without the AI module.
 
@@ -36,6 +36,17 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 - **Symbols, C++ and C#**: a symbol index built in the background and cached on disk. Go to definition (F12 or Ctrl+click), go to symbol (Ctrl+T), file outline (Ctrl+Shift+O), who includes this file, header/source toggle (Alt+O). `.cs` files are indexed too, `*.Build.cs` and `*.Target.cs` included. The engine headers can be indexed as well, once per engine build.
 - **Viewer**: a read-only code viewer with tabs, back and forward history, a find bar (Ctrl+F) with case, whole word and regular expression, and "open in external editor".
 
+### Debug (optional, off by default)
+
+Unreal C++ projects, on Windows. Turn on Settings > Modules > "Debugger": nothing is downloaded or started until you click Debug. The engine is DbgEng, the one WinDbg uses, which ships with Windows; it runs in `fennec.exe debug-host`, a process that lives only for the session (see [ADR-0012](docs/adr/0012-dbgeng-debug-host.md)).
+
+- **Breakpoints** in the viewer gutter or with F9, saved per project; the viewer stays read-only. A filled dot is bound, a hollow one is not yet (no session, or its module is not loaded yet).
+- **Debug** (Alt+F5, the bug button beside Play): builds like Play, then starts the editor under the debugger. The editor log, Problems and Live Coding work as for Play. F5 stays Play without a debugger. With `Development` selected, a hint offers to switch to `DebugGame` (variables of your code may be optimized away otherwise).
+- **Stepping**: Continue (F5 while paused), Step over (F10), Step into (F11), Step out (Shift+F11), Pause (Ctrl+Alt+Pause), Stop (Shift+F5). At a breakpoint, an ensure or a crash, Fennec comes to the front and the viewer shows the line. Stopping at ensures can be turned off.
+- **Call stack and locals** in the Debug panel: click a frame to see its line and its variables, expandable, shown through the engine's `Unreal.natvis`, your project's `.natvis` files and those you list in its settings. Engine frames can be folded around your code.
+- **Attach to process…** (palette or the Debug button's menu): debug an editor or a game started elsewhere. Stop becomes **Detach**: Fennec never kills a process it did not start.
+- **Engine symbols**: without them (a launcher install without the "Editor symbols for debugging" option), your code still debugs; engine frames show as `UnrealEditor-Engine.dll+0x1a2b3c` and cannot be stepped into. A notice says how to get them. The Microsoft public symbol server is off by default (setting).
+
 ### Local AI (optional, off by default)
 
 - **Semantic code search** (v0.7, module `ai`): search the code by meaning, in English or French ("where is the damage applied"), from the Search view. One click downloads a small embedding model (about 350 MB) that runs on your GPU or CPU in a separate process, loaded on demand and unloaded when idle. The project is read once ("Prepare semantic search", about 10 minutes for a large Unreal project), then kept up to date in the background, paused during builds and Play. Nothing leaves your machine.
@@ -54,11 +65,11 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 
 ### Other
 
-- **Modules** you can switch off (Unreal, .NET, AI), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
+- **Modules** you can switch on and off (Unreal, .NET, AI, Debugger), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
 
 ## What Fennec is not
 
-- **Not a debugger.**
+- **Not a full debugger IDE.** The debugger covers breakpoints, stepping, the call stack and locals of Unreal C++ code; no watch expressions, conditional breakpoints, memory view or thread list, and no C# debugging yet.
 - **Not a code editor.** The viewer is read-only; writing code stays in your editor or your agent.
 - **Not a coding agent.** It embeds none, and it does not show or depend on one.
 - **Not a cloud AI service.** Its model runs on your machine (or on a server you run locally, such as Ollama or LM Studio).
@@ -111,6 +122,7 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
   - Diagnosable: a log file and a panic hook.
   - Open to external agents without embedding one: `fennec <file>:<line>` from the command line, a read-only MCP server so an agent can read what Fennec knows, and a button that starts your configured agent with a context file.
   - Ask a question answered from semantic search by the local model; explain a selection; copy an answer.
+- **Debugger** (module `debug`, off by default), on `main`, not released yet: breakpoints, stepping, call stack and locals for Unreal C++, launched by Debug or attached. C# (.NET) debugging may follow.
 
 ## Contributing
 

@@ -6,6 +6,7 @@ pub mod editor_process;
 pub mod engine;
 pub mod live_coding;
 pub mod log_tail;
+pub mod modules;
 pub mod project;
 pub mod remote;
 mod window;

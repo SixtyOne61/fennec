@@ -1,0 +1,42 @@
+# Debug host: DbgEng in `fennec.exe debug-host`, DAP over stdio
+
+Status: done
+Type: task
+Blocked by:
+
+See [ADR-0012](../../../docs/adr/0012-dbgeng-debug-host.md). The process that does the debugging; no UI in this ticket.
+
+## Acceptance
+
+- `fennec.exe debug-host` is branched in `main` before the Tauri builder and the single-instance plugin (like `fennec.exe mcp`): no window, Content-Length framed DAP on stdin/stdout, logs to `fennec.log` (never to stdout).
+- New crate `fennec-debug` (Windows only, `cfg(windows)`), with a `host` part using the `windows` crate (`Win32_System_Diagnostics_Debug_Extensions`). `dbgeng.dll` is loaded from `Windows Kits\10\Debuggers\x64` when present, else `System32`, by full path; the path used is logged.
+- DAP requests handled: `initialize`, `launch` (program, args, cwd, env), `attach` (processId), `setBreakpoints` (source path + lines), `configurationDone`, `threads`, `continue`, `pause`, `next`, `stepIn`, `stepOut`, `stackTrace`, `scopes`, `variables`, `disconnect` (`terminateDebuggee`), `terminate`. Events: `initialized`, `stopped` (reason `breakpoint`, `step`, `pause`, `exception`, plus a description for debug breaks), `continued`, `breakpoint` (verified changes), `output`, `exited`, `terminated`. Anything else answers an error, never a panic.
+- One thread owns DbgEng and runs `WaitForEvent`; requests from stdin reach it through a channel, and `SetInterrupt` wakes it for `pause` or when a request arrives while the target runs.
+- Launch: `CreateProcess2` with the given command line, env and cwd; the child inherits the host's job. Attach: kill-on-exit off, so ending or killing the host detaches. `disconnect` with `terminateDebuggee: false` detaches.
+- Source breakpoints: by file and line, resolved in loaded modules; for modules not yet loaded they stay unverified and are bound on each module load event (then a `breakpoint` event). Path match is case-insensitive and tolerant of `/` vs `\`.
+- Exceptions: breakpoint exceptions (`int3`, `__debugbreak`) stop; other first-chance exceptions continue; second-chance exceptions stop with reason `exception` and the code (`0xC0000005` ...).
+- Symbol options: deferred loads, line numbers; symbol path = folders of the loaded modules, plus `srv*<cache>*https://msdl.microsoft.com/download/symbols` only when the `ms_symbol_server` setting is passed in `launch`/`attach`.
+- Tests: a fixture Rust binary in the crate (`tests/fixtures/debuggee`, built by cargo, PDB alongside) with known functions and locals; integration tests drive the host over DAP: launch, breakpoint verified on module, hit, `stackTrace` names the fixture functions with file and line, step over/into/out land on the expected lines, `variables` returns an integer and a struct field, pause while it loops, a second-chance access violation stops as `exception`, `disconnect` kills a launched process, and an attached process survives `disconnect` and survives the host being killed.
+
+## Comments
+
+## Answer
+
+Done. New crate `crates/fennec-debug` (the `host` part is `cfg(windows)`; `dap`, `paths`, `launch`, `exceptions` are pure and unit-tested), wired as `fennec.exe debug-host` in `app/src-tauri/src/main.rs` / `debug_host.rs`, before `fennec mcp` and the Tauri builder. Described in `docs/architecture.md` ("Debug host").
+
+- **Process**: no window; `logging::init()` then `fennec_debug::host::run()`. stdin/stdout are moved to private, non-inheritable handles and the standard handles point at `NUL`, so nothing but DAP reaches stdout (not even a debuggee that inherits standard handles). `dbgeng.dll` is loaded by full path (`LoadLibraryExW` with altered search path, then `DebugCreate`), Windows Kits first, else System32; the path is logged (`debug host: loading C:\WINDOWS\system32\dbgeng.dll` on this machine, which has no Debugging Tools).
+- **Threads**: a reader thread (stdin → channel, `SetInterrupt(EXIT)` while the target runs) and the engine thread (owns all DbgEng interfaces, `WaitForEvent` in 200 ms slices as a safety net). `setBreakpoints`, `disconnect`, `terminate` and `pause` received while running make the engine thread break in (`DEBUG_INTERRUPT_ACTIVE`); a break-in is recognised by `DbgUiRemoteBreakin` on the stack and is silent unless it is a pause. stdin closing acts as `disconnect` (kill if launched, detach if attached).
+- **Session order** the client should follow (ticket 02): `initialize` → `launch`/`attach` (the host waits for the initial break, sends `process` with `systemProcessId`, then `initialized`) → `setBreakpoints` → `configurationDone` (the target runs). `continued` is sent for `continue` and the three steps, never for the host's own silent resumes.
+- **Launch**: `CreateProcess2Wide` with `DEBUG_ONLY_THIS_PROCESS` (ShaderCompileWorker & co. are not debugged), cwd, quoted command line. **Found**: DbgEng answers `E_NOTIMPL` to an environment block in `CreateProcess2Wide`; the host sets the requested `env` on itself (it lives for one session) and the child inherits it. Attach: `DEBUG_PROCESS_DETACH_ON_EXIT` after the attach break.
+- **Breakpoints**: `GetSourceEntriesByLineWide` (line or next line with code), then only places whose PDB file matches the request (case-insensitive, `/` = `\`, `\\?\` stripped; failing an exact match, the last 3 components, for engines built elsewhere). Unbound breakpoints make each module load break, bind in that module, send `breakpoint` (`reason: changed`) and go on. Not during a step (going on would cancel it): modules loaded meanwhile are bound at the next stop.
+- **Exceptions**: breakpoint instructions stop with reason `exception`, description `Debug break`; first chances go to the program (callback `GO_NOT_HANDLED` and every exception filter set to second-chance break); second chances stop with reason `exception`, description `Access violation (0xC0000005)` and a text with the address. Continuing after a `__debugbreak` goes on past it (tested).
+- **Stack / variables**: `GetStackTrace`, names by `GetNameByOffsetWide` (else `module+0x…`), lines of caller frames looked up at return address − 1. One scope "Locals" per frame (symbol group `DEBUG_SCOPE_GROUP_ALL`); a variables reference is the path of positions from the top level, walked again in a fresh group on each request. Values in radix 10.
+- **Symbols**: deferred loads, line numbers, undecorated names; path = folders of the loaded modules (+ the program's folder at launch), plus `srv*<cache>*https://msdl.microsoft.com/download/symbols` only when `launch`/`attach` pass `msSymbolServer: true` (`symbolCache` optional, default `%LOCALAPPDATA%\Fennec\debug\symbols`).
+- **Tests**: 19 unit tests (framing incl. partial/bad messages, path matching, quoting, exception names, dbgeng choice) and 5 integration tests in `tests/host.rs` driving the `fennec-debug-host` test bin over DAP against `tests/fixtures/debuggee` (`fennec-debuggee` bin, PDB by cargo): breakpoint set before launch then bound by a `breakpoint` event (path given upper-cased with mixed slashes), hit with `hitBreakpointIds`, `stackTrace` names `compute`/`main` with file and line, `next`/`stepIn`/`stepOut`/`next` lines, `variables` (`count` = 40, `p.x` = 2, `p.y` = 3), an unsupported request answered with an error; pause while looping (frame `spin`) then `disconnect` while running kills the launched process; second-chance access violation + `terminate`; `__debugbreak` + `output` from `OutputDebugString` + continue to exit code 7 (from the launch `env`); attach + breakpoint + `disconnect` while running leaves the process alive, and so does killing the host. Stable over 6 runs. Also checked by hand with the real `target\debug\fennec.exe debug-host`.
+
+Left / for later tickets:
+- The "bound on a module load event" path (a module loaded after the start) is exercised only through the first-stop binding: the fixture has no DLL. Ticket 10 checks it on Unreal (game module DLLs).
+- While a breakpoint is unbound, each module load resolves it, which loads that module's PDB: with Unreal's hundreds of DLLs this is the main cost to measure in ticket 10.
+- No natvis (the legacy symbol group does not apply it): ticket 07. No inline frames in the stack (`GetStackTrace`, not `GetStackTraceEx`): ticket 06 if Development builds need them.
+- `stop_on_ensure` is not in the host yet (tickets 02/05): a debug break always stops.
+- The test bins `fennec-debug-host` and `fennec-debuggee` are built by `cargo build --workspace` but are not shipped (the bundle only takes `fennec.exe`).

@@ -2,7 +2,7 @@
   import { t } from "../lib/i18n.svelte";
   import { pickProjectFileForPlainFolder } from "../lib/actions.svelte";
   import { explanation, explanationsOn, resetExplanation } from "../lib/explain.svelte";
-  import { clampAiPanelWidth, clampSidebarWidth, clampSplit } from "../lib/layout";
+  import { clampAiPanelWidth, clampDebugPanelWidth, clampSidebarWidth, clampSplit } from "../lib/layout";
   import { app, moduleEnabled, persistLayout, projectRoot } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import Icon from "./Icon.svelte";
@@ -29,6 +29,9 @@
   $effect(() => {
     if (aiShown && !AiPanel) AiPanel = import("./AiPanel.svelte");
   });
+  // The Debug panel (module `debug`) on the far right, during a debug session.
+  const debugShown = $derived(app.layout.debugPanelOpen && moduleEnabled("debug") && app.debugPhase !== "none");
+  const DebugPanel = $derived(debugShown ? import("../modules/debug/DebugPanel.svelte") : null);
   // Nothing is kept when the project closes or another one opens.
   $effect(() => {
     void projectRoot();
@@ -39,6 +42,7 @@
   let dragging = false;
   let draggingSidebar = false;
   let draggingAi = false;
+  let draggingDebug = false;
 
   // Remember the layout and viewer tabs per project whenever they change.
   $effect(() => {
@@ -71,6 +75,15 @@
     // Leave the middle column at least 320 px.
     app.layout.aiPanelWidth = clampAiPanelWidth(Math.min(box.right - e.clientX, box.width - 320));
   }
+  function startDebugDrag(e: PointerEvent) {
+    draggingDebug = true;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onDebugDrag(e: PointerEvent) {
+    if (!draggingDebug) return;
+    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
+    app.layout.debugPanelWidth = clampDebugPanelWidth(Math.min(box.right - e.clientX, box.width - 320));
+  }
   function onSidebarDrag(e: PointerEvent) {
     if (!draggingSidebar) return;
     const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
@@ -85,7 +98,8 @@
     class="body"
     style:grid-template-columns={(sidebarShown ? `min(${app.layout.sidebarWidth}px, calc(100% - 325px)) 5px ` : "") +
       "minmax(0, 1fr)" +
-      (aiShown ? ` 5px min(${app.layout.aiPanelWidth}px, calc(100% - 325px))` : "")}
+      (aiShown ? ` 5px min(${app.layout.aiPanelWidth}px, calc(100% - 325px))` : "") +
+      (debugShown ? ` 5px min(${app.layout.debugPanelWidth}px, calc(100% - 325px))` : "")}
   >
     {#if sidebarShown}
       <div class="sidebar-slot">
@@ -147,6 +161,21 @@
         {/if}
       </div>
     {/if}
+    {#if debugShown}
+      <div
+        class="vdivider"
+        role="separator"
+        aria-orientation="vertical"
+        onpointerdown={startDebugDrag}
+        onpointermove={onDebugDrag}
+        onpointerup={() => (draggingDebug = false)}
+      ></div>
+      <div class="debug-slot">
+        {#if DebugPanel}
+          {#await DebugPanel then m}<m.default />{/await}
+        {/if}
+      </div>
+    {/if}
   </div>
   <StatusBar />
 </div>
@@ -171,7 +200,8 @@
     overflow: hidden;
     background: var(--bg-elev);
   }
-  .ai-slot {
+  .ai-slot,
+  .debug-slot {
     min-height: 0;
     min-width: 0;
     overflow: hidden;

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test natvis of the locals tests (tests/host.rs): a display string
+     and expanded items for the fixture's `Point`. -->
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+  <Type Name="fennec_debuggee::Point">
+    <DisplayString>({x}, {y})</DisplayString>
+    <Expand>
+      <Item Name="[sum]">x + y</Item>
+      <Item Name="x">x</Item>
+    </Expand>
+  </Type>
+</AutoVisualizer>

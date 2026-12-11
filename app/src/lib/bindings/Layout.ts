@@ -58,4 +58,17 @@ aiPanelOpen: boolean | null,
 /**
  * AI side panel width in pixels.
  */
-aiPanelWidth: number | null, };
+aiPanelWidth: number | null, 
+/**
+ * Debug side panel (module `debug`) shown during a debug session;
+ * `None` means shown.
+ */
+debugPanelOpen: boolean | null, 
+/**
+ * Debug side panel width in pixels.
+ */
+debugPanelWidth: number | null, 
+/**
+ * The call stack shows the engine's frames; `None` means shown.
+ */
+debugEngineFrames: boolean | null, };

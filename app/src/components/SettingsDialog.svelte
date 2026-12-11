@@ -3,7 +3,8 @@
   import { language, t } from "../lib/i18n.svelte";
   import { api, type AgentPreset, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
   import { comboFromEvent } from "../lib/keys";
-  import { app, showError } from "../lib/state.svelte";
+  import { app, moduleEnabled, showError } from "../lib/state.svelte";
+  import { defaultTab } from "../lib/tabs";
 
   type Section = "general" | "files" | "notifications" | "modules" | "keybindings";
   let section = $state<Section>("general");
@@ -81,6 +82,11 @@
     try {
       app.modules = await api.setModuleEnabled(m.manifest.id, !m.enabled);
       if (m.manifest.id === "ai" && !m.enabled) void import("../lib/ai.svelte").then((a) => a.startAi());
+      if (m.manifest.id === "debug") {
+        if (!m.enabled) void import("../lib/debug.svelte").then((d) => d.startDebug());
+        // Off: its console tab goes away.
+        else if (app.tab === "debug") app.tab = defaultTab(app.project?.info.provider);
+      }
     } catch (e) {
       showError(e);
     }
@@ -229,6 +235,11 @@
               <option value="warning">{t("severity.warning")}</option>
             </select>
           </label>
+          {#if moduleEnabled("debug")}
+            <label class="check">
+              <input type="checkbox" bind:checked={s.notifications.focus_on_debug_stop} onchange={save} />{t("settings.focusOnDebugStop")}
+            </label>
+          {/if}
         {:else if section === "modules"}
           {#each app.modules as m (m.manifest.id)}
             <section class="module" class:off={!m.enabled}>

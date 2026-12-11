@@ -26,6 +26,10 @@
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
 
+  /** Module `debug`: the session (running, paused at `file:line`), loaded while one exists. */
+  const inSession = $derived(app.debugPhase !== "none");
+  const DebugStatusItem = $derived(inSession ? import("../modules/debug/DebugStatusItem.svelte") : null);
+
   const counts = $derived.by(() => {
     const c = { crash: 0, error: 0, warning: 0 };
     for (const p of problems.values()) {
@@ -72,10 +76,15 @@
 </script>
 
 <footer class="status" class:busy={app.build.running || editorLoading}>
-  <span class="item">
-    {#if app.build.running || editorLoading}<span class="spinner" aria-hidden="true"></span>{/if}
-    {stateLabel}
-  </span>
+  {#if DebugStatusItem && !app.build.running}
+    <!-- A debug session says its own state: running, paused at file:line. -->
+    {#await DebugStatusItem then m}<m.default />{/await}
+  {:else}
+    <span class="item">
+      {#if app.build.running || editorLoading}<span class="spinner" aria-hidden="true"></span>{/if}
+      {stateLabel}
+    </span>
+  {/if}
 
   {#if isUnreal}
     <span class="item" title={app.editor.external ? t("status.editorExternal") : ""}>

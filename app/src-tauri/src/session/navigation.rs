@@ -233,7 +233,7 @@ impl Session {
     }
 
     /// The folder that contains `Engine/` for an Unreal project.
-    fn engine_root(&self) -> Option<PathBuf> {
+    pub(super) fn engine_root(&self) -> Option<PathBuf> {
         self.project()?
             .as_any()
             .downcast_ref::<UnrealProject>()

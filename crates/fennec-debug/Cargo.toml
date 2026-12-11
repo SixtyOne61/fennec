@@ -1,0 +1,58 @@
+[package]
+name = "fennec-debug"
+description = "Module `debug`: the debug host (DbgEng behind DAP over stdio) and the DAP client Fennec drives it with"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fennec-core.workspace = true
+fennec-runner.workspace = true
+log.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_Debug_Extensions",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+# A process the tests cannot debug (`tests/host.rs`).
+windows = { workspace = true, features = ["Win32_Security_Authorization"] }
+
+# Test helpers, built by cargo for the integration tests (`tests/host.rs`):
+# the host as its own executable (what `fennec.exe debug-host` runs) and the
+# program it debugs (MSVC target: its PDB is written alongside).
+[[bin]]
+name = "fennec-debug-host"
+path = "tests/fixtures/host.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fennec-debuggee"
+path = "tests/fixtures/debuggee/main.rs"
+test = false
+doc = false
+bench = false
+
+[lints]
+workspace = true

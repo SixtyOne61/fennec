@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabOnBuildEnd, tabOnStart } from "./tabs";
+import { tabOnBuildEnd, tabOnStart, tabsFor } from "./tabs";
 
 describe("tabOnStart", () => {
   it("switches from a console tab", () => {
@@ -29,5 +29,19 @@ describe("tabOnBuildEnd", () => {
     expect(tabOnBuildEnd("editor", "build", true)).toBeNull();
     // Stayed on Problems from the start (no switch): Problems already shown.
     expect(tabOnBuildEnd("problems", "problems", true)).toBe("problems");
+  });
+});
+
+describe("tabsFor", () => {
+  it("shows the Debug console for Unreal projects while the module is on", () => {
+    expect(tabsFor("unreal", true)).toEqual(["editor", "build", "run", "debug", "problems"]);
+    expect(tabsFor("unreal", false)).not.toContain("debug");
+    expect(tabsFor("dotnet", true)).not.toContain("debug");
+    expect(tabsFor(undefined, true)).not.toContain("debug");
+  });
+
+  it("a debug session starting switches from a console tab like a process", () => {
+    expect(tabOnStart("editor", "debug", 3)).toBe("debug");
+    expect(tabOnStart("problems", "debug", 3)).toBeNull();
   });
 });

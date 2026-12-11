@@ -10,7 +10,7 @@ import {
 } from "@codemirror/language";
 import { csharp } from "@codemirror/legacy-modes/mode/clike";
 import { closeSearchPanel, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
-import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
   ViewPlugin,
@@ -242,6 +242,17 @@ function ctrlClick(onDefinition: (line: number, lineText: string, column: number
   });
 }
 
+/**
+ * A gutter slot, left of the line numbers, that a module fills once it is
+ * loaded (the `debug` module's breakpoints): empty otherwise.
+ */
+const moduleGutter = new Compartment();
+
+/** Puts `ext` in the module gutter slot of `view` (`[]` empties it). */
+export function setModuleGutter(view: EditorView, ext: Extension) {
+  view.dispatch({ effects: moduleGutter.reconfigure(ext) });
+}
+
 export function createViewer(
   parent: HTMLElement,
   path: string,
@@ -253,6 +264,7 @@ export function createViewer(
   const state = EditorState.create({
     doc: content,
     extensions: [
+      moduleGutter.of([]),
       lineNumbers(),
       foldGutter(),
       highlightActiveLine(),

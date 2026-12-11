@@ -10,13 +10,16 @@ export const SPLIT_MAX = 85;
 export const DEFAULT_SPLIT = 55;
 export const DEFAULT_HIDDEN_LEVELS: readonly string[] = ["v"];
 const LEVELS = new Set(["v", "l", "d", "w", "e"]);
-const PANES: readonly Pane[] = ["build", "run", "editor"];
+const PANES: readonly Pane[] = ["build", "run", "editor", "debug"];
 export const SIDEBAR_MIN = 160;
 export const SIDEBAR_MAX = 800;
 export const DEFAULT_SIDEBAR_WIDTH = 280;
 export const AI_PANEL_MIN = 260;
 export const AI_PANEL_MAX = 800;
 export const DEFAULT_AI_PANEL_WIDTH = 380;
+export const DEBUG_PANEL_MIN = 220;
+export const DEBUG_PANEL_MAX = 800;
+export const DEFAULT_DEBUG_PANEL_WIDTH = 340;
 export type SidebarView = "files" | "search";
 export const SIDEBAR_VIEWS: readonly SidebarView[] = ["files", "search"];
 
@@ -37,6 +40,12 @@ export interface WorkspaceLayout {
   aiPanelOpen: boolean;
   /** Pixels. */
   aiPanelWidth: number;
+  /** The Debug side panel (module `debug`), during a debug session. */
+  debugPanelOpen: boolean;
+  /** Pixels. */
+  debugPanelWidth: number;
+  /** The call stack shows the engine's frames (else only the project's and the boundaries). */
+  debugEngineFrames: boolean;
 }
 
 export function clampSplit(n: number): number {
@@ -49,6 +58,10 @@ export function clampSidebarWidth(n: number): number {
 
 export function clampAiPanelWidth(n: number): number {
   return Math.round(Math.min(AI_PANEL_MAX, Math.max(AI_PANEL_MIN, n)));
+}
+
+export function clampDebugPanelWidth(n: number): number {
+  return Math.round(Math.min(DEBUG_PANEL_MAX, Math.max(DEBUG_PANEL_MIN, n)));
 }
 
 export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: readonly Tab[], defaultTab: Tab): WorkspaceLayout {
@@ -75,6 +88,13 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
     aiPanelOpen: l?.aiPanelOpen === true,
     aiPanelWidth:
       typeof l?.aiPanelWidth === "number" && Number.isFinite(l.aiPanelWidth) ? clampAiPanelWidth(l.aiPanelWidth) : DEFAULT_AI_PANEL_WIDTH,
+    // Old state files: shown, default width, engine frames shown.
+    debugPanelOpen: l?.debugPanelOpen !== false,
+    debugPanelWidth:
+      typeof l?.debugPanelWidth === "number" && Number.isFinite(l.debugPanelWidth)
+        ? clampDebugPanelWidth(l.debugPanelWidth)
+        : DEFAULT_DEBUG_PANEL_WIDTH,
+    debugEngineFrames: l?.debugEngineFrames !== false,
   };
 }
 
@@ -92,5 +112,8 @@ export function toSaved(l: WorkspaceLayout): Omit<Layout, "viewerTabs" | "active
     searchMode: l.searchMode,
     aiPanelOpen: l.aiPanelOpen,
     aiPanelWidth: Math.round(l.aiPanelWidth),
+    debugPanelOpen: l.debugPanelOpen,
+    debugPanelWidth: Math.round(l.debugPanelWidth),
+    debugEngineFrames: l.debugEngineFrames,
   };
 }

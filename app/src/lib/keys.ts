@@ -10,7 +10,7 @@ function keyName(e: KeyboardEvent): string | null {
   const named: Record<string, string> = {
     Comma: ",", Period: ".", Slash: "/", Backquote: "`", Minus: "-", Equal: "=",
     Enter: "Enter", Escape: "Escape", Space: "Space", Tab: "Tab", Backspace: "Backspace",
-    Delete: "Delete", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+    Delete: "Delete", Pause: "Pause", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
   };
   return named[e.code] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key);
 }
@@ -52,12 +52,41 @@ export function isTextField(target: EventTarget | null): boolean {
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable === true;
 }
 
-/** Action id bound to the event, if any. */
-export function actionFor(e: KeyboardEvent, bindings: Record<string, string>): string | null {
+/** Action ids bound to the event, in the order of `bindings`. */
+export function actionsFor(e: KeyboardEvent, bindings: Record<string, string>): string[] {
   const combo = comboFromEvent(e);
-  if (!combo) return null;
-  for (const [action, keys] of Object.entries(bindings)) {
-    if (normalizeCombo(keys) === combo) return action;
-  }
-  return null;
+  if (!combo) return [];
+  return Object.entries(bindings)
+    .filter(([, keys]) => keys !== "" && normalizeCombo(keys) === combo)
+    .map(([action]) => action);
+}
+
+/** Action id bound to the event, if any (the first one). */
+export function actionFor(e: KeyboardEvent, bindings: Record<string, string>): string | null {
+  return actionsFor(e, bindings)[0] ?? null;
+}
+
+/** Phase of a debug session, as `DebugPhase`. */
+type SessionPhase = "none" | "starting" | "running" | "paused" | "ending";
+
+/**
+ * Keys of a debug session and the phase they apply in. They win over any
+ * other action on the same key while they apply (F5: Continue while
+ * paused) and give way to it otherwise (F5: Play).
+ */
+export const DEBUG_SESSION_KEYS: Record<string, SessionPhase> = {
+  debug_continue: "paused",
+  debug_step_over: "paused",
+  debug_step_into: "paused",
+  debug_step_out: "paused",
+  debug_pause: "running",
+};
+
+/** The action a key runs among those bound to it (`actionsFor`), given the debug session's phase. */
+export function pickAction(candidates: readonly string[], phase: SessionPhase): string | null {
+  const session = candidates.find((a) => DEBUG_SESSION_KEYS[a] === phase);
+  if (session) return session;
+  const other = candidates.find((a) => !(a in DEBUG_SESSION_KEYS));
+  // A session key alone on its key stays its action (enabled or not).
+  return other ?? candidates[0] ?? null;
 }

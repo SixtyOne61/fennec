@@ -234,6 +234,18 @@ pub fn set_module_enabled(
             s.sync_index();
         }
     }
+    if id == fennec_debug::MODULE_ID {
+        for s in sessions.all() {
+            if enabled {
+                // On: the saved breakpoints of the project.
+                s.debug_load();
+            } else {
+                // Off: no session, no breakpoints in memory (ADR-0002); the
+                // saved ones stay for the next time.
+                s.debug_module_off();
+            }
+        }
+    }
     if id == fennec_ai::MODULE_ID {
         core.sync_ai_runtime();
         // Before the clean-up: the store must be closed to be deleted.

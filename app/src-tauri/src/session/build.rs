@@ -50,6 +50,15 @@ pub(super) struct BuildPart {
     pub(super) live_coding: Mutex<super::unreal::LiveCodingState>,
 }
 
+/// What starts once the current build succeeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    /// Play / Run.
+    Run(RunMode),
+    /// Debug: the editor under the debug host (module `debug`).
+    Debug,
+}
+
 #[derive(Default)]
 struct BuildState {
     build: Option<ProcessHandle>,
@@ -58,7 +67,7 @@ struct BuildState {
     editor_tail: Option<Arc<AtomicBool>>,
     monitor: Option<Arc<AtomicBool>>,
     /// Launch after the current build succeeds.
-    pending_play: Option<RunMode>,
+    pending: Option<Pending>,
     /// Sources that already raised their first-error toast this session.
     alerted: HashSet<ProblemSource>,
 }
@@ -113,7 +122,7 @@ impl Session {
             b.kill();
         }
         s.run = None;
-        s.pending_play = None;
+        s.pending = None;
         *self.build.live_coding.lock().expect("live coding") = Default::default();
         s.alerted.clear();
     }
@@ -137,7 +146,7 @@ impl Session {
             .map(ProcessHandle::pid)
     }
 
-    fn run_running(&self) -> bool {
+    pub(super) fn run_running(&self) -> bool {
         self.build
             .st()
             .run
@@ -264,6 +273,12 @@ impl Session {
                 }
             });
         }
+        // Like Play: the editor above goes through Live Coding; anything
+        // else being debugged holds the binaries a build would write.
+        if self.debug_active() {
+            self.bus.notice("notice.debugSessionActive", None, None);
+            return Ok(Outcome::Blocked);
+        }
         let selection = self.selection().ok_or("no selection")?;
         let spec = project
             .command(action, &selection)
@@ -367,14 +382,24 @@ impl Session {
     }
 
     fn after_build(self: &Arc<Self>, ok: bool) {
-        let pending = self.build.st().pending_play.take();
-        if let Some(mode) = pending {
-            if ok {
+        let pending = self.build.st().pending.take();
+        match (pending, ok) {
+            (None, _) => {}
+            (Some(Pending::Run(mode)), true) => {
                 if let Err(e) = self.run(mode) {
                     self.bus.notice("notice.runFailed", Some(e), None);
                 }
-            } else {
+            }
+            (Some(Pending::Debug), true) => {
+                if let Err(e) = self.debug_launch() {
+                    self.bus.notice("notice.debugFailed", Some(e), None);
+                }
+            }
+            (Some(Pending::Run(_)), false) => {
                 self.bus.notice("notice.playCancelled", None, None);
+            }
+            (Some(Pending::Debug), false) => {
+                self.bus.notice("notice.debugCancelled", None, None);
             }
         }
     }
@@ -386,13 +411,17 @@ impl Session {
         let _starting = self.build.starting.lock().expect("starting");
         let project = self.project().ok_or("no project")?;
         let mode = self.run_mode().ok_or("this project cannot be run")?;
-        if self.build.st().pending_play.is_some() {
+        if self.build.st().pending.is_some() {
             // Already building before a launch: a second Play changes nothing.
             return Ok(Outcome::Started);
         }
-        if self.run_running() {
+        if self.run_running() || self.debug_active() {
             if self.unreal().is_some() && self.focus_editor() {
                 return Ok(Outcome::FocusedEditor);
+            }
+            if self.debug_active() {
+                self.bus.notice("notice.debugSessionActive", None, None);
+                return Ok(Outcome::Blocked);
             }
             return Err("already running".into());
         }
@@ -409,6 +438,39 @@ impl Session {
             self.run(mode)?;
             return Ok(Outcome::Started);
         }
+        self.build_then(project.as_ref(), Pending::Run(mode))?;
+        Ok(Outcome::Started)
+    }
+
+    /// Debug (module `debug`, Unreal): builds like Play, then starts the
+    /// editor under the debug host (`debug_launch`).
+    pub fn debug_play(self: &Arc<Self>) -> Result<Outcome, String> {
+        let _starting = self.build.starting.lock().expect("starting");
+        let project = self
+            .unreal()
+            .ok_or("debugging is available for Unreal projects")?;
+        if !self.debug_enabled() {
+            return Err("the debug module is off".into());
+        }
+        let busy = self.build.st().pending.is_some();
+        if busy || self.build_running() || self.run_running() || self.debug_active() {
+            self.bus.notice("notice.debugBusy", None, None);
+            return Ok(Outcome::Blocked);
+        }
+        if self.editor_running() {
+            // Started elsewhere: two editors on one project fight over its
+            // files. Attaching to it is the way.
+            self.bus
+                .notice("notice.debugEditorRunning", None, Some("debugAttach"));
+            return Ok(Outcome::Blocked);
+        }
+        self.build_then(project.as_ref(), Pending::Debug)?;
+        Ok(Outcome::Started)
+    }
+
+    /// Builds the editor target (what Play runs) of the selected
+    /// configuration, then starts `pending`.
+    fn build_then(self: &Arc<Self>, project: &dyn Project, pending: Pending) -> Result<(), String> {
         let mut selection = self.selection().ok_or("no selection")?;
         if let Some(ue_project) = project.as_any().downcast_ref::<UnrealProject>() {
             // Play runs UnrealEditor(.exe -game): it needs the editor target.
@@ -417,41 +479,43 @@ impl Session {
         let spec = project
             .command(Action::Build, &selection)
             .map_err(|e| e.to_string())?;
-        self.build.st().pending_play = Some(mode);
+        self.build.st().pending = Some(pending);
         if let Err(e) = self.spawn_build(spec, "build") {
-            self.build.st().pending_play = None;
+            self.build.st().pending = None;
             return Err(e);
         }
-        Ok(Outcome::Started)
+        Ok(())
     }
 
-    fn run(self: &Arc<Self>, mode: RunMode) -> Result<(), String> {
+    /// The command of Play / Run in `mode`: the provider's, with the launch
+    /// arguments typed by the user.
+    pub(super) fn run_spec(&self, mode: RunMode) -> Result<CommandSpec, String> {
         let project = self.project().ok_or("no project")?;
         let selection = self.selection().ok_or("no selection")?;
         let spec = project
             .command(Action::Run { mode }, &selection)
             .map_err(|e| e.to_string())?;
-        let spec = project.with_launch_args(spec, &split_args(&self.launch_args()));
-        self.clear_problems(ProblemSource::Run);
-        self.bus.send(UiEvent::ClearPane { pane: Pane::Run });
-        self.bus.lines(
-            Pane::Run,
-            vec![Line::new(format!("> {}", spec.display()), 'c')],
-        );
+        Ok(project.with_launch_args(spec, &split_args(&self.launch_args())))
+    }
 
+    /// Follows the log `spec` writes: the editor log through the editor
+    /// tail (started if needed), a game's own `-abslog` file in the Run pane.
+    pub(super) fn follow_run_log(self: &Arc<Self>, spec: &CommandSpec) {
+        let Some(log) = spec.log_file.clone() else {
+            return;
+        };
         let unreal = self.unreal();
         let ue_project = unreal
             .as_ref()
             .and_then(|p| p.as_any().downcast_ref::<UnrealProject>());
-        let is_editor_log =
-            ue_project.is_some_and(|p| spec.log_file.as_ref() == Some(&p.log_file()));
-        if let Some(log) = spec.log_file.clone() {
-            if let (true, Some(ue_project)) = (is_editor_log, ue_project) {
+        match ue_project {
+            Some(ue_project) if log == ue_project.log_file() => {
                 // Followed by the editor tail; make sure it runs.
                 if self.build.st().editor_tail.is_none() {
                     self.start_editor_tail(ue_project);
                 }
-            } else {
+            }
+            _ => {
                 // Our own -abslog file: start fresh.
                 let _ = std::fs::remove_file(&log);
                 let flag = self.start_log_tail(log, Pane::Run, ProblemSource::Run, true, false);
@@ -460,6 +524,17 @@ impl Session {
                 }
             }
         }
+    }
+
+    fn run(self: &Arc<Self>, mode: RunMode) -> Result<(), String> {
+        let spec = self.run_spec(mode)?;
+        self.clear_problems(ProblemSource::Run);
+        self.bus.send(UiEvent::ClearPane { pane: Pane::Run });
+        self.bus.lines(
+            Pane::Run,
+            vec![Line::new(format!("> {}", spec.display()), 'c')],
+        );
+        self.follow_run_log(&spec);
 
         let me = self.clone();
         let cwd = spec.cwd.clone();
@@ -541,12 +616,17 @@ impl Session {
         Ok(())
     }
 
+    /// Stop (Shift+F5): the build, the Play / Run, and the debug session
+    /// (a launched editor killed, an attached process detached from).
     pub fn stop(&self) {
-        let mut s = self.build.st();
-        s.pending_play = None;
-        for h in [s.build.as_ref(), s.run.as_ref()].into_iter().flatten() {
-            h.kill();
+        {
+            let mut s = self.build.st();
+            s.pending = None;
+            for h in [s.build.as_ref(), s.run.as_ref()].into_iter().flatten() {
+                h.kill();
+            }
         }
+        self.debug_stop();
     }
 
     // ---------------------------------------------------------- editor log
@@ -652,6 +732,13 @@ impl Session {
             let mut last = None;
             while flag.load(Ordering::Relaxed) {
                 let Some(me) = me.upgrade() else { return };
+                if me.debug_paused() {
+                    // Frozen in the debugger: it answers nothing, but it is
+                    // neither gone nor hung. Its last state stands.
+                    drop(me);
+                    std::thread::sleep(monitor_interval(true));
+                    continue;
+                }
                 // Retried here behind the core's back-off if discovery failed.
                 let remote = me.core.remote();
                 let connected = remote
@@ -665,7 +752,7 @@ impl Session {
                 let running = editor_running(&uproject, &log).unwrap_or(connected);
                 me.build.editor_running.store(running, Ordering::Relaxed);
                 me.check_live_coding(running);
-                let ours = me.run_running();
+                let ours = me.run_running() || me.debug_launched();
                 let now = (running, running && !ours, connected, discovery_error);
                 if last.as_ref() != Some(&now) {
                     me.bus.send(UiEvent::EditorSession {

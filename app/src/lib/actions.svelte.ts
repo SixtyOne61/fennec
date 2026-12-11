@@ -15,6 +15,7 @@ import { checkForUpdates } from "./update.svelte";
 import {
   app,
   applyOpened,
+  moduleEnabled,
   applyPlainFolder,
   canNavigateBack,
   canNavigateForward,
@@ -141,9 +142,56 @@ export function canRun() {
   return !!app.project && (app.project.info.run_modes.length ?? 0) > 0;
 }
 
-/** Stop applies only to processes Fennec started. */
+/** Stop applies only to processes Fennec started (and the debug session). */
 export function canStop() {
-  return app.build.running || app.run.running;
+  return app.build.running || app.run.running || debugging();
+}
+
+/** A debug session exists (module `debug`). */
+export function debugging() {
+  return app.debugPhase !== "none";
+}
+
+/** Debug: the module is on, the project is Unreal, and nothing runs. */
+export function canDebug() {
+  return (
+    app.project?.info.provider === "unreal" &&
+    moduleEnabled("debug") &&
+    !app.launching &&
+    !app.build.running &&
+    !app.run.running &&
+    !debugging()
+  );
+}
+
+/** "Attach to process…": the module is on, the project is Unreal, no session exists. */
+export function canAttach() {
+  return app.project?.info.provider === "unreal" && moduleEnabled("debug") && !app.launching && !debugging();
+}
+
+/** Opens the "Attach to process…" picker. */
+export function openAttachPicker() {
+  if (canAttach()) app.attachPicker = true;
+}
+
+/** Runs `f` from the module `debug`'s code (loaded on first use). */
+function withDebug(f: (m: typeof import("./debug.svelte")) => unknown) {
+  void import("./debug.svelte").then(f).catch(showError);
+}
+
+/** Execution control of a debug session (module `debug`). */
+export const debugControl = {
+  continue: () => withDebug((m) => m.debugContinue()),
+  pause: () => withDebug((m) => m.debugPause()),
+  stepOver: () => withDebug((m) => m.debugStep("over")),
+  stepInto: () => withDebug((m) => m.debugStep("into")),
+  stepOut: () => withDebug((m) => m.debugStep("out")),
+};
+
+/** Debug (Alt+F5), from the module's code (loaded on first use). */
+export function debugPlay() {
+  if (!canDebug()) return;
+  void import("./debug.svelte").then((m) => m.debugPlay()).catch(showError);
 }
 
 // ------------------------------------------------------------- sidebar
@@ -213,7 +261,9 @@ export function commands(): Command[] {
   return [
     { id: "play", label: t("action.play"), run: () => play(true), enabled: canRun },
     { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false), enabled: canRun },
-    { id: "stop", label: t("action.stop"), run: stop, enabled: canStop },
+    { id: "stop", label: app.debugAttached ? t("action.detach") : t("action.stop"), run: stop, enabled: canStop },
+    { id: "debug", label: t("action.debug"), run: debugPlay, enabled: canDebug },
+    { id: "debug_attach", label: t("action.debug_attach"), run: openAttachPicker, enabled: canAttach },
     { id: "build", label: t("action.build"), run: () => build({ kind: "build" }), enabled: hasProject },
     { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }), enabled: hasProject },
     { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }), enabled: hasProject },
@@ -273,6 +323,25 @@ export function commands(): Command[] {
     { id: "explain_file", label: t("action.explain_file"), run: explainActiveFile, enabled: canExplainFile },
     { id: "explain_error", label: t("action.explain_error"), run: explainSelectedProblem, enabled: canExplainProblem },
     { id: "ask_project", label: t("action.ask_project"), run: () => void askProject(), enabled: canAskProject },
+    // Module `debug`: loaded on first use if the module is on.
+    {
+      id: "toggle_breakpoint",
+      label: t("action.toggle_breakpoint"),
+      run: () => import("./debug.svelte").then((m) => m.toggleBreakpointAtCursor()).catch(showError),
+      enabled: () => unreal() && moduleEnabled("debug") && hasTab(),
+    },
+    {
+      id: "remove_all_breakpoints",
+      label: t("action.remove_all_breakpoints"),
+      run: () => import("./debug.svelte").then((m) => m.removeAllBreakpoints()).catch(showError),
+      enabled: () => unreal() && moduleEnabled("debug"),
+    },
+    { id: "debug_continue", label: t("action.debug_continue"), run: debugControl.continue, enabled: () => app.debugPhase === "paused" },
+    { id: "debug_pause", label: t("action.debug_pause"), run: debugControl.pause, enabled: () => app.debugPhase === "running" },
+    { id: "debug_step_over", label: t("action.debug_step_over"), run: debugControl.stepOver, enabled: () => app.debugPhase === "paused" },
+    { id: "debug_step_into", label: t("action.debug_step_into"), run: debugControl.stepInto, enabled: () => app.debugPhase === "paused" },
+    { id: "debug_step_out", label: t("action.debug_step_out"), run: debugControl.stepOut, enabled: () => app.debugPhase === "paused" },
+    { id: "debug_panel", label: t("action.debug_panel"), run: () => withDebug((m) => m.toggleDebugPanel()), enabled: () => debugging() },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
     { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },

@@ -20,6 +20,13 @@ pub fn set_app_handle(handle: AppHandle) {
     let _ = APP_HANDLE.set(handle);
 }
 
+/// Brings the window `label` to the front (a debug session stopped).
+pub fn focus_window(label: &str) {
+    if let Some(handle) = APP_HANDLE.get() {
+        crate::commands::focus(handle, label);
+    }
+}
+
 /// Event carrying a `fennec_ai::InstallStatus`, sent to every window.
 pub const AI_INSTALL_EVENT: &str = "ai-install";
 
@@ -53,12 +60,16 @@ impl AppCore {
         let settings = store.load_settings();
         let unreal = UnrealModule::default();
         let unreal_options = unreal.options.clone();
-        let modules: Vec<Box<dyn Module>> = vec![
+        #[allow(unused_mut)]
+        let mut modules: Vec<Box<dyn Module>> = vec![
             Box::new(unreal),
             Box::new(fennec_dotnet::DotnetModule),
             Box::new(fennec_index::IndexModule),
             Box::new(fennec_ai::AiModule),
         ];
+        // DbgEng is part of Windows (ADR-0012).
+        #[cfg(windows)]
+        modules.push(Box::new(fennec_debug::DebugModule));
         let mut registry = ModuleRegistry::new();
         for m in modules {
             registry.register(m);

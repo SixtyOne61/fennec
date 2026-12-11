@@ -4,7 +4,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
 import { t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
-import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
+import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
 import { addToHistory, capToasts } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
@@ -31,6 +31,7 @@ import {
   type AiRuntimeState,
   type Bootstrap,
   type Candidate,
+  type DebugPhase,
   type IndexStatus,
   type IndexSymbol,
   type SemanticStatus,
@@ -106,12 +107,23 @@ export const app = $state({
   editor: { running: false, external: false, connected: false, discoveryError: null as string | null },
   /** A Live Coding compile runs in the editor (whoever started it). */
   liveCoding: false,
+  /** Phase of the debug session (module `debug`); its details live in `lib/debug.svelte`. */
+  debugPhase: "none" as DebugPhase,
+  /** The debug session is attached to a process: Stop is Detach. */
+  debugAttached: false,
+  /** "Attach to process…" picker (module `debug`). */
+  attachPicker: false,
 
   tab: "build" as Tab,
   /** Layout remembered per project (with `tab`), see `persistLayout`. */
   layout: {
     viewerSplit: DEFAULT_SPLIT,
-    hiddenLevels: { build: [...DEFAULT_HIDDEN_LEVELS], run: [...DEFAULT_HIDDEN_LEVELS], editor: [...DEFAULT_HIDDEN_LEVELS] } as Record<Pane, string[]>,
+    hiddenLevels: {
+      build: [...DEFAULT_HIDDEN_LEVELS],
+      run: [...DEFAULT_HIDDEN_LEVELS],
+      editor: [...DEFAULT_HIDDEN_LEVELS],
+      debug: [...DEFAULT_HIDDEN_LEVELS],
+    } as Record<Pane, string[]>,
     groupProblemsByFile: false,
     sidebarVisible: true,
     sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
@@ -123,6 +135,10 @@ export const app = $state({
     /** The AI side panel; it shows only while the module and its explanations option are on. */
     aiPanelOpen: false,
     aiPanelWidth: DEFAULT_AI_PANEL_WIDTH,
+    /** The Debug side panel (module `debug`); it shows only during a debug session. */
+    debugPanelOpen: true,
+    debugPanelWidth: DEFAULT_DEBUG_PANEL_WIDTH,
+    debugEngineFrames: true,
   },
   /** Tabs with activity the user has not seen (a process started there). */
   activity: {} as Partial<Record<Tab, boolean>>,
@@ -159,13 +175,16 @@ export const app = $state({
   toastHistoryUnread: 0,
   focused: true,
   /** Version counters of the console buffers, read by components. */
-  consoleVersion: { build: 0, run: 0, editor: 0 } as Record<Pane, number>,
+  consoleVersion: { build: 0, run: 0, editor: 0, debug: 0 } as Record<Pane, number>,
 });
+
+const PANES: readonly Pane[] = ["build", "run", "editor", "debug"];
 
 export const consoles: Record<Pane, LineBuffer> = {
   build: new LineBuffer(),
   run: new LineBuffer(),
   editor: new LineBuffer(),
+  debug: new LineBuffer(),
 };
 
 export const problems = new SvelteMap<number, Problem>();
@@ -269,6 +288,21 @@ export function navigate(path: string, line: number | null = null, column: numbe
   app.viewerJump++;
   // Ranked first by Go to file; ignored outside the project.
   void api.recordRecentFile(path).catch(() => {});
+}
+
+/**
+ * Shows `line` of `path` like `navigate`, but adds to the back / forward
+ * history only when it is another file than the one shown (a debug stop:
+ * stepping in a file is not a navigation).
+ */
+export function revealLine(path: string, line: number) {
+  const shown = app.viewerTabs.active;
+  if (shown == null || pathKey(shown) !== pathKey(path)) {
+    navigate(path, line);
+    return;
+  }
+  app.viewerTabs = openTab(app.viewerTabs, path, line, null);
+  app.viewerJump++;
 }
 
 /** Line shown by the viewer for its file, set by FileViewer while it is mounted. */
@@ -444,9 +478,12 @@ function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
   const actions: Record<string, { label: string; run: () => void }> = {
     focusEditor: { label: t("notice.focusEditor"), run: () => void api.unreal.focusEditor() },
     liveCoding: { label: t("notice.liveCoding"), run: () => void api.unreal.liveCoding() },
+    debugAttach: { label: t("notice.debugAttach"), run: () => (app.attachPicker = true) },
   };
+  // Not a failure: the editor is only waiting in the debugger.
+  const info = e.key === "notice.editorPausedInDebugger";
   toast({
-    severity: "warning",
+    severity: info ? "info" : "warning",
     title: t(e.key),
     message: e.detail ?? "",
     action: e.action ? actions[e.action] : undefined,
@@ -466,6 +503,29 @@ const filesListeners = new Set<(e: FilesChanged) => void>();
 export function onFilesChanged(f: (e: FilesChanged) => void): () => void {
   filesListeners.add(f);
   return () => filesListeners.delete(f);
+}
+
+export type DebugEvent = Extract<
+  UiEvent,
+  { type: "debugState" | "debugStopped" | "debugBreakpoints" | "debugEnded" | "debugSymbolsMissing" }
+>;
+const debugListeners = new Set<(e: DebugEvent) => void>();
+
+/** Calls `f` with every debug event (module `debug`, see `debug.svelte.ts`). Returns the unsubscribe function. */
+export function onDebugEvent(f: (e: DebugEvent) => void): () => void {
+  debugListeners.add(f);
+  return () => debugListeners.delete(f);
+}
+
+function onDebugState(e: Extract<UiEvent, { type: "debugState" }>) {
+  const was = app.debugPhase;
+  app.debugPhase = e.phase;
+  app.debugAttached = e.phase !== "none" && e.attached;
+  if (was === "none" && e.phase === "starting") {
+    const next = tabOnStart(app.tab, "debug", problems.size);
+    if (next) app.tab = next;
+    else app.activity.debug = true;
+  }
 }
 
 export type SearchEvent = Extract<UiEvent, { type: "searchResults" | "searchDone" }>;
@@ -535,6 +595,16 @@ export function handleBatch(events: UiEvent[]) {
       case "semanticStatus":
         app.semantic = e.status;
         break;
+      case "debugState":
+        onDebugState(e);
+        for (const f of debugListeners) f(e);
+        break;
+      case "debugStopped":
+      case "debugBreakpoints":
+      case "debugEnded":
+      case "debugSymbolsMissing":
+        for (const f of debugListeners) f(e);
+        break;
     }
   }
   for (const p of touched) app.consoleVersion[p] = consoles[p].version;
@@ -578,7 +648,7 @@ export function applyPlainFolder(root: string, layout: Layout) {
 
 function applyLayout(saved: Layout, provider: string | undefined) {
   projectGeneration++;
-  const { tab, ...layout } = sanitizeLayout(saved, tabsFor(provider), defaultTab(provider));
+  const { tab, ...layout } = sanitizeLayout(saved, tabsFor(provider, moduleEnabled("debug")), defaultTab(provider));
   app.tab = tab;
   app.layout = layout;
   app.viewerTabs = restoreTabs(saved.viewerTabs, saved.activeViewerTab);
@@ -591,7 +661,7 @@ function applyLayout(saved: Layout, provider: string | undefined) {
   app.problemsFilter = { source: "all", hidden: [], text: "" };
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
-  for (const p of ["build", "run", "editor"] as Pane[]) app.consoleVersion[p] = consoles[p].version;
+  for (const p of PANES) app.consoleVersion[p] = consoles[p].version;
 }
 
 /** Reads the semantic search state once (its first event may come before
@@ -619,6 +689,9 @@ export function resetProject() {
   app.semantic = null;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.liveCoding = false;
+  app.debugPhase = "none";
+  app.debugAttached = false;
+  app.attachPicker = false;
   app.build = { running: false, label: "" };
   app.run = { running: false };
   for (const c of Object.values(consoles)) c.clear();

@@ -101,6 +101,9 @@ pub struct Notifications {
     pub os: bool,
     /// Lowest severity that triggers an OS notification: `error` or `warning`.
     pub os_min_severity: String,
+    /// Bring the window to the front when a debug session stops (module
+    /// `debug`): a breakpoint, a step, an ensure, a crash.
+    pub focus_on_debug_stop: bool,
 }
 
 impl Default for Notifications {
@@ -109,6 +112,7 @@ impl Default for Notifications {
             toast: true,
             os: true,
             os_min_severity: "error".into(),
+            focus_on_debug_stop: true,
         }
     }
 }
@@ -199,6 +203,23 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         // A question answered from semantic search (phase 4 ticket 10):
         // the Search view's Ask, Ctrl+Enter there.
         ("ask_project", ""),
+        // Module `debug`: F9 on the cursor line of the viewer; "Remove all
+        // breakpoints" from the palette.
+        ("toggle_breakpoint", "F9"),
+        // Debug: build like Play, then the editor under the debugger.
+        ("debug", "Alt+F5"),
+        ("remove_all_breakpoints", ""),
+        // "Attach to process…" (also in the Debug button's menu).
+        ("debug_attach", ""),
+        // During a debug session. F5 is Continue only while paused (else
+        // Play): the keyboard picks the action that applies.
+        ("debug_continue", "F5"),
+        ("debug_pause", "Ctrl+Alt+Pause"),
+        ("debug_step_over", "F10"),
+        ("debug_step_into", "F11"),
+        ("debug_step_out", "Shift+F11"),
+        // Shows or hides the Debug side panel during a session.
+        ("debug_panel", ""),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))
@@ -275,6 +296,9 @@ pub struct ProjectState {
     /// Files recently opened in the viewer, most recent first: relative to
     /// the project root, `/`-separated (Ctrl+P ranks them first).
     pub recent_files: Vec<String>,
+    /// Breakpoints (module `debug`): lines by file, the file relative to the
+    /// project root or, for an engine file, `Engine/...`; `/`-separated.
+    pub breakpoints: BTreeMap<String, Vec<u32>>,
 }
 
 /// Workspace layout remembered per project. Values are checked by the UI;
@@ -310,6 +334,13 @@ pub struct Layout {
     pub ai_panel_open: Option<bool>,
     /// AI side panel width in pixels.
     pub ai_panel_width: Option<f32>,
+    /// Debug side panel (module `debug`) shown during a debug session;
+    /// `None` means shown.
+    pub debug_panel_open: Option<bool>,
+    /// Debug side panel width in pixels.
+    pub debug_panel_width: Option<f32>,
+    /// The call stack shows the engine's frames; `None` means shown.
+    pub debug_engine_frames: Option<bool>,
 }
 
 /// One file viewer tab remembered per project.
@@ -510,12 +541,29 @@ mod tests {
     fn explain_has_its_own_default_key() {
         let k = default_keybindings();
         assert_eq!(k["explain_symbol"], "Ctrl+Alt+E");
-        // No two default actions share a key.
-        let mut keys: Vec<&String> = k.values().filter(|key| !key.is_empty()).collect();
+        // No two default actions share a key, but Continue: F5 is Play
+        // except while a debug session is paused.
+        let mut keys: Vec<&String> = k
+            .iter()
+            .filter(|(action, key)| !key.is_empty() && *action != "debug_continue")
+            .map(|(_, key)| key)
+            .collect();
         let all = keys.len();
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), all, "two default actions share a key");
+        assert_eq!(k["debug_continue"], k["play"]);
+    }
+
+    #[test]
+    fn debug_session_keys_follow_visual_studio() {
+        let k = default_keybindings();
+        assert_eq!(k["debug_continue"], "F5");
+        assert_eq!(k["debug_pause"], "Ctrl+Alt+Pause");
+        assert_eq!(k["debug_step_over"], "F10");
+        assert_eq!(k["debug_step_into"], "F11");
+        assert_eq!(k["debug_step_out"], "Shift+F11");
+        assert!(Notifications::default().focus_on_debug_stop);
     }
 
     #[test]
@@ -749,6 +797,9 @@ mod tests {
                 expanded_folders: vec!["Source".into(), "Source/Game".into()],
                 ai_panel_open: Some(true),
                 ai_panel_width: Some(420.0),
+                debug_panel_open: Some(false),
+                debug_panel_width: Some(350.0),
+                debug_engine_frames: Some(false),
                 ..Default::default()
             },
             ..Default::default()
@@ -767,6 +818,14 @@ mod tests {
         assert_eq!(
             (old.layout.ai_panel_open, old.layout.ai_panel_width),
             (None, None)
+        );
+        assert_eq!(
+            (
+                old.layout.debug_panel_open,
+                old.layout.debug_panel_width,
+                old.layout.debug_engine_frames
+            ),
+            (None, None, None)
         );
         assert!(old.layout.expanded_folders.is_empty());
 
@@ -792,5 +851,25 @@ mod tests {
             Path::new(r"C:\Projects\Game\"),
             Path::new("c:/projects/game")
         ));
+    }
+
+    #[test]
+    fn breakpoints_survive_a_restart() {
+        let (_t, s) = store();
+        let root = Path::new("C:/Projects/Game");
+        assert!(s.project_state(root).breakpoints.is_empty());
+        let mut st = ProjectState::default();
+        st.breakpoints
+            .insert("Source/Game/Hero.cpp".into(), vec![12, 40]);
+        st.breakpoints
+            .insert("Engine/Source/Runtime/Core/Private/A.cpp".into(), vec![3]);
+        s.save_project_state(root, &st).unwrap();
+        assert_eq!(s.project_state(root).breakpoints, st.breakpoints);
+        // A state file from before breakpoints still reads.
+        let old = serde_json::json!({"launch_args": "-log"});
+        std::fs::write(s.project_state_path(root), old.to_string()).unwrap();
+        let back = s.project_state(root);
+        assert_eq!(back.launch_args, "-log");
+        assert!(back.breakpoints.is_empty());
     }
 }

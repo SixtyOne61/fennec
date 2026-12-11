@@ -4,11 +4,15 @@ import type { Pane } from "./ipc";
 
 export type Tab = Pane | "problems";
 
-const CONSOLE_TABS: readonly Tab[] = ["build", "run", "editor"];
+const CONSOLE_TABS: readonly Tab[] = ["build", "run", "editor", "debug"];
 
-/** Bottom tabs, in display order. */
-export function tabsFor(provider: string | undefined): Tab[] {
-  return provider === "unreal" ? ["editor", "build", "run", "problems"] : ["build", "run", "problems"];
+/**
+ * Bottom tabs, in display order. `debug`: the `debug` module is on (its
+ * console is shown for Unreal projects only in this phase).
+ */
+export function tabsFor(provider: string | undefined, debug = false): Tab[] {
+  if (provider !== "unreal") return ["build", "run", "problems"];
+  return debug ? ["editor", "build", "run", "debug", "problems"] : ["editor", "build", "run", "problems"];
 }
 
 /** Tab shown when a project opens with no saved layout. */

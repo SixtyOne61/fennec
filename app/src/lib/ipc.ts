@@ -7,6 +7,12 @@ import type { Action } from "./bindings/Action";
 import type { AiRuntimeEvent } from "./bindings/AiRuntimeEvent";
 import type { Bootstrap } from "./bindings/Bootstrap";
 import type { CleanTarget } from "./bindings/CleanTarget";
+import type { DebugProcess } from "./bindings/DebugProcess";
+import type { DebugStack } from "./bindings/DebugStack";
+import type { DebugStatus } from "./bindings/DebugStatus";
+import type { DebugStepKind } from "./bindings/DebugStepKind";
+import type { DebugTarget } from "./bindings/DebugTarget";
+import type { DebugVariables } from "./bindings/DebugVariables";
 import type { ErrorLocation } from "./bindings/ErrorLocation";
 import type { ExplainTarget } from "./bindings/ExplainTarget";
 import type { Feature } from "./bindings/Feature";
@@ -45,6 +51,21 @@ export type { AgentPreset } from "./bindings/AgentPreset";
 export type { Bootstrap } from "./bindings/Bootstrap";
 export type { Candidate } from "./bindings/Candidate";
 export type { CleanTarget } from "./bindings/CleanTarget";
+export type { DebugBreakpoint } from "./bindings/DebugBreakpoint";
+export type { DebugEngineKind } from "./bindings/DebugEngineKind";
+export type { DebugFileBreakpoints } from "./bindings/DebugFileBreakpoints";
+export type { DebugFrame } from "./bindings/DebugFrame";
+export type { DebugFrameOrigin } from "./bindings/DebugFrameOrigin";
+export type { DebugProcess } from "./bindings/DebugProcess";
+export type { DebugLocation } from "./bindings/DebugLocation";
+export type { DebugPhase } from "./bindings/DebugPhase";
+export type { DebugStack } from "./bindings/DebugStack";
+export type { DebugStatus } from "./bindings/DebugStatus";
+export type { DebugStepKind } from "./bindings/DebugStepKind";
+export type { DebugTarget } from "./bindings/DebugTarget";
+export type { DebugUnavailable } from "./bindings/DebugUnavailable";
+export type { DebugVariable } from "./bindings/DebugVariable";
+export type { DebugVariables } from "./bindings/DebugVariables";
 export type { Diagnostic } from "./bindings/Diagnostic";
 export type { EditorPreset } from "./bindings/EditorPreset";
 export type { ErrorLocation } from "./bindings/ErrorLocation";
@@ -204,5 +225,34 @@ export const api = {
     cleanPlan: () => invoke<CleanTarget[]>("unreal_clean_plan"),
     clean: (names: string[]) => invoke<number>("unreal_clean", { names }),
     enableRemote: () => invoke<void>("unreal_enable_remote"),
+  },
+  /** Module `debug` (only called while it is on). */
+  debug: {
+    status: () => invoke<DebugStatus>("debug_status"),
+    start: (target: DebugTarget) => invoke<void>("debug_start", { target }),
+    /** Debug (Alt+F5): build like Play, then the editor under the debugger. */
+    play: () => invoke<Outcome>("debug_play"),
+    /** "Attach to process…": the user's processes, the project's and the editors first. */
+    processes: () => invoke<DebugProcess[]>("debug_processes"),
+    /** Attaches to `pid`; Stop then detaches (the process is never killed). */
+    attach: (pid: number) => invoke<void>("debug_attach", { pid }),
+    /** "Don't show again for this engine" (`engine`: the notice's build key). */
+    symbolsNoticeOff: (engine: string) => invoke<void>("debug_symbols_notice_off", { engine }),
+    stop: () => invoke<void>("debug_stop"),
+    setBreakpoints: (path: string, lines: number[]) => invoke<void>("debug_set_breakpoints", { path, lines }),
+    clearBreakpoints: () => invoke<void>("debug_clear_breakpoints"),
+    /** Continue (F5 while paused). */
+    continue: () => invoke<void>("debug_continue"),
+    /** Pause (Ctrl+Alt+Pause) while the debuggee runs. */
+    pause: () => invoke<void>("debug_pause"),
+    /** Step over / into / out while paused. */
+    step: (kind: DebugStepKind) => invoke<void>("debug_step", { kind }),
+    /** "Load more" of the call stack: frames from `start` of the stop `stop`. */
+    stack: (stop: number, start: number) => invoke<DebugStack>("debug_stack", { stop, start }),
+    /** The first page of the locals of a frame (`frame`: its id) of the stop `stop`. */
+    locals: (stop: number, frame: number) => invoke<DebugVariables>("debug_locals", { stop, frame }),
+    /** A page of the children of a value from `start` (expanding it, "Load more"). */
+    variables: (stop: number, reference: number, start: number) =>
+      invoke<DebugVariables>("debug_variables", { stop, reference, start }),
   },
 };

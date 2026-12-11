@@ -63,6 +63,13 @@ fn export_all(dir: &Path) {
         crate::handoff::ErrorLocation,
         crate::handoff::Handoff,
         crate::mcp::McpInfo,
+        // Debugger.
+        crate::session::DebugTarget,
+        crate::session::DebugStatus,
+        crate::session::DebugStepKind,
+        crate::session::DebugStack,
+        crate::session::DebugVariables,
+        crate::session::DebugProcess,
     );
 }
 

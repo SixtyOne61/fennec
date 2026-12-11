@@ -5,12 +5,14 @@
 mod ai;
 mod app;
 mod build;
+mod debug;
 mod navigation;
 mod unreal;
 
 pub use ai::*;
 pub use app::*;
 pub use build::*;
+pub use debug::*;
 pub use navigation::*;
 pub use unreal::*;
 

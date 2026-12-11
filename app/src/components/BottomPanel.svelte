@@ -1,12 +1,12 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import type { Pane } from "../lib/ipc";
-  import { app, problems, type Tab } from "../lib/state.svelte";
+  import { app, moduleEnabled, problems, type Tab } from "../lib/state.svelte";
   import { tabsFor } from "../lib/tabs";
   import Console from "./Console.svelte";
   import Problems from "./Problems.svelte";
 
-  const tabs = $derived<Tab[]>(tabsFor(app.project?.info.provider));
+  const tabs = $derived<Tab[]>(tabsFor(app.project?.info.provider, moduleEnabled("debug")));
 
   const counts = $derived.by(() => {
     let crash = 0, error = 0, warning = 0;
@@ -19,6 +19,9 @@
   });
 
   const consoleTabs = $derived(tabs.filter((x): x is Pane => x !== "problems"));
+  /** Module `debug`: the Debug panel's header (session state, why it stopped). */
+  const hasDebug = $derived(consoleTabs.includes("debug"));
+  const DebugHeader = $derived(hasDebug ? import("../modules/debug/DebugHeader.svelte") : null);
 
   // Showing a tab marks its activity as seen.
   $effect(() => {
@@ -26,7 +29,11 @@
     if (app.activity[tab]) app.activity[tab] = false;
   });
 
-  const running = (tab: Tab) => (tab === "build" && app.build.running) || (tab === "run" && app.run.running) || (tab === "editor" && app.editor.running);
+  const running = (tab: Tab) =>
+    (tab === "build" && app.build.running) ||
+    (tab === "run" && app.run.running) ||
+    (tab === "editor" && app.editor.running) ||
+    (tab === "debug" && app.debugPhase !== "none");
 </script>
 
 <section class="panel">
@@ -51,7 +58,14 @@
     <!-- Consoles stay mounted: filters, search and scroll survive tab switches. -->
     {#each consoleTabs as pane (pane)}
       <div class="pane" class:hidden={app.tab !== pane} role="tabpanel" aria-hidden={app.tab !== pane}>
-        <Console {pane} />
+        {#if pane === "debug" && DebugHeader}
+          <div class="stack">
+            {#await DebugHeader then m}<m.default />{/await}
+            <div class="fill"><Console {pane} /></div>
+          </div>
+        {:else}
+          <Console {pane} />
+        {/if}
       </div>
     {/each}
   </div>
@@ -109,6 +123,17 @@
   .pane {
     position: absolute;
     inset: 0;
+  }
+  .stack {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .fill {
+    flex: 1;
+    min-height: 0;
+    position: relative;
   }
   /* visibility, not display: keeps the scroll position and the measured height. */
   .pane.hidden {

@@ -13,7 +13,7 @@ Fennec is a lightweight launcher for Unreal Engine and .NET projects: build, run
 ## Non-goals (Phase 1)
 
 - Linux and macOS: dropped on 2026-12-01 (Windows only; may return later at very low priority). Existing `cfg(unix)` code paths are kept but untested.
-- No debugger (breakpoints, stepping). Ever, until after Phase 3.
+- No debugger (breakpoints, stepping). Ever, until after Phase 3. (lifted on 2026-12-10, see `.scratch/debugger/`)
 - No code editing (read-only viewer only).
 - No file index, symbol navigation, fuzzy file search (Phase 2), no AI (Phase 3).
 - No past editor log sessions: only the current session is shown.

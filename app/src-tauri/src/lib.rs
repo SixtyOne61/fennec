@@ -6,6 +6,7 @@ mod cli;
 mod commands;
 mod context_menu;
 mod core;
+pub mod debug_host;
 mod events;
 mod handoff;
 mod logging;
@@ -228,6 +229,21 @@ pub fn run() {
             commands::unreal_clean_plan,
             commands::unreal_clean,
             commands::unreal_enable_remote,
+            commands::debug_status,
+            commands::debug_start,
+            commands::debug_play,
+            commands::debug_processes,
+            commands::debug_attach,
+            commands::debug_symbols_notice_off,
+            commands::debug_stop,
+            commands::debug_set_breakpoints,
+            commands::debug_clear_breakpoints,
+            commands::debug_continue,
+            commands::debug_pause,
+            commands::debug_step,
+            commands::debug_stack,
+            commands::debug_locals,
+            commands::debug_variables,
             mcp::mcp_info,
         ])
         .run(tauri::generate_context!())

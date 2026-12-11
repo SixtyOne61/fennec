@@ -17,7 +17,7 @@
   import { openAt, openPath, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
-  import { actionFor, isTextField, typesAltGrCharacter } from "./lib/keys";
+  import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
   import { app, applyBootstrap, handleBatch, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
@@ -32,6 +32,9 @@
     else document.documentElement.dataset.accent = s.accent;
   });
 
+  /** Module `debug`: "Attach to process…", loaded only while open. */
+  const AttachPicker = $derived(app.attachPicker && moduleEnabled("debug") ? import("./modules/debug/AttachPicker.svelte") : null);
+
   function onKey(e: KeyboardEvent) {
     // Shortcut capture in Settings handles its own keys.
     if ((e.target as HTMLElement)?.closest?.("[data-capture-keys]")) return;
@@ -42,13 +45,15 @@
       else if (app.outlineOpen) app.outlineOpen = false;
       else if (app.definitionPicker) app.definitionPicker = null;
       else if (app.locationPicker) app.locationPicker = null;
+      else if (app.attachPicker) app.attachPicker = false;
       else if (app.settingsOpen) app.settingsOpen = false;
       else if (app.picker) app.picker = null;
       return;
     }
     // AltGr+E types € in a field: not Ctrl+Alt+E.
     if (typesAltGrCharacter(e) && isTextField(e.target)) return;
-    const action = actionFor(e, app.keybindings);
+    // F5 is Continue while a debug session is paused, Play otherwise.
+    const action = pickAction(actionsFor(e, app.keybindings), app.debugPhase);
     if (action) {
       e.preventDefault();
       runCommand(action);
@@ -78,6 +83,7 @@
         const boot = await api.bootstrap();
         applyBootstrap(boot);
         if (moduleEnabled("ai")) void import("./lib/ai.svelte").then((m) => m.startAi());
+        if (moduleEnabled("debug")) void import("./lib/debug.svelte").then((m) => m.startDebug());
         await api.subscribe(handleBatch);
         if (boot.pendingPath) await openPath(boot.pendingPath);
         if (boot.pendingGoto) openAt(boot.pendingGoto);
@@ -116,5 +122,6 @@
 {#if app.outlineOpen && app.index}<Outline />{/if}
 {#if app.definitionPicker}<DefinitionPicker />{/if}
 {#if app.locationPicker}<LocationPicker />{/if}
+{#if AttachPicker}{#await AttachPicker then m}<m.default />{/await}{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 <Toasts />

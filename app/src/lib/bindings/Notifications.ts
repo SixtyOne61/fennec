@@ -12,4 +12,9 @@ os: boolean,
 /**
  * Lowest severity that triggers an OS notification: `error` or `warning`.
  */
-os_min_severity: string, };
+os_min_severity: string, 
+/**
+ * Bring the window to the front when a debug session stops (module
+ * `debug`): a breakpoint, a step, an ensure, a crash.
+ */
+focus_on_debug_stop: boolean, };

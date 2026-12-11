@@ -7,7 +7,8 @@
 //!   Ctrl+P / Ctrl+T pickers, recent files;
 //! - [`ai`]: the semantic search pipeline and explanations (the hand-off
 //!   reads the navigation part, see `crate::handoff`);
-//! - [`unreal`]: Unreal tools (no state of their own).
+//! - [`unreal`]: Unreal tools (no state of their own);
+//! - [`debug`]: the debug session and the breakpoints (module `debug`).
 //!
 //! The open project itself (project, selection, run mode, launch
 //! arguments) is kept here, behind `opened`.
@@ -15,7 +16,8 @@
 //! # Locks
 //!
 //! The locks of the session are `opened`, the build part's state and its
-//! problems, the navigation part's state and the AI part's state. Each is a
+//! problems, the navigation part's state, the AI part's state and the debug
+//! part's state. Each is a
 //! leaf: it is taken, read or written, and released before anything else is
 //! called (another part, the core's `settings` / `registry`, the event bus,
 //! the shared engine index table, a picker's own lock). No method holds two
@@ -32,10 +34,15 @@
 
 mod ai;
 mod build;
+mod debug;
 mod navigation;
 mod unreal;
 
 pub use build::Outcome;
+pub use debug::{
+    DebugEngineKind, DebugFileBreakpoints, DebugLocation, DebugPhase, DebugProcess, DebugStack,
+    DebugStatus, DebugStepKind, DebugTarget, DebugVariables,
+};
 
 use crate::core::AppCore;
 use crate::events::EventBus;
@@ -73,6 +80,7 @@ pub struct Session {
     build: build::BuildPart,
     navigation: navigation::NavigationPart,
     ai: ai::AiPart,
+    debug: debug::DebugPart,
     /// Text search (see `search::start`).
     pub searches: crate::search::Searches,
 }
@@ -100,6 +108,7 @@ impl Session {
             build: Default::default(),
             navigation: Default::default(),
             ai: Default::default(),
+            debug: Default::default(),
             searches: Default::default(),
         })
     }
@@ -182,6 +191,7 @@ impl Session {
             }
             self.start_monitor(ue_project, info.root.clone());
         }
+        self.debug_load();
         let mut layout = saved.layout;
         layout.drop_missing(&info.root);
         OpenedProject {
@@ -270,6 +280,9 @@ trait Parts {
     fn cancel_search(&self);
     /// Deletes the context files handed to an external agent.
     fn remove_handoff_files(&self);
+    /// Stops the debug session (a launched debuggee killed, an attached one
+    /// detached) and forgets the breakpoints.
+    fn close_debug(&self);
     /// Stops the log tails, the monitor and the build; forgets the run.
     fn close_build(&self);
     /// Drops the semantic pipeline.
@@ -301,6 +314,7 @@ fn close(parts: &impl Parts) {
     parts.cancel_search();
     // While the project is still known: the files are named after it.
     parts.remove_handoff_files();
+    parts.close_debug();
     parts.close_build();
     // Before the files: the vectors and the index follow their watcher.
     parts.close_ai();
@@ -328,6 +342,10 @@ impl Parts for Session {
         if let Some(root) = self.project_root() {
             crate::handoff::remove_project_files(&crate::handoff::context_dir(), &root);
         }
+    }
+
+    fn close_debug(&self) {
+        self.debug_close();
     }
 
     fn close_build(&self) {
@@ -376,6 +394,9 @@ mod tests {
         }
         fn remove_handoff_files(&self) {
             self.log("remove_handoff_files");
+        }
+        fn close_debug(&self) {
+            self.log("close_debug");
         }
         fn close_build(&self) {
             self.log("close_build");
@@ -433,6 +454,7 @@ mod tests {
             [
                 "cancel_search",
                 "remove_handoff_files",
+                "close_debug",
                 "close_build",
                 "close_ai",
                 "close_navigation"

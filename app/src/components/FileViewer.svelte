@@ -16,6 +16,7 @@
     closeOtherViewerTabs,
     closeViewerTab,
     closeViewerTabsToRight,
+    moduleEnabled,
     setViewerCursor,
     setViewerFind,
     setViewerPosition,
@@ -23,6 +24,7 @@
     toggleViewerPin,
   } from "../lib/state.svelte";
   import { activeTab, pathKey, setScroll, type ViewerTab } from "../lib/viewerTabs";
+  import type { ViewerBreakpoints } from "../lib/viewerBreakpoints.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
 
@@ -30,6 +32,10 @@
   let tabBar: HTMLDivElement | undefined = $state();
   // Only the active tab has a CodeMirror view; the others keep path, line and scroll.
   let view: EditorView | null = null;
+  // The breakpoint gutter of `view` (module `debug`, Unreal projects), when loaded.
+  let breakpoints: ViewerBreakpoints | null = null;
+  // Bumped when a view is created: the gutter follows it.
+  let viewSeq = $state(0);
   let loadedPath = "";
   let lastJump = -1;
   let loadSeq = 0;
@@ -68,17 +74,17 @@
         if (seq !== loadSeq) return;
         error = "";
         truncated = file.truncated;
-        view?.destroy();
+        dropView();
         // A navigation goes to its line; a tab switch restores the scroll.
         const restore = !isJump && tab.scroll != null ? tab.scroll : null;
         const created = cm.createViewer(host!, tab.path, file.content, restore == null ? tab.line : null, tab.column, onDefinition);
         view = created;
         loadedPath = tab.path;
+        viewSeq++;
         if (restore != null) requestAnimationFrame(() => (created.scrollDOM.scrollTop = restore));
       } catch (e) {
         if (seq !== loadSeq) return;
-        view?.destroy();
-        view = null;
+        dropView();
         loadedPath = "";
         truncated = false;
         error = String(e);
@@ -86,7 +92,33 @@
     })();
   });
 
-  $effect(() => () => view?.destroy());
+  $effect(() => () => dropView());
+
+  function dropView() {
+    breakpoints?.detach();
+    breakpoints = null;
+    view?.destroy();
+    view = null;
+  }
+
+  // The breakpoint gutter, while the `debug` module is on in an Unreal project.
+  $effect(() => {
+    void viewSeq;
+    const wanted = moduleEnabled("debug") && app.project?.info.provider === "unreal";
+    untrack(() => {
+      breakpoints?.detach();
+      breakpoints = null;
+      if (!wanted || !view) return;
+      const v = view;
+      const path = loadedPath;
+      void import("../lib/viewerBreakpoints.svelte")
+        .then((m) => {
+          if (view !== v || breakpoints) return;
+          breakpoints = m.attachBreakpoints(v, path);
+        })
+        .catch(showError);
+    });
+  });
 
   /** Ctrl+click: go to definition, with the code index loaded on first use. */
   function onDefinition(line: number, lineText: string, column: number) {
@@ -207,7 +239,9 @@
    * headers too while they are attached), and Copy when text is selected.
    * Then, for the selection or else the symbol, "Ask the external agent"
    * (when one is configured) and "Copy context", with or without the `ai`
-   * module. With none of them the webview's own menu stays.
+   * module. Last, "Toggle breakpoint" on the clicked line in a C++ file
+   * while the `debug` module is on. With none of them the webview's own
+   * menu stays.
    */
   function openCodeMenu(e: MouseEvent) {
     if (!view || !loadedPath) return;
@@ -222,6 +256,9 @@
       if (agentAvailable()) items.push({ label: t("agent.ask"), run: () => askAgent(handed) });
       items.push({ label: t("agent.copyContext"), run: () => copyContext(handed) });
     }
+    // Module `debug`: last, on the clicked line.
+    const bp = breakpoints;
+    if (bp?.available()) items.push({ label: t("action.toggle_breakpoint"), run: () => bp.toggle(line) });
     if (items.length === 0) return;
     const sel = v.state.selection.main;
     if (!sel.empty) {

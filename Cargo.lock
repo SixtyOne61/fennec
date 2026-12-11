@@ -1061,6 +1061,7 @@ dependencies = [
  "directories",
  "fennec-ai",
  "fennec-core",
+ "fennec-debug",
  "fennec-diagnostics",
  "fennec-dotnet",
  "fennec-files",
@@ -1094,6 +1095,19 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "ts-rs",
+]
+
+[[package]]
+name = "fennec-debug"
+version = "0.9.6"
+dependencies = [
+ "fennec-core",
+ "fennec-runner",
+ "log",
+ "serde_json",
+ "tempfile",
+ "windows",
+ "windows-core 0.61.2",
 ]
 
 [[package]]

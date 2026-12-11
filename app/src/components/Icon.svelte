@@ -37,6 +37,15 @@
     sparkles: "M6.5 2l1.1 3.4L11 6.5 7.6 7.6 6.5 11 5.4 7.6 2 6.5l3.4-1.1zM12 9l.6 1.7 1.7.6-1.7.6L12 13.6l-.6-1.7-1.7-.6 1.7-.6z",
     // A terminal window with a prompt: "Ask the external agent".
     terminal: "M2 3h12v10H2zM4.5 6.5L6.5 8l-2 1.5M8 10h3",
+    // A bug: body, legs, antennae (Debug).
+    bug: "M5.5 7a2.5 2.5 0 0 1 5 0v3.5a2.5 2.5 0 0 1-5 0zM8 7v6M2.5 9h3M10.5 9h3M3 12.5l2.6-1M13 12.5l-2.6-1M3 5.5l2.6 1.2M13 5.5l-2.6 1.2M6.5 3l.8 1.6M9.5 3l-.8 1.6",
+    // Debug session: Continue (a bar then play), Pause, Step over (an arc
+    // over a dot), Step into (an arrow down to a dot), Step out (up from it).
+    continue: "M3 3.5v9M6 3.5v9l7-4.5z",
+    pause: "M5 3.5v9M11 3.5v9",
+    "step-over": "M2.5 9a5.5 5.5 0 0 1 10.6-2M13.5 3.5v3.5H10",
+    "step-into": "M8 1.5v8M5 6.5L8 9.5l3-3",
+    "step-out": "M8 10.5V2.5M5 5.5L8 2.5l3 3",
     // Push pin, head up-right, needle down-left.
     pin: "M9.5 1.5l5 5-1.5.5-3 3 .5 3-1 1-7-7 1-1 3 .5 3-3zM5 11l-3.5 3.5",
   };
@@ -46,6 +55,12 @@
   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {#if name === "play" || name === "stop"}
     <path d={paths[name]} fill="currentColor" stroke="none" />
+  {:else if name === "continue"}
+    <path d="M3 3.5v9" />
+    <path d="M6 3.5v9l7-4.5z" fill="currentColor" stroke="none" />
+  {:else if name === "step-over" || name === "step-into" || name === "step-out"}
+    <path d={paths[name]} />
+    <circle cx="8" cy={name === "step-over" ? 12.5 : 13.5} r="1.4" fill="currentColor" stroke="none" />
   {:else if name === "dots"}
     <path d={paths[name]} stroke-width="2.4" />
   {:else}

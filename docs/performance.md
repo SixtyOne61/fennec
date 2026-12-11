@@ -156,3 +156,27 @@ Whole app (WebView2 included) with the `ai` module on, both options checked, no 
 
 Well within the target, and lower than the 172 MB read on v0.5.1 after a long session with a busy console: these are controlled readings 90 s after opening, the console nearly empty. Startup was 258 to 276 ms (UI loaded).
 - **Under VRAM pressure** (editor in Play): not measured, as in ticket 09; the fit would then leave layers on the CPU, with fewer tokens per second.
+
+## Debugger (module `debug`)
+
+Targets (spec of the debugger, "Product principles"): Fennec's idle RAM with the module on and no session does not move (< 250 MB with an indexed Unreal project); the debug host exists only during a session and gives everything back when it ends. Measured on 2026-12-11 on **a laptop (Ryzen 7 6800U, 16 GB)**, not the workstation of the sections above: the full Powerz editor does not fit beside a debugger there (it reaches 6+ GB while loading and died twice), so the measures that need the editor up are to be repeated on the workstation (ticket 10 of the debugger).
+
+Whole app, `./scripts/measure-perf.ps1 -Exe target/release/fennec.exe -Open <Powerz.uproject> -IdleSeconds 90` (median of 3 runs, after a warm-up run that indexed Powerz; `ai` module off in both, to keep a semantic first pass out of the reading):
+
+| Date | Build | `debug` module | RAM (whole process tree) | Processes | Startup |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-11 | `main` + debugger tickets 01-09 and 11 | off | 103.6 MB | 7 | 446 ms |
+| 2026-12-11 | idem | on, no session | 103.9 MB | 7 | 426 ms |
+
+Debug host (`fennec.exe debug-host`, release), private memory, Powerz DebugGame Editor (engine with its PDBs), a breakpoint in a project `Tick`, driven over DAP by a script:
+
+| Scenario | Host private memory | Times |
+| --- | --- | --- |
+| Launch, no breakpoint, editor loading | 25–41 MB | — |
+| Launch, breakpoint set before | 203 MB peak, 43 MB after the bind | bound 40 s after launch, when the project module loads |
+| Attach to a running editor, then a breakpoint | 202 MB | `setBreakpoints` 1.5 s; hit 8.5 s after attaching |
+| Paused, after a 13-frame stack (project, Core, Launch) | 374 MB | `stackTrace` about 1 s |
+| Expanding `this` (a `UWorldSubsystem`) 3 levels | 816 MB, still growing (stopped: the laptop's free memory fell under 1.5 GB) | — |
+| After Stop / Detach | the host process has exited (0) | exits at once |
+
+Before ticket 11 a single breakpoint made the host read every module's PDB: over 5 GB in under a minute on attach, `setBreakpoints` unanswered after 2 minutes. Locals are the next cost: the data model loads the PDBs of the types it walks (CoreUObject, Engine...), hundreds of MB.
