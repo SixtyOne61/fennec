@@ -27,6 +27,7 @@ import {
   reduce,
   selectFrame,
   stackText,
+  stopShow,
   symbolsNoticeKeys,
   toggledLines,
   withStackPage,
@@ -34,18 +35,24 @@ import {
 } from "./debugState";
 import { pathKey } from "./viewerTabs";
 import type { DebugStepKind, DebugVariable, DebugVariables } from "./ipc";
-import { app, currentProjectGeneration, onDebugEvent, revealLine, showError, toast, viewerCursor } from "./state.svelte";
+import { app, currentProjectGeneration, onDebugEvent, problems, revealLine, showError, toast, viewerCursor } from "./state.svelte";
 
 export const debug = $state({ view: EMPTY_DEBUG as DebugView });
 
 let started = false;
 /** Project the view belongs to: another one starts empty. */
 let generation = -1;
+/**
+ * The session already stopped once (its Debug panel was opened then):
+ * session state, not layout. A new session starts fresh.
+ */
+let stoppedThisSession = false;
 
 function current(): DebugView {
   if (generation !== currentProjectGeneration()) {
     generation = currentProjectGeneration();
     debug.view = EMPTY_DEBUG;
+    stoppedThisSession = false;
   }
   return debug.view;
 }
@@ -73,6 +80,9 @@ export async function startDebug(): Promise<void> {
     started = true;
     onDebugEvent((e) => {
       debug.view = reduce(current(), e);
+      if (e.type === "debugEnded" || (e.type === "debugState" && (e.phase === "none" || e.phase === "starting"))) {
+        stoppedThisSession = false;
+      }
       if (e.type === "debugStopped") {
         showStop();
       } else if (e.type === "debugEnded") {
@@ -107,14 +117,19 @@ export async function startDebug(): Promise<void> {
 
 /**
  * A stop: the viewer opens its file at its line (highlighted by the
- * breakpoint gutter until the debuggee runs again), the Debug console and
- * the Debug side panel show. The backend brought the window to the front.
+ * breakpoint gutter until the debuggee runs again), every time. The Debug
+ * console and the Debug side panel show as `stopShow` says: the user's
+ * tab and a panel they closed win over a step. The backend brought the
+ * window to the front.
  */
 function showStop() {
   const stop = debug.view.stop;
   if (!stop) return;
-  app.tab = "debug";
-  app.layout.debugPanelOpen = true;
+  const show = stopShow(stop, app.tab, problems.size, !stoppedThisSession);
+  stoppedThisSession = true;
+  if (show.tab) app.tab = show.tab;
+  else app.activity.debug = true;
+  if (show.openPanel) app.layout.debugPanelOpen = true;
   if (stop.location) revealLine(stop.location.path, stop.location.line);
 }
 

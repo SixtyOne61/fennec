@@ -1,6 +1,6 @@
 # Debug stops respect the user's tab and the closed Debug panel
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A4 (`.scratch/audit/audit-ux-2026-12-11.md`).

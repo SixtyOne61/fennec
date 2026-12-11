@@ -3,6 +3,7 @@
 // and the viewer's breakpoint gutter).
 import type { DebugBreakpoint, DebugEngineKind, DebugFrame, DebugLocation, DebugPhase, DebugStack, DebugStatus } from "./ipc";
 import type { DebugEvent } from "./state.svelte";
+import { tabOnStart, type Tab } from "./tabs";
 import { pathKey } from "./viewerTabs";
 
 export type { DebugEvent };
@@ -168,6 +169,29 @@ export function stackText(frames: readonly DebugFrame[]): string {
 }
 
 // ------------------------------------------------------- execution control
+
+/** What a stop shows. */
+export interface StopShow {
+  /** The bottom tab to switch to, or null to stay (the Debug tab then gets an activity badge). */
+  tab: Tab | null;
+  /** Open the Debug side panel; false leaves it as it is. */
+  openPanel: boolean;
+}
+
+/**
+ * What a stop shows, the user's reading first. The bottom tab follows
+ * `tabOnStart` (never away from a Problems panel that has problems); the
+ * Debug side panel opens on the session's first stop only, so a panel the
+ * user closed stays closed while they step. An exception (a crash, an
+ * ensure) is worth interrupting them: it switches and opens anyway.
+ */
+export function stopShow(stop: Pick<DebugStop, "reason">, current: Tab, problemCount: number, firstStop: boolean): StopShow {
+  const exception = stop.reason === "exception";
+  return {
+    tab: exception ? "debug" : tabOnStart(current, "debug", problemCount),
+    openPanel: firstStop || exception,
+  };
+}
 
 /** An i18n key and its parameters. */
 export interface Label {

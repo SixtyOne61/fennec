@@ -19,6 +19,7 @@ import {
   reduce,
   sessionLabel,
   stopReason,
+  stopShow,
   symbolsNoticeKeys,
   toggledLines,
   type DebugEvent,
@@ -120,6 +121,36 @@ describe("execution control", () => {
       params: { what: "Access violation (0xC0000005)" },
     });
     expect(stopReason(stop("goto"))).toEqual({ key: "debug.reason.other", params: { what: "goto" } });
+  });
+
+  describe("what a stop shows", () => {
+    it("the first stop of a session opens the Debug panel and leaves a console tab for the Debug console", () => {
+      expect(stopShow(stop("breakpoint"), "build", 0, true)).toEqual({ tab: "debug", openPanel: true });
+    });
+
+    it("a later step leaves the Debug panel as it is (closed by the user)", () => {
+      expect(stopShow(stop("step"), "debug", 0, false)).toEqual({ tab: "debug", openPanel: false });
+      expect(stopShow(stop("breakpoint"), "run", 0, false)).toEqual({ tab: "debug", openPanel: false });
+    });
+
+    it("never takes the user away from Problems that have problems", () => {
+      expect(stopShow(stop("step"), "problems", 3, false)).toEqual({ tab: null, openPanel: false });
+      expect(stopShow(stop("breakpoint"), "problems", 3, true)).toEqual({ tab: null, openPanel: true });
+      // An empty Problems panel has nothing to read.
+      expect(stopShow(stop("step"), "problems", 0, false)).toEqual({ tab: "debug", openPanel: false });
+    });
+
+    it("an exception switches and opens anyway", () => {
+      expect(stopShow(stop("exception", "Access violation (0xC0000005)"), "problems", 3, false)).toEqual({ tab: "debug", openPanel: true });
+      expect(stopShow(stop("exception", "Debug break"), "build", 0, false)).toEqual({ tab: "debug", openPanel: true });
+    });
+
+    it("a new session starts fresh: its first stop opens the panel again", () => {
+      const first = stopShow(stop("breakpoint"), "debug", 0, true);
+      const step = stopShow(stop("step"), "debug", 0, false);
+      const nextSession = stopShow(stop("breakpoint"), "debug", 0, true);
+      expect([first.openPanel, step.openPanel, nextSession.openPanel]).toEqual([true, false, true]);
+    });
   });
 
   it("tells the session in the status bar", () => {
