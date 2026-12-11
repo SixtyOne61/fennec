@@ -20,7 +20,7 @@ pub fn read_text_file(path: PathBuf) -> Result<FileContent, String> {
     let truncated = bytes.len() > MAX_VIEW_BYTES;
     let slice = &bytes[..bytes.len().min(MAX_VIEW_BYTES)];
     if slice.iter().take(8000).any(|&b| b == 0) {
-        return Err("binary file".into());
+        return Err(crate::errors::BINARY_FILE.into());
     }
     let content = String::from_utf8_lossy(slice)
         .trim_start_matches('\u{feff}')

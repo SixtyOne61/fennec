@@ -7,6 +7,7 @@ mod commands;
 mod context_menu;
 mod core;
 pub mod debug_host;
+mod errors;
 mod events;
 mod handoff;
 mod logging;

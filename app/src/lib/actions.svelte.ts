@@ -12,6 +12,7 @@ import {
   explainSymbolAtCursor,
 } from "./explain.svelte";
 import { checkForUpdates } from "./update.svelte";
+import { RULES, type ActionState } from "./enabled";
 import {
   app,
   applyOpened,
@@ -140,40 +141,14 @@ export async function stop() {
   await api.stop();
 }
 
-export function canRun() {
-  return !!app.project && (app.project.info.run_modes.length ?? 0) > 0;
-}
-
-/** Stop applies only to processes Fennec started (and the debug session). */
-export function canStop() {
-  return app.build.running || app.run.running || debugging();
-}
-
 /** A debug session exists (module `debug`). */
 export function debugging() {
   return app.debugPhase !== "none";
 }
 
-/** Debug: the module is on, the project is Unreal, and nothing runs. */
-export function canDebug() {
-  return (
-    app.project?.info.provider === "unreal" &&
-    moduleEnabled("debug") &&
-    !app.launching &&
-    !app.build.running &&
-    !app.run.running &&
-    !debugging()
-  );
-}
-
-/** "Attach to process…": the module is on, the project is Unreal, no session exists. */
-export function canAttach() {
-  return app.project?.info.provider === "unreal" && moduleEnabled("debug") && !app.launching && !debugging();
-}
-
 /** Opens the "Attach to process…" picker. */
 export function openAttachPicker() {
-  if (canAttach()) openModal({ kind: "attach" });
+  if (isEnabled("debug_attach")) openModal({ kind: "attach" });
 }
 
 /** Runs `f` from the module `debug`'s code (loaded on first use). */
@@ -192,7 +167,7 @@ export const debugControl = {
 
 /** Debug (Alt+F5), from the module's code (loaded on first use). */
 export function debugPlay() {
-  if (!canDebug()) return;
+  if (!isEnabled("debug")) return;
   void import("./debug.svelte").then((m) => m.debugPlay()).catch(showError);
 }
 
@@ -248,27 +223,82 @@ export async function enableRemoteInProject() {
 
 // ------------------------------------------------------------- registry
 
+/**
+ * An action of the toolbar, the menus, the shortcuts and the palette.
+ * `enabled` says whether it is possible now (absent: always); `reason`, when
+ * it is not, a translation key (`reason.*`) that says why, shown in the
+ * disabled control's tooltip. Both come from `RULES` (`enabled.ts`) for the
+ * build / run / debug / Unreal actions.
+ */
 export interface Command {
   id: string;
   label: string;
   run: () => unknown;
   enabled?: () => boolean;
+  reason?: () => string | null;
+}
+
+/** The app state the rules of `enabled.ts` read. */
+export function actionState(): ActionState {
+  const project = app.project;
+  return {
+    hasProject: !!project,
+    unreal: project?.info.provider === "unreal",
+    hasRunModes: (project?.info.run_modes.length ?? 0) > 0,
+    building: app.build.running,
+    running: app.run.running,
+    launching: app.launching,
+    editorRunning: app.editor.running,
+    liveCoding: app.liveCoding,
+    debugModule: moduleEnabled("debug"),
+    debugPhase: app.debugPhase,
+  };
+}
+
+/** Whether the action `id` is possible now: what every control and shortcut reads. */
+export function isEnabled(id: string): boolean {
+  const rule = RULES[id];
+  if (rule) return rule(actionState()) == null;
+  const c = commands().find((c) => c.id === id);
+  return !!c && (!c.enabled || c.enabled());
+}
+
+/** Why the action `id` is not possible now, translated; `null` when it is (or no reason is known). */
+export function disabledReason(id: string): string | null {
+  const key = RULES[id]?.(actionState());
+  return key ? t(key) : null;
+}
+
+/** `label`, followed by why the action `id` is disabled if it is: a tooltip. */
+export function actionTitle(id: string, label: string): string {
+  const why = disabledReason(id);
+  return why ? `${label} — ${why}` : label;
 }
 
 export function commands(): Command[] {
+  return registry().map((c) => {
+    const rule = RULES[c.id];
+    if (!rule) return c;
+    const reason = () => rule(actionState());
+    return { ...c, enabled: () => reason() == null, reason };
+  });
+}
+
+/** Every command; `commands()` adds the rules of `enabled.ts`. */
+function registry(): Command[] {
   const hasProject = () => !!app.project;
   const unreal = () => app.project?.info.provider === "unreal";
   const hasTab = () => app.viewerTabs.active != null;
   const hasFolder = () => !!app.project || !!app.plainRoot;
   return [
-    { id: "play", label: t("action.play"), run: () => play(true), enabled: canRun },
-    { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false), enabled: canRun },
-    { id: "stop", label: app.debugAttached ? t("action.detach") : t("action.stop"), run: stop, enabled: canStop },
-    { id: "debug", label: t("action.debug"), run: debugPlay, enabled: canDebug },
-    { id: "debug_attach", label: t("action.debug_attach"), run: openAttachPicker, enabled: canAttach },
-    { id: "build", label: t("action.build"), run: () => build({ kind: "build" }), enabled: hasProject },
-    { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }), enabled: hasProject },
-    { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }), enabled: hasProject },
+    { id: "play", label: t("action.play"), run: () => play(true) },
+    { id: "run_without_build", label: t("action.run_without_build"), run: () => play(false) },
+    { id: "stop", label: app.debugAttached ? t("action.detach") : t("action.stop"), run: stop },
+    { id: "debug", label: t("action.debug"), run: debugPlay },
+    { id: "debug_attach", label: t("action.debug_attach"), run: openAttachPicker },
+    { id: "build", label: t("action.build"), run: () => build({ kind: "build" }) },
+    { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }) },
+    { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }) },
     { id: "open_project", label: t("action.open_project"), run: openFolderDialog },
     { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
     { id: "toggle_problems", label: t("action.toggle_problems"), run: () => (app.tab = "problems") },
@@ -338,11 +368,11 @@ export function commands(): Command[] {
       run: () => import("./debug.svelte").then((m) => m.removeAllBreakpoints()).catch(showError),
       enabled: () => unreal() && moduleEnabled("debug"),
     },
-    { id: "debug_continue", label: t("action.debug_continue"), run: debugControl.continue, enabled: () => app.debugPhase === "paused" },
-    { id: "debug_pause", label: t("action.debug_pause"), run: debugControl.pause, enabled: () => app.debugPhase === "running" },
-    { id: "debug_step_over", label: t("action.debug_step_over"), run: debugControl.stepOver, enabled: () => app.debugPhase === "paused" },
-    { id: "debug_step_into", label: t("action.debug_step_into"), run: debugControl.stepInto, enabled: () => app.debugPhase === "paused" },
-    { id: "debug_step_out", label: t("action.debug_step_out"), run: debugControl.stepOut, enabled: () => app.debugPhase === "paused" },
+    { id: "debug_continue", label: t("action.debug_continue"), run: debugControl.continue },
+    { id: "debug_pause", label: t("action.debug_pause"), run: debugControl.pause },
+    { id: "debug_step_over", label: t("action.debug_step_over"), run: debugControl.stepOver },
+    { id: "debug_step_into", label: t("action.debug_step_into"), run: debugControl.stepInto },
+    { id: "debug_step_out", label: t("action.debug_step_out"), run: debugControl.stepOut },
     { id: "debug_panel", label: t("action.debug_panel"), run: () => withDebug((m) => m.toggleDebugPanel()), enabled: () => debugging() },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
@@ -351,13 +381,14 @@ export function commands(): Command[] {
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => openModal({ kind: "palette" }) },
     { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },
-    { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding, enabled: unreal },
-    { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor(), enabled: unreal },
-    { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError), enabled: unreal },
-    { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => openModal({ kind: "clean", busy: false }), enabled: unreal },
+    { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding },
+    { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor() },
+    { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError) },
+    { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => openModal({ kind: "clean", busy: false }) },
   ];
 }
 
+/** Runs the action `id`; a disabled one does nothing (a shortcut on it included). */
 export function runCommand(id: string) {
   const c = commands().find((c) => c.id === id);
   if (c && (!c.enabled || c.enabled())) void c.run();

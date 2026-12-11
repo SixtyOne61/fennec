@@ -2,7 +2,7 @@
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { SvelteMap } from "svelte/reactivity";
 import { LineBuffer } from "./console";
-import { t } from "./i18n.svelte";
+import { errorMessage, t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
 import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
@@ -241,7 +241,7 @@ export function clearToastHistory() {
 }
 
 export function showError(e: unknown) {
-  toast({ severity: "error", title: t("error.generic"), message: String(e) });
+  toast({ severity: "error", title: t("error.generic"), message: errorMessage(e) });
 }
 
 /** Tab shown right after the current build started (see `tabOnBuildEnd`). */
@@ -489,7 +489,7 @@ function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
   toast({
     severity: info ? "info" : "warning",
     title: t(e.key),
-    message: e.detail ?? "",
+    message: e.detail ? errorMessage(e.detail) : "",
     action: e.action ? actions[e.action] : undefined,
   });
 }

@@ -169,29 +169,6 @@ export function stackText(frames: readonly DebugFrame[]): string {
 
 // ------------------------------------------------------- execution control
 
-/** Buttons of the debug toolbar while a session runs: shown, and enabled. */
-export interface DebugControls {
-  continue: boolean;
-  pause: boolean;
-  stepOver: boolean;
-  stepInto: boolean;
-  stepOut: boolean;
-  stop: boolean;
-}
-
-/** Which buttons apply in `phase` (all disabled while starting or ending, but Stop while starting). */
-export function debugControls(phase: DebugPhase): DebugControls {
-  const paused = phase === "paused";
-  return {
-    continue: paused,
-    pause: phase === "running",
-    stepOver: paused,
-    stepInto: paused,
-    stepOut: paused,
-    stop: phase === "starting" || phase === "running" || paused,
-  };
-}
-
 /** An i18n key and its parameters. */
 export interface Label {
   key: string;

@@ -2,7 +2,7 @@
   // Unreal module tools, loaded only for Unreal projects.
   import Icon from "../../components/Icon.svelte";
   import { t } from "../../lib/i18n.svelte";
-  import { liveCoding } from "../../lib/actions.svelte";
+  import { actionTitle, isEnabled, liveCoding } from "../../lib/actions.svelte";
   import { api } from "../../lib/ipc";
   import { overlays } from "../../lib/overlays";
   import { app, openModal, showError } from "../../lib/state.svelte";
@@ -29,7 +29,7 @@
     <button
       class="btn"
       title={app.liveCoding ? t("unreal.liveCodingCompiling") : t("unreal.liveCoding")}
-      disabled={app.liveCoding}
+      disabled={!isEnabled("unreal_live_coding")}
       aria-busy={app.liveCoding}
       onclick={liveCoding}
     >
@@ -40,9 +40,9 @@
     <button class="btn ghost icon" aria-label={t("toolbar.more")} aria-expanded={open} onclick={() => (open = !open)}><Icon name="dots" /></button>
     {#if open}
       <div class="menu" role="menu">
-        <button role="menuitem" disabled={!app.editor.running} onclick={() => run(api.unreal.focusEditor)}><Icon name="target" size={14} />{t("unreal.focusEditor")}</button>
-        <button role="menuitem" onclick={() => run(api.unreal.regenerate)}><Icon name="refresh" size={14} />{t("unreal.regenerate")}</button>
-        <button role="menuitem" class="danger" onclick={() => { open = false; openModal({ kind: "clean", busy: false }); }}><Icon name="broom" size={14} />{t("unreal.deepClean")}</button>
+        <button role="menuitem" disabled={!isEnabled("unreal_focus_editor")} title={actionTitle("unreal_focus_editor", t("unreal.focusEditor"))} onclick={() => run(api.unreal.focusEditor)}><Icon name="target" size={14} />{t("unreal.focusEditor")}</button>
+        <button role="menuitem" disabled={!isEnabled("unreal_regenerate")} title={actionTitle("unreal_regenerate", t("unreal.regenerate"))} onclick={() => run(api.unreal.regenerate)}><Icon name="refresh" size={14} />{t("unreal.regenerate")}</button>
+        <button role="menuitem" class="danger" disabled={!isEnabled("unreal_deep_clean")} title={actionTitle("unreal_deep_clean", t("unreal.deepClean"))} onclick={() => { open = false; openModal({ kind: "clean", busy: false }); }}><Icon name="broom" size={14} />{t("unreal.deepClean")}</button>
       </div>
     {/if}
   </div>

@@ -3,6 +3,7 @@
 //! read the open project and ask the build part.
 
 use super::{Outcome, Session};
+use crate::errors;
 use crate::events::{Pane, UiEvent};
 use fennec_unreal::UnrealProject;
 use fennec_unreal::live_coding::LiveCodingEvent;
@@ -26,7 +27,7 @@ impl Session {
     fn ue_root(&self) -> Result<PathBuf, String> {
         self.unreal()
             .map(|p| p.info().root.clone())
-            .ok_or_else(|| "not an Unreal project".into())
+            .ok_or_else(|| errors::NOT_UNREAL.into())
     }
 
     pub fn live_coding(&self) -> Outcome {
@@ -42,7 +43,7 @@ impl Session {
         let result = self
             .core
             .remote()
-            .ok_or_else(|| "discovery unavailable".to_string())
+            .ok_or_else(|| errors::DISCOVERY_UNAVAILABLE.to_string())
             .and_then(|r| r.live_coding_compile(&root).map_err(|e| e.to_string()));
         match result {
             Ok(()) => {
@@ -64,7 +65,7 @@ impl Session {
         if self.editor_frozen() {
             return Ok(());
         }
-        let remote = self.core.remote().ok_or("discovery unavailable")?;
+        let remote = self.core.remote().ok_or(errors::DISCOVERY_UNAVAILABLE)?;
         remote.open_asset(&root, asset).map_err(|e| e.to_string())
     }
 
@@ -145,11 +146,11 @@ impl Session {
     }
 
     pub fn regenerate_project_files(self: &Arc<Self>) -> Result<(), String> {
-        let project = self.unreal().ok_or("not an Unreal project")?;
+        let project = self.unreal().ok_or(errors::NOT_UNREAL)?;
         let ue_project = project
             .as_any()
             .downcast_ref::<UnrealProject>()
-            .ok_or("not an Unreal project")?;
+            .ok_or(errors::NOT_UNREAL)?;
         self.spawn_build(ue_project.regenerate_project_files(), "projectfiles")
     }
 
@@ -159,13 +160,13 @@ impl Session {
 
     pub fn deep_clean(&self, names: &[String]) -> Result<u64, String> {
         if self.editor_running() || self.build_running() {
-            return Err("close the editor and wait for the build to finish first".into());
+            return Err(errors::CLEAN_BUSY.into());
         }
         fennec_unreal::clean::execute(&self.ue_root()?, names).map_err(|e| e.to_string())
     }
 
     pub fn enable_remote_in_project(&self) -> Result<(), String> {
-        let project = self.unreal().ok_or("not an Unreal project")?;
+        let project = self.unreal().ok_or(errors::NOT_UNREAL)?;
         fennec_unreal::config::enable_remote_execution(&project.info().file)
             .map_err(|e| e.to_string())
     }

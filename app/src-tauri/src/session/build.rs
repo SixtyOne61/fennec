@@ -2,6 +2,7 @@
 //! log tails, the editor monitor and the problems they find.
 
 use super::{Session, build_changed, now_ms, run_changed};
+use crate::errors;
 use crate::events::{Line, Pane, UiEvent};
 use fennec_core::{Action, CommandSpec, Project, RunMode, split_args};
 use fennec_diagnostics::{
@@ -248,9 +249,9 @@ impl Session {
         strategy: Option<&str>,
     ) -> Result<Outcome, String> {
         let _starting = self.build.starting.lock().expect("starting");
-        let project = self.project().ok_or("no project")?;
+        let project = self.project().ok_or(errors::NO_PROJECT)?;
         if self.build_running() {
-            return Err("a build is already running".into());
+            return Err(errors::BUILD_RUNNING.into());
         }
         if self.unreal().is_some() && self.editor_running() {
             if action == Action::Clean {
@@ -279,7 +280,7 @@ impl Session {
             self.bus.notice("notice.debugSessionActive", None, None);
             return Ok(Outcome::Blocked);
         }
-        let selection = self.selection().ok_or("no selection")?;
+        let selection = self.selection().ok_or(errors::NO_SELECTION)?;
         let spec = project
             .command(action, &selection)
             .map_err(|e| e.to_string())?;
@@ -368,7 +369,12 @@ impl Session {
                 });
             }
         })
-        .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
+        .map_err(|e| {
+            errors::with(
+                errors::CANNOT_START,
+                format_args!("{}: {e}", spec.program.display()),
+            )
+        })?;
         self.build.st().build = Some(handle);
         build_changed(&**self, true);
         self.bus.send(UiEvent::Process {
@@ -409,8 +415,8 @@ impl Session {
     /// Play (F5): build then launch; `build_first = false` for Ctrl+F5.
     pub fn play(self: &Arc<Self>, build_first: bool) -> Result<Outcome, String> {
         let _starting = self.build.starting.lock().expect("starting");
-        let project = self.project().ok_or("no project")?;
-        let mode = self.run_mode().ok_or("this project cannot be run")?;
+        let project = self.project().ok_or(errors::NO_PROJECT)?;
+        let mode = self.run_mode().ok_or(errors::NOTHING_TO_RUN)?;
         if self.build.st().pending.is_some() {
             // Already building before a launch: a second Play changes nothing.
             return Ok(Outcome::Started);
@@ -423,7 +429,7 @@ impl Session {
                 self.bus.notice("notice.debugSessionActive", None, None);
                 return Ok(Outcome::Blocked);
             }
-            return Err("already running".into());
+            return Err(errors::ALREADY_RUNNING.into());
         }
         if self.unreal().is_some() && self.editor_running() && mode == RunMode::Editor {
             // The editor is open (maybe started elsewhere): compile with Live
@@ -446,11 +452,9 @@ impl Session {
     /// editor under the debug host (`debug_launch`).
     pub fn debug_play(self: &Arc<Self>) -> Result<Outcome, String> {
         let _starting = self.build.starting.lock().expect("starting");
-        let project = self
-            .unreal()
-            .ok_or("debugging is available for Unreal projects")?;
+        let project = self.unreal().ok_or(errors::DEBUG_UNREAL_ONLY)?;
         if !self.debug_enabled() {
-            return Err("the debug module is off".into());
+            return Err(errors::DEBUG_MODULE_OFF.into());
         }
         let busy = self.build.st().pending.is_some();
         if busy || self.build_running() || self.run_running() || self.debug_active() {
@@ -471,7 +475,7 @@ impl Session {
     /// Builds the editor target (what Play runs) of the selected
     /// configuration, then starts `pending`.
     fn build_then(self: &Arc<Self>, project: &dyn Project, pending: Pending) -> Result<(), String> {
-        let mut selection = self.selection().ok_or("no selection")?;
+        let mut selection = self.selection().ok_or(errors::NO_SELECTION)?;
         if let Some(ue_project) = project.as_any().downcast_ref::<UnrealProject>() {
             // Play runs UnrealEditor(.exe -game): it needs the editor target.
             selection.target = ue_project.editor_target().to_string();
@@ -490,8 +494,8 @@ impl Session {
     /// The command of Play / Run in `mode`: the provider's, with the launch
     /// arguments typed by the user.
     pub(super) fn run_spec(&self, mode: RunMode) -> Result<CommandSpec, String> {
-        let project = self.project().ok_or("no project")?;
-        let selection = self.selection().ok_or("no selection")?;
+        let project = self.project().ok_or(errors::NO_PROJECT)?;
+        let selection = self.selection().ok_or(errors::NO_SELECTION)?;
         let spec = project
             .command(Action::Run { mode }, &selection)
             .map_err(|e| e.to_string())?;
@@ -603,7 +607,12 @@ impl Session {
                 }
             }
         })
-        .map_err(|e| format!("cannot start {}: {e}", spec.program.display()))?;
+        .map_err(|e| {
+            errors::with(
+                errors::CANNOT_START,
+                format_args!("{}: {e}", spec.program.display()),
+            )
+        })?;
         self.build.st().run = Some(handle);
         run_changed(&**self, true);
         self.bus.send(UiEvent::Process {

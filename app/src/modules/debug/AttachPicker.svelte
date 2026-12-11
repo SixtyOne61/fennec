@@ -4,7 +4,7 @@
   // Loaded with import() only while open.
   import QuickPicker from "../../components/QuickPicker.svelte";
   import { filterProcesses } from "../../lib/debugAttach";
-  import { t } from "../../lib/i18n.svelte";
+  import { errorMessage, t } from "../../lib/i18n.svelte";
   import { api, type DebugProcess } from "../../lib/ipc";
   import { closeModal, showError } from "../../lib/state.svelte";
 
@@ -14,7 +14,7 @@
 
   api.debug.processes().then(
     (l) => (list = l),
-    (e) => (error = String(e)),
+    (e) => (error = errorMessage(e)),
   );
 
   const items = $derived(list ? filterProcesses(list, query) : []);

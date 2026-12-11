@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { build, canAttach, canDebug, canRun, closeProject, debugPlay, debugging, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
+  import { actionTitle, build, closeProject, debugPlay, debugging, isEnabled, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
   import { overlays } from "../lib/overlays";
   import { app, moduleEnabled, openModal } from "../lib/state.svelte";
@@ -36,6 +36,11 @@
     const k = app.keybindings[action];
     return k ? ` (${k})` : "";
   }
+
+  /** Tooltip of the control of `action`: its label, shortcut and why it is disabled. */
+  function tip(action: string, label: string) {
+    return actionTitle(action, label + key(action));
+  }
 </script>
 
 <header class="toolbar">
@@ -61,7 +66,7 @@
 
     <div class="group">
       <div class="split build">
-        <button class="btn" disabled={app.build.running} onclick={() => build({ kind: "build" })} title={t("toolbar.build") + key("build")}>
+        <button class="btn" disabled={!isEnabled("build")} onclick={() => build({ kind: "build" })} title={tip("build", t("toolbar.build"))}>
           <Icon name="hammer" />{t("toolbar.build")}
         </button>
         <button class="btn icon caret" aria-label={t("toolbar.more")} aria-expanded={buildMenu} onclick={() => (buildMenu = !buildMenu)}>
@@ -69,8 +74,8 @@
         </button>
         {#if buildMenu}
           <div class="menu" role="menu">
-            <button role="menuitem" onclick={() => { buildMenu = false; build({ kind: "rebuild" }); }}>{t("toolbar.rebuild")}</button>
-            <button role="menuitem" onclick={() => { buildMenu = false; build({ kind: "clean" }); }}>{t("toolbar.clean")}</button>
+            <button role="menuitem" disabled={!isEnabled("rebuild")} title={tip("rebuild", t("toolbar.rebuild"))} onclick={() => { buildMenu = false; build({ kind: "rebuild" }); }}>{t("toolbar.rebuild")}</button>
+            <button role="menuitem" disabled={!isEnabled("clean")} title={tip("clean", t("toolbar.clean"))} onclick={() => { buildMenu = false; build({ kind: "clean" }); }}>{t("toolbar.clean")}</button>
           </div>
         {/if}
       </div>
@@ -80,7 +85,7 @@
         </button>
       {:else if app.build.running || app.run.running || debugging()}
         <!-- Stop takes Play's place while something Fennec started runs. -->
-        <button class="btn primary stop" disabled={app.debugPhase === "ending"} onclick={stop} title={(detach ? t("toolbar.detachTitle") : t("toolbar.stop")) + key("stop")}>
+        <button class="btn primary stop" disabled={!isEnabled("stop")} onclick={stop} title={tip("stop", detach ? t("toolbar.detachTitle") : t("toolbar.stop"))}>
           <Icon name="stop" />{app.build.running ? t("toolbar.stopBuild") : detach ? t("toolbar.detach") : t("toolbar.stop")}
         </button>
         {#if DebugControls}
@@ -88,15 +93,15 @@
         {/if}
       {:else}
         <div class="split play">
-          <button class="btn primary" disabled={!canRun()} onclick={() => play(true)} title={t("toolbar.play") + key("play")}>
+          <button class="btn primary" disabled={!isEnabled("play")} onclick={() => play(true)} title={tip("play", t("toolbar.play"))}>
             <Icon name="play" />{t("toolbar.play")}
           </button>
-          <button class="btn primary icon caret" disabled={!canRun()} aria-label={t("toolbar.more")} aria-expanded={playMenu} onclick={() => (playMenu = !playMenu)}>
+          <button class="btn primary icon caret" disabled={!isEnabled("run_without_build")} aria-label={t("toolbar.more")} aria-expanded={playMenu} onclick={() => (playMenu = !playMenu)}>
             <Icon name="chevron" size={14} />
           </button>
           {#if playMenu}
             <div class="menu" role="menu">
-              <button role="menuitem" onclick={() => { playMenu = false; play(false); }}>
+              <button role="menuitem" disabled={!isEnabled("run_without_build")} onclick={() => { playMenu = false; play(false); }}>
                 {t("toolbar.runNoBuild")}<span class="faint">{app.keybindings.run_without_build ?? ""}</span>
               </button>
             </div>
@@ -104,10 +109,10 @@
         </div>
         {#if showDebug}
           <div class="split debug-split">
-            <button class="btn debug" disabled={!canDebug()} onclick={debugPlay} title={t("toolbar.debugTitle") + key("debug")}>
+            <button class="btn debug" disabled={!isEnabled("debug")} onclick={debugPlay} title={tip("debug", t("toolbar.debugTitle"))}>
               <Icon name="bug" />{t("toolbar.debug")}
             </button>
-            <button class="btn icon caret" disabled={!canAttach()} aria-label={t("toolbar.debugMore")} aria-expanded={debugMenu} onclick={() => (debugMenu = !debugMenu)}>
+            <button class="btn icon caret" disabled={!isEnabled("debug_attach")} title={actionTitle("debug_attach", t("toolbar.debugMore"))} aria-label={t("toolbar.debugMore")} aria-expanded={debugMenu} onclick={() => (debugMenu = !debugMenu)}>
               <Icon name="chevron" size={14} />
             </button>
             {#if debugMenu}
@@ -237,8 +242,12 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
   }
-  .menu button:hover {
+  .menu button:hover:not(:disabled) {
     background: var(--bg-hover);
+  }
+  .menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .spinner {
     width: 10px;

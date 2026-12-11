@@ -1,6 +1,6 @@
 # One `enabled()` for toolbar, menus, shortcuts and palette; translated backend errors
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A3 and A12 (`.scratch/audit/audit-ux-2026-12-11.md`).

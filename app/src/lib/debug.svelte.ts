@@ -14,7 +14,7 @@ import {
   withPage,
   type LocalsState,
 } from "./debugLocals";
-import { t } from "./i18n.svelte";
+import { errorMessage, t } from "./i18n.svelte";
 import { api } from "./ipc";
 import {
   EMPTY_DEBUG,
@@ -207,7 +207,7 @@ export async function syncLocals() {
     updateLocals(state, (s) => withPage(s, "", page));
     await restoreExpanded(state, "");
   } catch (e) {
-    updateLocals(state, (s) => ({ ...withLoading(s, "", false), error: String(e) }));
+    updateLocals(state, (s) => ({ ...withLoading(s, "", false), error: errorMessage(e) }));
   }
 }
 

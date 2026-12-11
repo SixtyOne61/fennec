@@ -6,7 +6,6 @@ import {
   breakpointsOf,
   canHaveBreakpoints,
   canOpenFrame,
-  debugControls,
   frameFileLine,
   hasMoreFrames,
   highlightedLocation,
@@ -108,15 +107,6 @@ describe("execution control", () => {
     let v = reduce(EMPTY_DEBUG, { type: "debugState", phase: "running", attached: false });
     v = reduce(v, { type: "debugStopped", ...stop("step") });
     expect(v.stop).toBeNull();
-  });
-
-  it("enables the toolbar buttons that apply in each phase", () => {
-    expect(debugControls("paused")).toEqual({ continue: true, pause: false, stepOver: true, stepInto: true, stepOut: true, stop: true });
-    expect(debugControls("running")).toEqual({ continue: false, pause: true, stepOver: false, stepInto: false, stepOut: false, stop: true });
-    expect(debugControls("starting")).toEqual({ continue: false, pause: false, stepOver: false, stepInto: false, stepOut: false, stop: true });
-    for (const phase of ["ending", "none"] as const) {
-      expect(Object.values(debugControls(phase)).some(Boolean)).toBe(false);
-    }
   });
 
   it("names the reason of a stop", () => {

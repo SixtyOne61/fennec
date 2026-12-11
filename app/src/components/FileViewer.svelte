@@ -6,7 +6,7 @@
   import { engineAttached, explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { selectedLines, viewerTargets } from "../lib/explainEntries";
   import type { ExplainTarget } from "../lib/ipc";
-  import { t } from "../lib/i18n.svelte";
+  import { errorMessage, t } from "../lib/i18n.svelte";
   import { api } from "../lib/ipc";
   import {
     activateViewerTab,
@@ -297,13 +297,13 @@
     <span class="spacer"></span>
     <button class="btn ghost" onclick={external}><Icon name="external" size={14} />{t("viewer.openExternal")}</button>
   </div>
-  {#if error === "binary file" && target}
+  {#if error === "error.binaryFile" && target}
     <!-- Caught when reading (NUL bytes): extensions the tree knows never get here. -->
     <div class="binary">
       <p class="muted">{t("files.binary")}</p>
       <button class="btn" onclick={() => api.revealInExplorer(target.path).catch(showError)}>{t("files.revealInExplorer")}</button>
     </div>
-  {:else if error}<p class="sev-error err">{error}</p>{/if}
+  {:else if error}<p class="sev-error err">{errorMessage(error)}</p>{/if}
   <div class="host" class:hidden={!!error} bind:this={host} oncontextmenu={openCodeMenu} role="presentation"></div>
 </section>
 

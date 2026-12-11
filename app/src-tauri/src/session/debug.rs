@@ -19,6 +19,7 @@
 //! opens with the module on, or when the module is turned on.
 
 use super::{Session, run_changed};
+use crate::errors;
 use crate::events::{Line, Pane, UiEvent};
 use fennec_core::{CommandSpec, RunMode};
 use fennec_debug::adapter::{Adapter, host_command};
@@ -612,11 +613,9 @@ impl Session {
     /// modules: call it off the main thread.
     pub fn debug_processes(&self) -> Result<Vec<DebugProcess>, String> {
         if !self.debug_enabled() {
-            return Err("the debug module is off".into());
+            return Err(errors::DEBUG_MODULE_OFF.into());
         }
-        let (root, _) = self
-            .breakpoint_bases()
-            .ok_or("debugging is available for Unreal projects")?;
+        let (root, _) = self.breakpoint_bases().ok_or(errors::DEBUG_UNREAL_ONLY)?;
         let mut list = attach::processes(&root);
         attach::order(&mut list);
         Ok(list.into_iter().map(Into::into).collect())
@@ -801,17 +800,14 @@ impl Session {
     /// starting; the rest follows as events.
     pub fn debug_start(self: &Arc<Self>, target: DebugTarget) -> Result<(), String> {
         if !self.debug_enabled() {
-            return Err("the debug module is off".into());
+            return Err(errors::DEBUG_MODULE_OFF.into());
         }
         if self.unreal().is_none() {
-            return Err("debugging is available for Unreal projects".into());
+            return Err(errors::DEBUG_UNREAL_ONLY.into());
         }
         let generation = {
             let mut s = self.debug.st();
-            let next = s
-                .phase
-                .next(Step::Start)
-                .ok_or("a debug session is already running")?;
+            let next = s.phase.next(Step::Start).ok_or(errors::DEBUG_ACTIVE)?;
             s.phase = next;
             s.generation += 1;
             s.launched = matches!(target, DebugTarget::Launch { .. });
@@ -1212,8 +1208,8 @@ impl Session {
             let holds = s.phase == Phase::Paused && s.stop_seq == stop;
             holds.then(|| (s.live.clone(), s.thread))
         };
-        let (Some(live), Some(thread)) = current().ok_or("the debuggee went on")? else {
-            return Err("no debug session is paused".into());
+        let (Some(live), Some(thread)) = current().ok_or(errors::DEBUGGEE_WENT_ON)? else {
+            return Err(errors::DEBUG_NOT_PAUSED.into());
         };
         let asked = json!({"threadId": thread, "startFrame": start, "levels": STACK_PAGE});
         let body = live
@@ -1221,9 +1217,9 @@ impl Session {
             .call("stackTrace", asked)
             .map_err(|e| e.to_string())?;
         // Gone on meanwhile: its frame ids no longer hold.
-        current().ok_or("the debuggee went on")?;
+        current().ok_or(errors::DEBUGGEE_WENT_ON)?;
         self.stack_page(stop, start, &body)
-            .ok_or_else(|| "no Unreal project is open".into())
+            .ok_or_else(|| errors::NOT_UNREAL.into())
     }
 
     // -------------------------------------------------------------- locals
@@ -1232,14 +1228,14 @@ impl Session {
     fn paused_host(&self, stop: u64) -> Result<Live, String> {
         let s = self.debug.st();
         if s.phase != Phase::Paused {
-            return Err("no debug session is paused".into());
+            return Err(errors::DEBUG_NOT_PAUSED.into());
         }
         if s.stop_seq != stop {
-            return Err("the debuggee went on".into());
+            return Err(errors::DEBUGGEE_WENT_ON.into());
         }
         s.live
             .clone()
-            .ok_or_else(|| "no debug session is paused".into())
+            .ok_or_else(|| errors::DEBUG_NOT_PAUSED.into())
     }
 
     /// The first page of the locals of frame `frame` (its host id) of the
@@ -1253,7 +1249,7 @@ impl Session {
         let reference = scopes
             .pointer("/scopes/0/variablesReference")
             .and_then(Value::as_i64)
-            .ok_or("this frame has no locals")?;
+            .ok_or(errors::NO_LOCALS)?;
         self.read_variables(&live, stop, reference, 0)
     }
 
@@ -1413,15 +1409,13 @@ impl Session {
         lines: Vec<u32>,
     ) -> Result<(), String> {
         if !self.debug_enabled() {
-            return Err("the debug module is off".into());
+            return Err(errors::DEBUG_MODULE_OFF.into());
         }
         let (root, engine) = self
             .breakpoint_bases()
-            .ok_or("breakpoints are available in Unreal projects")?;
+            .ok_or(errors::BREAKPOINTS_UNREAL_ONLY)?;
         if breakpoints::saved_path(Path::new(&path), &root, engine.as_deref()).is_none() {
-            return Err(format!(
-                "breakpoints go in the C++ files of the project and the engine: {path}"
-            ));
+            return Err(errors::with(errors::BREAKPOINT_FILE, path));
         }
         let live = {
             let mut s = self.debug.st();

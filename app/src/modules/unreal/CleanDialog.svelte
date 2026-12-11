@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "../../lib/i18n.svelte";
+  import { plural, t } from "../../lib/i18n.svelte";
   import { api, type CleanTarget } from "../../lib/ipc";
   import { app, closeModal, showError, toast } from "../../lib/state.svelte";
 
@@ -72,7 +72,7 @@
         <label class="row">
           <input type="checkbox" checked={checked.has(x.name)} onchange={() => toggle(x.name)} />
           <span class="name">{x.name}</span>
-          <span class="faint">{x.paths.length > 1 ? `${x.paths.length} folders` : ""}</span>
+          <span class="faint">{x.paths.length > 1 ? plural("clean.folders", x.paths.length) : ""}</span>
           <span class="size mono">{size(x.bytes)}</span>
         </label>
       {/each}
