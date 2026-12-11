@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import type { Pane } from "../lib/ipc";
-  import { app, moduleEnabled, problems, type Tab } from "../lib/state.svelte";
+  import { app, moduleEnabled, noteTabShown, problems, type Tab } from "../lib/state.svelte";
   import { tabsFor } from "../lib/tabs";
   import Console from "./Console.svelte";
   import Problems from "./Problems.svelte";
@@ -27,6 +27,7 @@
   $effect(() => {
     const tab = app.tab;
     if (app.activity[tab]) app.activity[tab] = false;
+    noteTabShown(tab);
   });
 
   const running = (tab: Tab) =>

@@ -260,6 +260,7 @@ export function createViewer(
   line: number | null,
   column: number | null = null,
   onDefinition?: (line: number, lineText: string, column: number) => void,
+  onCursorLine?: (line: number) => void,
 ): EditorView {
   const state = EditorState.create({
     doc: content,
@@ -282,6 +283,12 @@ export function createViewer(
       syntaxHighlighting(highlight),
       theme,
       onDefinition ? ctrlClick(onDefinition) : [],
+      // The cursor's line, on selection changes only (nothing per scroll frame).
+      onCursorLine
+        ? EditorView.updateListener.of((u) => {
+            if (u.selectionSet) onCursorLine(u.state.doc.lineAt(u.state.selection.main.head).number);
+          })
+        : [],
     ],
   });
   const view = new EditorView({ state, parent });

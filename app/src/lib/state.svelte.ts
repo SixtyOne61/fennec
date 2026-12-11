@@ -5,7 +5,7 @@ import { LineBuffer } from "./console";
 import { errorMessage, t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
 import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
-import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
+import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab, type Tab } from "./tabs";
 import { addToHistory, admitToast, ToastTimers, type ToastHold } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
 import {
@@ -263,6 +263,20 @@ export function showError(e: unknown) {
 
 /** Tab shown right after the current build started (see `tabOnBuildEnd`). */
 let tabAtBuildStart: Tab | null = null;
+
+/** The last console tab shown (not Problems): where "Toggle problems" goes back to. */
+let lastConsoleTab: Tab | null = null;
+
+/** Called with each bottom tab shown (BottomPanel). */
+export function noteTabShown(tab: Tab) {
+  if (tab !== "problems") lastConsoleTab = tab;
+}
+
+/** "Toggle problems" (Ctrl+Shift+M): shows Problems, or goes back to the tab shown before it. */
+export function toggleProblems() {
+  noteTabShown(app.tab);
+  app.tab = toggleProblemsTab(app.tab, lastConsoleTab, tabsFor(app.project?.info.provider, moduleEnabled("debug")));
+}
 
 function onProcess(e: Extract<UiEvent, { type: "process" }>) {
   if (e.pane === "build") app.build = { running: e.running, label: e.label };
@@ -701,6 +715,7 @@ function applyLayout(saved: Layout, provider: string | undefined) {
   projectGeneration++;
   const { tab, ...layout } = sanitizeLayout(saved, tabsFor(provider, moduleEnabled("debug")), defaultTab(provider));
   app.tab = tab;
+  lastConsoleTab = null;
   app.layout = layout;
   app.viewerTabs = restoreTabs(saved.viewerTabs, saved.activeViewerTab);
   app.navHistory = EMPTY_HISTORY;

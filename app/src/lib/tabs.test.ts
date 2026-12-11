@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabOnBuildEnd, tabOnStart, tabsFor } from "./tabs";
+import { tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab } from "./tabs";
 
 describe("tabOnStart", () => {
   it("switches from a console tab", () => {
@@ -43,5 +43,25 @@ describe("tabsFor", () => {
   it("a debug session starting switches from a console tab like a process", () => {
     expect(tabOnStart("editor", "debug", 3)).toBe("debug");
     expect(tabOnStart("problems", "debug", 3)).toBeNull();
+  });
+});
+
+describe("toggleProblemsTab", () => {
+  const unreal = ["editor", "build", "run", "problems"] as const;
+
+  it("shows Problems from any other tab", () => {
+    expect(toggleProblemsTab("build", null, unreal)).toBe("problems");
+    expect(toggleProblemsTab("editor", "run", unreal)).toBe("problems");
+  });
+
+  it("goes back to the tab shown before Problems", () => {
+    expect(toggleProblemsTab("problems", "run", unreal)).toBe("run");
+    expect(toggleProblemsTab("problems", "editor", unreal)).toBe("editor");
+  });
+
+  it("falls back to the first other tab when the previous one is unknown or gone", () => {
+    expect(toggleProblemsTab("problems", null, unreal)).toBe("editor");
+    expect(toggleProblemsTab("problems", "debug", unreal)).toBe("editor");
+    expect(toggleProblemsTab("problems", "editor", ["build", "run", "problems"])).toBe("build");
   });
 });

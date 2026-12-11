@@ -8,6 +8,7 @@
   import { selectedLines, viewerTargets } from "../lib/explainEntries";
   import type { ExplainTarget } from "../lib/ipc";
   import { errorMessage, t } from "../lib/i18n.svelte";
+  import { isTextField } from "../lib/keys";
   import { api } from "../lib/ipc";
   import {
     activateViewerTab,
@@ -43,6 +44,8 @@
   let truncated = $state(false);
   let error = $state("");
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  // The cursor's line in the loaded file, shown in the path bar.
+  let cursor = $state<{ path: string; line: number } | null>(null);
 
   const target = $derived(activeTab(app.viewerTabs));
   const activePath = $derived(app.viewerTabs.active);
@@ -78,15 +81,20 @@
         dropView();
         // A navigation goes to its line; a tab switch restores the scroll.
         const restore = !isJump && tab.scroll != null ? tab.scroll : null;
-        const created = cm.createViewer(host!, tab.path, file.content, restore == null ? tab.line : null, tab.column, onDefinition);
+        const path = tab.path;
+        const created = cm.createViewer(host!, path, file.content, restore == null ? tab.line : null, tab.column, onDefinition, (line) => {
+          if (view === created) cursor = { path, line };
+        });
         view = created;
-        loadedPath = tab.path;
+        loadedPath = path;
+        cursor = { path, line: created.state.doc.lineAt(created.state.selection.main.head).number };
         viewSeq++;
         if (restore != null) requestAnimationFrame(() => (created.scrollDOM.scrollTop = restore));
       } catch (e) {
         if (seq !== loadSeq) return;
         dropView();
         loadedPath = "";
+        cursor = null;
         truncated = false;
         error = String(e);
       }
@@ -192,8 +200,15 @@
     tabBar?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
+  /** The line the path bar shows: the cursor's in the loaded file, else the one it was opened at. */
+  const shownLine = $derived(
+    target && cursor && pathKey(cursor.path) === pathKey(target.path) ? cursor.line : (target?.line ?? null),
+  );
+
   function external() {
-    if (target) api.openExternal(target.path, target.line, target.column).catch(showError);
+    if (!target) return;
+    const atCursor = cursor && pathKey(cursor.path) === pathKey(target.path);
+    api.openExternal(target.path, shownLine, atCursor ? null : target.column).catch(showError);
   }
 
   function fileName(path: string) {
@@ -231,42 +246,52 @@
   };
 
   /**
-   * Right-click in the code: "Explain the selection" when text is selected,
-   * "Explain this symbol" (the definition at the clicked line, or the one
-   * around it) and "Explain this file" while the `ai` module is on (engine
-   * headers too while they are attached), and Copy when text is selected.
-   * Then, for the selection or else the symbol, "Ask the external agent"
-   * (when one is configured) and "Copy context", with or without the `ai`
-   * module. Last, "Toggle breakpoint" on the clicked line in a C++ file
-   * while the `debug` module is on. With none of them the webview's own
-   * menu stays.
+   * Right-click in the code: always Fennec's menu, never the webview's.
+   * Copy (when text is selected), Select all, Go to definition (while the
+   * code index is on), then "Explain the selection" / "this symbol" / "this
+   * file" while the `ai` module is on (engine headers too while they are
+   * attached), "Ask the external agent" (when one is configured) and "Copy
+   * context" for the selection or else the symbol, "Toggle breakpoint" on
+   * the clicked line in a C++ file while the `debug` module is on, and last
+   * Copy path and Open in external editor. The find bar's fields keep their
+   * own menu.
    */
   function openCodeMenu(e: MouseEvent) {
+    if (isTextField(e.target)) return;
+    e.preventDefault();
     if (!view || !loadedPath) return;
     const v = view;
-    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head;
-    const line = v.state.doc.lineAt(pos).number;
-    const targets = contextAvailable() ? viewerTargets(projectRoot(), loadedPath, line, { selection: selection(v), engine: engineAttached() }) : [];
-    const explained = explainAvailable() ? targets : [];
-    const items: MenuItem[] = explained.map((target) => ({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) }));
+    const path = loadedPath;
+    const at = { x: e.clientX, y: e.clientY };
+    const pos = v.posAtCoords(at) ?? v.state.selection.main.head;
+    const clicked = v.state.doc.lineAt(pos);
+    const line = clicked.number;
+    const items: MenuItem[] = [];
+    const sel = v.state.selection.main;
+    if (!sel.empty) {
+      const text = v.state.sliceDoc(sel.from, sel.to);
+      items.push({ label: t("viewer.copy"), run: () => copyText(text, { anchor: at }) });
+    }
+    items.push({ label: t("viewer.selectAll"), run: () => selectAll(v) });
+    if (app.index) items.push({ label: t("action.go_to_definition"), run: () => onDefinition(line, clicked.text, pos - clicked.from) });
+    const targets = contextAvailable() ? viewerTargets(projectRoot(), path, line, { selection: selection(v), engine: engineAttached() }) : [];
+    if (explainAvailable()) for (const target of targets) items.push({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) });
     const handed = agentViewerTarget(targets);
     if (handed) {
       if (agentAvailable()) items.push({ label: t("agent.ask"), run: () => askAgent(handed) });
-      items.push({ label: t("agent.copyContext"), run: () => copyContext(handed, { x: e.clientX, y: e.clientY }) });
+      items.push({ label: t("agent.copyContext"), run: () => copyContext(handed, at) });
     }
-    // Module `debug`: last, on the clicked line.
+    // Module `debug`: on the clicked line.
     const bp = breakpoints;
     if (bp?.available()) items.push({ label: t("action.toggle_breakpoint"), run: () => bp.toggle(line) });
-    if (items.length === 0) return;
-    const sel = v.state.selection.main;
-    if (!sel.empty) {
-      // After "Explain the selection", which comes first.
-      const text = v.state.sliceDoc(sel.from, sel.to);
-      const at = explained[0]?.kind === "selection" ? 1 : 0;
-      items.splice(at, 0, { label: t("viewer.copy"), run: () => copyText(text, { anchor: { x: e.clientX, y: e.clientY } }) });
-    }
-    e.preventDefault();
-    menu = { x: e.clientX, y: e.clientY, items };
+    items.push({ label: t("viewer.copyPath"), run: () => copyText(path, { anchor: at }) });
+    items.push({ label: t("viewer.openExternal"), run: () => api.openExternal(path, line, null).catch(showError) });
+    menu = { ...at, items };
+  }
+
+  function selectAll(v: EditorView) {
+    v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+    v.focus();
   }
 </script>
 
@@ -291,7 +316,7 @@
   <div class="bar">
     <Icon name="file" size={14} />
     {#if target}
-      <span class="path mono" title={target.path}>{target.path}{target.line ? `:${target.line}` : ""}</span>
+      <span class="path mono" title={target.path}>{target.path}{shownLine ? `:${shownLine}` : ""}</span>
     {/if}
     <span class="tag">{t("viewer.readOnly")}</span>
     {#if truncated}<span class="sev-warning">{t("viewer.truncated")}</span>{/if}

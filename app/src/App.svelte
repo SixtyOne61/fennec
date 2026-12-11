@@ -15,7 +15,7 @@
   import Toasts from "./components/Toasts.svelte";
   import Welcome from "./components/Welcome.svelte";
   import Workspace from "./components/Workspace.svelte";
-  import { openAt, openPath, runCommand } from "./lib/actions.svelte";
+  import { openAt, openDropped, openPath, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
   import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
@@ -98,6 +98,12 @@
     runShortcut(e.button === 3 ? "navigate_back" : "navigate_forward");
   }
 
+  // The webview's own menu (Back, Refresh, Print…) never shows: Fennec's
+  // menus call preventDefault themselves; text fields keep theirs (cut, paste).
+  function onContextMenu(e: MouseEvent) {
+    if (!isTextField(e.target)) e.preventDefault();
+  }
+
   onMount(() => {
     const unlisten: Array<() => void> = [];
     (async () => {
@@ -119,7 +125,7 @@
       unlisten.push(await win.onFocusChanged(({ payload }) => (app.focused = payload)));
       unlisten.push(
         await getCurrentWebview().onDragDropEvent((e) => {
-          if (e.payload.type === "drop" && e.payload.paths.length) void openPath(e.payload.paths[0]);
+          if (e.payload.type === "drop" && e.payload.paths.length) void openDropped(e.payload.paths);
         }),
       );
     })();
@@ -127,7 +133,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} onmouseup={onMouseUp} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
+<svelte:window oncontextmenu={onContextMenu} onkeydown={onKey} onmouseup={onMouseUp} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
 {#if app.ready}
   {#if app.project || app.plainRoot}

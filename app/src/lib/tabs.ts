@@ -40,3 +40,14 @@ export function tabOnBuildEnd(current: Tab, shownAtStart: Tab, failed: boolean):
   if (!failed || current !== shownAtStart) return null;
   return "problems";
 }
+
+/**
+ * Tab shown by "Toggle problems" (Ctrl+Shift+M): Problems, or, while it is
+ * shown, the bottom tab shown before it (`previous`), if it still exists,
+ * else the first other tab of `available`.
+ */
+export function toggleProblemsTab(current: Tab, previous: Tab | null, available: readonly Tab[]): Tab {
+  if (current !== "problems") return "problems";
+  if (previous && previous !== "problems" && available.includes(previous)) return previous;
+  return available.find((t) => t !== "problems") ?? "problems";
+}

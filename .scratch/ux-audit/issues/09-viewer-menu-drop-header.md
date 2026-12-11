@@ -1,6 +1,6 @@
 # Viewer: Fennec's own context menu always; dropped source files open in the viewer; live position in the header
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A13, A14, A15 (`.scratch/audit/audit-ux-2026-12-11.md`).
@@ -24,3 +24,9 @@ Audit A13, A14, A15 (`.scratch/audit/audit-ux-2026-12-11.md`).
 ## Notes
 
 - Check by hand afterwards: all modules off, right-click in code; drop a `.h` from Explorer on the window; move the cursor and watch the header; Ctrl+Shift+M twice.
+
+## Comments
+
+Done (frontend only, no Tauri config change). The native menu is refused by a window-level `contextmenu` handler in `App.svelte`, except in text fields (`isTextField`: inputs, text areas, editable content), so the viewer's find bar keeps it. Drop rule in `lib/drop.ts`; a dropped path is known to be a file from its folder's listing (`files_list_folder`), and one missing from it keeps the new window. With several paths, the files open as tabs and the first other path opens one new window. `toggleProblemsTab` in `lib/tabs.ts`, the last console tab tracked by `BottomPanel`. Header: CodeMirror update listener on selection changes; "Open in external editor" opens at that line too.
+
+Known side effect: selectable text outside inputs (Console, AI panel) loses the native "Copy" entry; Ctrl+C still works.

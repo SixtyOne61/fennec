@@ -14,6 +14,10 @@ import {
 import { checkForUpdates } from "./update.svelte";
 import { RULES, type ActionState } from "./enabled";
 import { closeEffects, type CloseEffect, type CloseState } from "./closeProject";
+import { parentsToList, planDrop, PROJECT_EXTENSIONS } from "./drop";
+import { toAbsolute } from "./fileTree";
+import type { TreeEntry } from "./bindings/TreeEntry";
+import { pathKey } from "./viewerTabs";
 import {
   app,
   applyOpened,
@@ -30,12 +34,12 @@ import {
   showError,
   stepSelectedProblem,
   toast,
+  toggleProblems,
   toggleViewerPin,
   openModal,
+  projectRoot,
   closeModal,
 } from "./state.svelte";
-
-const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
 
 // ------------------------------------------------------------- opening
 
@@ -57,6 +61,44 @@ export async function openPath(path: string) {
   } catch (e) {
     showError(e);
   }
+}
+
+/**
+ * Paths dropped on the window. With no project (or folder) open, the first
+ * one opens here. Else the files of the open folder show in the viewer, one
+ * tab each, and the first other path (a folder, a project file, a path
+ * outside) opens a new window.
+ */
+export async function openDropped(paths: string[]) {
+  const root = projectRoot();
+  if (!root) {
+    if (paths.length) await openPath(paths[0]);
+    return;
+  }
+  try {
+    const files = await filesAmong(root, paths);
+    const plan = planDrop(root, paths, (p) => files.has(pathKey(p)));
+    for (const f of plan.files) navigate(f);
+    if (plan.window) await api.openInNewWindow(plan.window);
+  } catch (e) {
+    showError(e);
+  }
+}
+
+/**
+ * Which of `paths` are files of the open folder (by `pathKey`), read from
+ * their folders' listings. A path missing from its listing (or whose folder
+ * cannot be listed) is not counted: it keeps the new window.
+ */
+async function filesAmong(root: string, paths: string[]): Promise<Set<string>> {
+  const files = new Set<string>();
+  await Promise.all(
+    parentsToList(root, paths).map(async (dir) => {
+      const entries = await api.listFolder(dir).catch((): TreeEntry[] => []);
+      for (const e of entries) if (!e.isDir) files.add(pathKey(toAbsolute(root, dir ? `${dir}/${e.name}` : e.name)));
+    }),
+  );
+  return files;
 }
 
 /** `fennec <file>:<line>`: shows the file once a project (or folder) is open in this window. */
@@ -326,7 +368,7 @@ function registry(): Command[] {
     { id: "open_project", label: t("action.open_project"), run: openFolderDialog },
     { id: "close_project", label: t("action.close_project"), run: requestCloseProject, enabled: hasFolder },
     { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
-    { id: "toggle_problems", label: t("action.toggle_problems"), run: () => (app.tab = "problems") },
+    { id: "toggle_problems", label: t("action.toggle_problems"), run: toggleProblems },
     { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject },
     { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject },
     { id: "close_tab", label: t("action.close_tab"), run: () => closeViewerTab(), enabled: hasTab },
