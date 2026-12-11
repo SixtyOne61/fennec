@@ -6,7 +6,7 @@
   import { t } from "../lib/i18n.svelte";
   import { api, type Problem, type ProblemSource, type Severity } from "../lib/ipc";
   import { groupByFile, matchesProblem, sortProblems, type ProblemGroup } from "../lib/problems";
-  import { app, problems, selectProblem, showError, toast } from "../lib/state.svelte";
+  import { app, problems, restoreProblemsFilter, selectProblem, setProblemsFilter, showError, toast } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
   let expanded = $state(new Set<number>());
@@ -31,11 +31,11 @@
   const isUnreal = $derived(app.project?.info.provider === "unreal");
   const sources = $derived<ProblemSource[]>(isUnreal ? ["build", "editor", "run"] : ["build", "run"]);
 
-  // Reveal a problem requested from a toast or a console line.
+  // Reveal a problem requested from a toast or a console line (`revealProblem`
+  // already widened the filter if it hid the problem).
   $effect(() => {
     const { id, nonce } = app.reveal;
     if (!nonce) return;
-    app.problemsFilter = { source: "all", hidden: [], text: "" };
     app.selectedProblem = id;
     expanded = new Set([...expanded, id]);
     queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "center" }));
@@ -108,14 +108,14 @@
   }
 
   function setSource(source: ProblemSource | "all") {
-    app.problemsFilter.source = source;
+    setProblemsFilter({ source });
   }
 
   function toggleSeverity(s: Severity) {
     const h = new Set(hidden);
     if (h.has(s)) h.delete(s);
     else h.add(s);
-    app.problemsFilter.hidden = [...h];
+    setProblemsFilter({ hidden: [...h] });
   }
 
   async function copy(text: string) {
@@ -188,7 +188,8 @@
     </div>
     <div class="search">
       <Icon name="search" size={14} />
-      <input type="search" placeholder={t("problems.filter")} aria-label={t("problems.filter")} bind:value={app.problemsFilter.text} />
+      <input type="search" placeholder={t("problems.filter")} aria-label={t("problems.filter")} value={f.text}
+        oninput={(e) => setProblemsFilter({ text: e.currentTarget.value })} />
     </div>
     <button class="chip" aria-pressed={grouped} onclick={() => (app.layout.groupProblemsByFile = !grouped)}>
       <Icon name="file" size={13} />{t("problems.groupByFile")}
@@ -199,6 +200,14 @@
     </button>
     <button class="btn ghost" onclick={clear}>{t("problems.clear")}</button>
   </div>
+
+  {#if app.problemsFilterBefore}
+    <div class="widened" role="status">
+      <Icon name="info" size={13} />
+      <span>{t("problems.filterWidened")}</span>
+      <button class="btn ghost" onclick={restoreProblemsFilter}>{t("problems.restoreFilter")}</button>
+    </div>
+  {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
@@ -315,10 +324,29 @@
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template-rows: auto 1fr;
+    /* The list takes the last row: the "filter widened" bar comes and goes. */
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "bar" "widened" "list";
     /* Without this the implicit column is `auto` and grows to the longest
        message, pushing the bar (and its Clear button) out of view. */
     grid-template-columns: minmax(0, 1fr);
+  }
+  .bar {
+    grid-area: bar;
+  }
+  .widened {
+    grid-area: widened;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 8px 3px 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+  }
+  .widened .btn {
+    margin-left: auto;
   }
   .bar {
     display: flex;
@@ -357,6 +385,7 @@
     flex: 1;
   }
   .list {
+    grid-area: list;
     overflow: auto;
     min-height: 0;
   }

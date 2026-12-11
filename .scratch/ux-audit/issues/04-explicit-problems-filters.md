@@ -1,6 +1,6 @@
 # Explicit Problems filters (status bar counters, crash segment, reveal)
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A5 (`.scratch/audit/audit-ux-2026-12-11.md`).

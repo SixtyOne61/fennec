@@ -63,3 +63,40 @@ export function stepProblem(order: Problem[], current: number | null, dir: 1 | -
   if (i < 0) return dir === 1 ? order[0] : order[order.length - 1];
   return order[(i + dir + order.length) % order.length];
 }
+
+/**
+ * The Problems filter as the app keeps it (`app.problemsFilter`): hidden
+ * severities as a list, so it stays plain state.
+ */
+export interface StoredProblemFilter {
+  source: ProblemSource | "all";
+  hidden: Severity[];
+  text: string;
+}
+
+const SEVERITIES: Severity[] = ["crash", "error", "warning", "info"];
+
+export function toProblemFilter(f: StoredProblemFilter): ProblemFilter {
+  return { source: f.source, hidden: new Set(f.hidden), text: f.text };
+}
+
+/**
+ * The filter a status bar counter (crash, error, warning) applies: every
+ * source, only that severity, the text filter left alone.
+ */
+export function filterForCounter(current: StoredProblemFilter, severity: Severity): StoredProblemFilter {
+  return { source: "all", hidden: SEVERITIES.filter((s) => s !== severity), text: current.text };
+}
+
+/**
+ * The smallest change to `current` that shows `p`: its source, its severity,
+ * the text filter only when `p` does not match it. `null` when `p` already
+ * shows.
+ */
+export function widenToReveal(current: StoredProblemFilter, p: Problem): StoredProblemFilter | null {
+  if (matchesProblem(p, toProblemFilter(current))) return null;
+  const source = current.source === "all" || current.source === p.source ? current.source : "all";
+  const hidden = current.hidden.filter((s) => s !== p.diagnostic.severity);
+  const text = matchesProblem(p, { source: "all", hidden: new Set(), text: current.text }) ? current.text : "";
+  return { source, hidden, text };
+}

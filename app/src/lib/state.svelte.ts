@@ -24,7 +24,7 @@ import {
   toSavedTabs,
   type ViewerTabs,
 } from "./viewerTabs";
-import { stepProblem, visibleOrder } from "./problems";
+import { filterForCounter, stepProblem, toProblemFilter, visibleOrder, widenToReveal, type StoredProblemFilter } from "./problems";
 import type { ModalKind } from "./overlays";
 import {
   api,
@@ -159,6 +159,8 @@ export const app = $state({
   activity: {} as Partial<Record<Tab, boolean>>,
   /** Problems panel filter; shared with the F8 / Shift+F8 actions. */
   problemsFilter: { source: "all" as ProblemSource | "all", hidden: [] as Severity[], text: "" },
+  /** The user's filter before a reveal widened it, for "Restore filter"; in memory only. */
+  problemsFilterBefore: null as StoredProblemFilter | null,
   /** Selected problem in the Problems panel. */
   selectedProblem: null as number | null,
   /** Bumped to make the Problems panel reveal a problem. */
@@ -268,8 +270,7 @@ function onProcess(e: Extract<UiEvent, { type: "process" }>) {
 
 /** Problems in the order the panel shows them. */
 export function problemOrder(): Problem[] {
-  const f = app.problemsFilter;
-  return visibleOrder(problems.values(), { source: f.source, hidden: new Set(f.hidden), text: f.text }, app.layout.groupProblemsByFile);
+  return visibleOrder(problems.values(), toProblemFilter(app.problemsFilter), app.layout.groupProblemsByFile);
 }
 
 /** Selects a problem and shows its location in the viewer, if it has one. */
@@ -428,9 +429,40 @@ export function stepSelectedProblem(dir: 1 | -1) {
   if (!p.diagnostic.location) app.tab = "problems";
 }
 
+/**
+ * Shows a problem in the Problems panel (toast "Show", console line). The
+ * filter changes only if it hides the problem, and only as much as needed;
+ * the user's filter is kept for "Restore filter".
+ */
 export function revealProblem(id: number) {
+  const p = problems.get(id);
+  const wider = p ? widenToReveal(app.problemsFilter, p) : null;
+  if (wider) {
+    // A second reveal keeps the filter the user chose, not the widened one.
+    app.problemsFilterBefore ??= $state.snapshot(app.problemsFilter);
+    app.problemsFilter = wider;
+  }
   app.tab = "problems";
   app.reveal = { id, nonce: app.reveal.nonce + 1 };
+}
+
+/** A filter change by the user: it ends the "Restore filter" offer. */
+export function setProblemsFilter(f: Partial<StoredProblemFilter>) {
+  app.problemsFilter = { ...app.problemsFilter, ...f };
+  app.problemsFilterBefore = null;
+}
+
+/** Status bar counters: Problems on one severity, every source, the text filter kept. */
+export function showProblemsOf(severity: Severity) {
+  setProblemsFilter(filterForCounter(app.problemsFilter, severity));
+  app.tab = "problems";
+}
+
+/** Puts back the filter a reveal widened. */
+export function restoreProblemsFilter() {
+  if (!app.problemsFilterBefore) return;
+  app.problemsFilter = app.problemsFilterBefore;
+  app.problemsFilterBefore = null;
 }
 
 // ------------------------------------------------------------- alerts
@@ -663,6 +695,7 @@ function applyLayout(saved: Layout, provider: string | undefined) {
   app.index = null;
   refreshSemantic();
   app.problemsFilter = { source: "all", hidden: [], text: "" };
+  app.problemsFilterBefore = null;
   for (const c of Object.values(consoles)) c.clear();
   problems.clear();
   for (const p of PANES) app.consoleVersion[p] = consoles[p].version;

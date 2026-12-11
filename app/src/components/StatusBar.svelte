@@ -2,7 +2,7 @@
   import { enableRemoteInProject } from "../lib/actions.svelte";
   import { stopAiServers } from "../lib/aiActions";
   import { t } from "../lib/i18n.svelte";
-  import { app, problems, showError } from "../lib/state.svelte";
+  import { app, problems, showError, showProblemsOf } from "../lib/state.svelte";
   import { runtimeLabel, semanticLabel, statusLabel } from "../lib/aiInstall";
   import { api } from "../lib/ipc";
   import Icon from "./Icon.svelte";
@@ -17,12 +17,6 @@
   const aiRuntime = $derived(runtimeLabel(app.llmRuntime && app.llmRuntime.state !== "stopped" ? app.llmRuntime : app.aiRuntime, t));
   /** Semantic search: "Prepare" while never done, progress while it works. */
   const semantic = $derived(semanticLabel(app.semantic, t));
-
-  /** Problems, filtered on crashes. */
-  function showCrashes() {
-    app.problemsFilter = { source: "all", hidden: ["error", "warning", "info"], text: "" };
-    app.tab = "problems";
-  }
 
   const isUnreal = $derived(app.project?.info.provider === "unreal");
 
@@ -167,14 +161,18 @@
   <span class="spacer"></span>
 
   {#if counts.crash}
-    <button class="item crash-segment" onclick={showCrashes} title={t("status.showCrashes")}>
+    <button class="item crash-segment" onclick={() => showProblemsOf("crash")} title={t("status.showCrashes")}>
       <Icon name="crash" size={12} />{t("status.crashCount", { count: counts.crash })}
     </button>
   {/if}
-  <button class="item counts" onclick={() => (app.tab = "problems")} aria-label={t("pane.problems")}>
-    <span class="sev-error"><Icon name="error" size={13} /> {counts.error}</span>
-    <span class="sev-warning"><Icon name="warning" size={13} /> {counts.warning}</span>
-  </button>
+  <span class="item counts">
+    <button class="item" onclick={() => showProblemsOf("error")} title={t("status.showErrors")} aria-label={t("status.showErrors")}>
+      <span class="sev-error"><Icon name="error" size={13} /> {counts.error}</span>
+    </button>
+    <button class="item" onclick={() => showProblemsOf("warning")} title={t("status.showWarnings")} aria-label={t("status.showWarnings")}>
+      <span class="sev-warning"><Icon name="warning" size={13} /> {counts.warning}</span>
+    </button>
+  </span>
   <span class="history-anchor">
     <button
       class="item bell"
