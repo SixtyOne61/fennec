@@ -35,6 +35,14 @@
     return info.current >= 0 ? `${info.current + 1} / ${total}` : total;
   });
 
+  let input: HTMLInputElement | undefined = $state();
+
+  /** Called once the bar is in the page: ready to type, the text selected. */
+  export function focus() {
+    input?.focus();
+    input?.select();
+  }
+
   /** Called on every editor update (a query set elsewhere, a new selection). */
   export function refresh() {
     const q = getSearchQuery(view.state);
@@ -89,6 +97,7 @@
   <div class="field" class:invalid={!!text && !info.valid}>
     <Icon name="search" size={13} />
     <input
+      bind:this={input}
       {...{ "main-field": "true" }}
       class="mono"
       type="text"

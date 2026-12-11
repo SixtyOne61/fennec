@@ -158,7 +158,7 @@ export const en = {
   "find.regexp": "Use regular expression",
   "find.previous": "Previous match (Shift+Enter)",
   "find.next": "Next match (Enter)",
-  "find.close": "Close (Escape or Ctrl+F)",
+  "find.close": "Close (Escape)",
   "find.none": "No results",
   "find.invalid": "Invalid expression",
   "palette.placeholder": "Type a command…",

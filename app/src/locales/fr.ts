@@ -160,7 +160,7 @@ export const fr: Record<Key, string> = {
   "find.regexp": "Expression régulière",
   "find.previous": "Occurrence précédente (Maj+Entrée)",
   "find.next": "Occurrence suivante (Entrée)",
-  "find.close": "Fermer (Échap ou Ctrl+F)",
+  "find.close": "Fermer (Échap)",
   "find.none": "Aucun résultat",
   "find.invalid": "Expression invalide",
   "palette.placeholder": "Tapez une commande…",

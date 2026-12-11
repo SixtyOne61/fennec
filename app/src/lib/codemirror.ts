@@ -10,7 +10,7 @@ import {
 } from "@codemirror/language";
 import { csharp } from "@codemirror/legacy-modes/mode/clike";
 import { closeSearchPanel, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
-import { EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
   ViewPlugin,
@@ -65,7 +65,9 @@ const theme = EditorView.theme({
   ".cm-content": { cursor: "text", userSelect: "text" },
   "&.cm-ctrl .cm-content, &.cm-ctrl .cm-line": { cursor: "pointer" },
   ".cm-cursor": { borderLeftColor: "var(--accent)" },
-  ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)" },
+  // CodeMirror's own z-index (300) would put the find bar above the app's
+  // modals (Ctrl+P…): just above the match ruler is enough.
+  ".cm-panels": { backgroundColor: "var(--bg)", color: "var(--text)", zIndex: "6" },
   ".cm-panels.cm-panels-top": { borderBottom: "none" },
   ".cm-searchMatch": {
     backgroundColor: "color-mix(in srgb, var(--warn) 24%, transparent) !important",
@@ -100,27 +102,34 @@ const theme = EditorView.theme({
 function findPanel(view: EditorView): Panel {
   const dom = document.createElement("div");
   const bar = mount(FindBar, { target: dom, props: { view } });
-  return { dom, top: true, update: () => bar.refresh(), destroy: () => void unmount(bar) };
+  return {
+    dom,
+    top: true,
+    // Opened: the field takes the focus, its text selected (as in Rider).
+    mount: () => bar.focus(),
+    update: () => bar.refresh(),
+    destroy: () => void unmount(bar),
+  };
 }
-
-/** Ctrl+F opens the find bar, and closes it when it is open. */
-const toggleFind = Prec.high(
-  keymap.of([
-    {
-      key: "Mod-f",
-      scope: "editor search-panel",
-      preventDefault: true,
-      run: (v) => (searchPanelOpen(v.state) ? closeSearchPanel(v) : openSearchPanel(v)),
-    },
-  ]),
-);
 
 /**
  * Ctrl+F pressed outside the code (the viewer not focused yet): opens the
- * find bar, or focuses its field when it is already open.
+ * find bar, or focuses its field when it is already open. As in the code
+ * (searchKeymap), a selection on one line becomes the searched text.
  */
 export function openFind(view: EditorView) {
   openSearchPanel(view);
+}
+
+/**
+ * Closes the find bar without moving the focus back to the code: a modal
+ * (Ctrl+P…) opening keeps it.
+ */
+export function closeFind(view: EditorView) {
+  if (!searchPanelOpen(view.state)) return;
+  const active = view.root.activeElement;
+  if (active instanceof HTMLElement && view.dom.contains(active)) active.blur();
+  closeSearchPanel(view);
 }
 
 function selectMatch(view: EditorView, from: number, to: number) {
@@ -252,7 +261,6 @@ export function createViewer(
       bracketMatching(),
       highlightSelectionMatches(),
       search({ top: true, createPanel: findPanel }),
-      toggleFind,
       keymap.of(searchKeymap),
       matchRuler,
       EditorState.readOnly.of(true),

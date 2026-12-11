@@ -123,6 +123,19 @@
     return () => setViewerFind(null);
   });
 
+  // A modal (Go to file, the palette, a picker, Settings…) closes the find bar.
+  const modalOpen = $derived(
+    app.paletteOpen || app.quickOpen || app.symbolSearch || app.outlineOpen || app.settingsOpen ||
+      !!app.definitionPicker || !!app.locationPicker || !!app.attachPicker || !!app.picker,
+  );
+  $effect(() => {
+    if (!modalOpen) return;
+    untrack(() => {
+      const v = view;
+      if (v) void import("../lib/codemirror").then((cm) => cm.closeFind(v));
+    });
+  });
+
   /**
    * The line the user is looking at, recorded in the navigation history when
    * they leave: the cursor line if it is on screen, else the middle line
