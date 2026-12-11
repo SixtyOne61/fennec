@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { overlays } from "../lib/overlays";
-  import { app, clearToastHistory, markToastHistoryRead } from "../lib/state.svelte";
+  import { app, clearToastHistory, markToastHistoryRead, setToastHistoryOpen } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -19,8 +19,16 @@
     return at ? new Date(at).toLocaleTimeString() : "";
   }
 
-  // Escape closes it through the overlay stack (`App.svelte`).
-  onMount(() => overlays.push({ id: "toastHistory", modal: false, close: () => onclose() }));
+  // Escape closes it through the overlay stack (`App.svelte`). While it is
+  // open, toasts on screen are hidden and paused, and new ones come here.
+  onMount(() => {
+    setToastHistoryOpen(true);
+    const pop = overlays.push({ id: "toastHistory", modal: false, close: () => onclose() });
+    return () => {
+      pop();
+      setToastHistoryOpen(false);
+    };
+  });
 </script>
 
 <div class="history" role="dialog" aria-label={t("toast.history")}>

@@ -6,7 +6,7 @@ import { errorMessage, t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
 import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
 import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, type Tab } from "./tabs";
-import { addToHistory, capToasts } from "./toasts";
+import { addToHistory, admitToast, ToastTimers, type ToastHold } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
 import {
   EMPTY_TABS,
@@ -179,6 +179,8 @@ export const app = $state({
   /** Toasts dropped or dismissed this session, newest first (memory only). */
   toastHistory: [] as Toast[],
   toastHistoryUnread: 0,
+  /** The toast history popover is open: toasts on screen are hidden and paused. */
+  toastHistoryOpen: false,
   focused: true,
   /** Version counters of the console buffers, read by components. */
   consoleVersion: { build: 0, run: 0, editor: 0, debug: 0 } as Record<Pane, number>,
@@ -196,7 +198,7 @@ export const consoles: Record<Pane, LineBuffer> = {
 export const problems = new SvelteMap<number, Problem>();
 
 let toastSeq = 0;
-const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const toastTimers = new ToastTimers((id) => dismissToast(id));
 
 function recordToasts(items: Toast[]) {
   if (items.length === 0) return;
@@ -205,25 +207,36 @@ function recordToasts(items: Toast[]) {
 }
 
 function removeToast(id: number) {
-  clearTimeout(toastTimers.get(id));
-  toastTimers.delete(id);
+  toastTimers.cancel(id);
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
+/**
+ * Shows a toast. An identical toast already on screen is replaced (moved to
+ * the top, timer restarted) instead of stacking copies of the same message.
+ * While the history is open it goes straight there.
+ */
 export function toast(x: Omit<Toast, "id">) {
-  // An identical toast already on screen is replaced (moved to the bottom,
-  // timer restarted) instead of stacking copies of the same message.
-  const same = app.toasts.find((o) => o.severity === x.severity && o.title === x.title && o.message === x.message);
-  if (same) removeToast(same.id);
   const id = ++toastSeq;
-  const { shown, dropped } = capToasts([...app.toasts, { ...x, id, at: Date.now() }]);
-  for (const d of dropped) {
-    clearTimeout(toastTimers.get(d.id));
-    toastTimers.delete(d.id);
-  }
+  const { shown, removed, toHistory } = admitToast(app.toasts, { ...x, id, at: Date.now() }, app.toastHistoryOpen);
+  for (const r of removed) toastTimers.cancel(r.id);
   app.toasts = shown;
-  recordToasts(dropped);
-  if (!x.sticky) toastTimers.set(id, setTimeout(() => dismissToast(id), 8000));
+  recordToasts(toHistory);
+  if (!x.sticky && shown.some((o) => o.id === id)) toastTimers.start(id);
+}
+
+/** Pauses (`on`) or resumes the countdown of a toast: the pointer is over it, or the focus in it. */
+export function holdToast(id: number, reason: Exclude<ToastHold, "history">, on: boolean) {
+  if (on) toastTimers.hold(id, reason);
+  else toastTimers.release(id, reason);
+}
+
+/** Opens or closes the toast history: while open, toasts on screen are hidden and paused. */
+export function setToastHistoryOpen(open: boolean) {
+  if (app.toastHistoryOpen === open) return;
+  app.toastHistoryOpen = open;
+  if (open) toastTimers.holdAll("history");
+  else toastTimers.releaseAll("history");
 }
 
 /** Removes a toast from the screen; it stays in the session history. */

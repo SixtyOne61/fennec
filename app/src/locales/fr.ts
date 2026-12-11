@@ -121,6 +121,8 @@ export const fr: Record<Key, string> = {
   "update.install": "Installer",
   "update.later": "Plus tard",
   "update.failed": "Impossible de vérifier ou d'installer la mise à jour :\n{message}",
+  "toast.showMore": "Afficher plus",
+  "toast.showLess": "Afficher moins",
   "toast.dismiss": "Fermer",
   "toast.history": "Notifications",
   "toast.historyEmpty": "Aucune notification pendant cette session.",

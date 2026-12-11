@@ -1,6 +1,6 @@
 # Toasts: pause on hover, no overlap with bottom-right controls and history
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01
 
@@ -31,3 +31,12 @@ The 8 s timer (`toast()` in `lib/state.svelte.ts`) does not pause on hover; a me
 ## Notes
 
 - Check by hand afterwards: produce errors while the console is paused (scrolled up): the resume button stays clickable; hover a toast for 15 s; open the history while toasts arrive.
+
+## Answer
+
+- `lib/toasts.ts`: `ToastTimers` holds the countdowns (8 s, `TOAST_MS`). A countdown pauses while a hold applies (`hover`, `focus` on the toast, or `history` on all of them) and resumes with at least 3 s left (`MIN_RESUME_MS`); hover and focus are separate, so a toast whose button keeps the focus stays paused after the pointer leaves. Sticky toasts have no countdown. `admitToast(list, x, historyOpen)` decides where a new toast goes: dedup + cap on screen, or straight to the history while it is open.
+- `lib/state.svelte.ts`: `toast()` uses both; `holdToast(id, reason, on)`; `setToastHistoryOpen(open)` with `app.toastHistoryOpen`.
+- `Toasts.svelte`: top right under the toolbar (`top: 56px`), newest at the top, column empty space click-through (`pointer-events: none`), hidden while the history is open. Hover / focusin / focusout pause and resume. A message cut at 3 lines gets a "Show more" / "Show less" toggle (`ResizeObserver` on the clamp), expanded in place up to 40vh with its own scroll. Toasts take no focus.
+- `ToastHistory.svelte`: its mount sets `app.toastHistoryOpen` (and its unmount clears it, even when the status bar goes away), next to its overlay-stack entry (already registered by ticket 01). The history already shows full messages. New toasts arriving while it is open land in its list (the unread count goes up and is cleared at once since the list is shown).
+- Tests: `toasts.test.ts` (fake timers: expiry, hover 15 s, resume ≥ 3 s, hover + focus, sticky, restart on replace, history pause / resume, toast started while the history is open; `admitToast` dedup, cap, history open). `npm test`, `npm run check`, `npm run build` pass.
+- To check by hand: produce errors while the console is scrolled up: the toasts are at the top right and the "resume auto-scroll" button stays clickable; hover a toast 15 s, it stays, then leave: it goes ≥ 3 s later; tab onto a toast button, same; a long error message shows "Show more"; open the history while toasts arrive: the on-screen toasts disappear, the new ones are listed, and closing it brings back the earlier ones with their remaining time (≥ 3 s). With a modal open, the toasts stay visible above it and the modal keeps the focus.

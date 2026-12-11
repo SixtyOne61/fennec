@@ -119,6 +119,8 @@ export const en = {
   "update.install": "Install",
   "update.later": "Later",
   "update.failed": "Could not check for or install the update:\n{message}",
+  "toast.showMore": "Show more",
+  "toast.showLess": "Show less",
   "toast.dismiss": "Dismiss",
   "toast.history": "Notifications",
   "toast.historyEmpty": "No notifications this session.",
