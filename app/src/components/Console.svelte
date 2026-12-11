@@ -3,7 +3,7 @@
   // the same to render as 50.
   import { untrack } from "svelte";
   import { copyText } from "../lib/clipboard";
-  import { CategoryCounts, FilteredView, NewMarker, filterKey, type LineFilter } from "../lib/console";
+  import { CategoryCounts, FilteredView, NewMarker, filterKey, isCut, lineTitle, type LineFilter } from "../lib/console";
   import { problemLocation } from "../lib/agent";
   import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
   import { explainAvailable, explainTarget } from "../lib/explain.svelte";
@@ -26,6 +26,7 @@
   let viewport: HTMLDivElement | undefined = $state();
   let scrollTop = $state(0);
   let height = $state(300);
+  let width = $state(0);
   let follow = $state(true);
 
   const view = new FilteredView();
@@ -117,8 +118,12 @@
 
   // A drag that selects text in the line ends with a click: it neither opens
   // the file nor reveals the problem, so the text can be copied (as in Problems).
+  // Otherwise the click selects the line (its actions show, and its full text
+  // below the list when the row cuts it), then follows its problem if any.
   function clickLine(l: Line) {
-    if (l.p == null || window.getSelection()?.toString()) return;
+    if (window.getSelection()?.toString()) return;
+    selected = l;
+    if (l.p == null) return;
     const p = problems.get(l.p);
     const loc = p?.diagnostic.location;
     if (loc) navigate(loc.file, loc.line, loc.column);
@@ -138,6 +143,33 @@
   const actions = $derived(Number(withContext) + Number(withAgent) + Number(explainable));
   // The "new" tab stays left of those buttons.
   const newRight = $derived(Math.max(32, 10 + 22 * actions));
+  // Room the buttons take at the end of a hovered or selected row: the text
+  // leaves it then, so its ellipsis stays visible.
+  const actsWidth = $derived(8 + 22 * actions);
+  const hasActs = (l: Line) => actions > 0 && isErrorLine(l);
+
+  // The selected line: a click on a row. Its full text shows in the strip
+  // under the list when the row cuts it (rows keep their fixed height).
+  let selected = $state.raw<Line | null>(null);
+
+  // Width of one column of the monospaced rows, measured when the list resizes.
+  let charWidth = $state(0);
+  let measure: CanvasRenderingContext2D | null = null;
+  $effect(() => {
+    void width;
+    if (!viewport) return;
+    measure ??= document.createElement("canvas").getContext("2d");
+    if (!measure) return;
+    measure.font = getComputedStyle(viewport).font;
+    charWidth = measure.measureText("0".repeat(100)).width / 100;
+  });
+
+  /** Row text width: the list minus the row's padding and border, minus the buttons it shows on hover. */
+  const ROW_INSET = 23;
+  function cut(l: Line): boolean {
+    return isCut(l.t, charWidth, width - ROW_INSET - (hasActs(l) ? actsWidth : 0));
+  }
+  const selectedCut = $derived(selected != null && cut(selected));
 
   function copyLineContext(e: MouseEvent, l: Line) {
     e.stopPropagation();
@@ -151,6 +183,7 @@
   }
 
   function clearPane() {
+    selected = null;
     consoles[pane].clear();
     marker.reset();
     markerLine = null;
@@ -171,8 +204,19 @@
     ["d", "Display"],
     ["w", "Warning"],
     ["e", "Error"],
+    ["f", "Crash"],
   ] as const;
 </script>
+
+{#snippet lineActions(l: Line)}
+  {#if withContext}<button
+      class="act" title={t("agent.copyContext")} aria-label={t("agent.copyContext")} onclick={(e) => copyLineContext(e, l)}
+    ><Icon name="copy" size={12} /></button>{/if}{#if withAgent}<button
+      class="act" title={t("agent.ask")} aria-label={t("agent.ask")} onclick={(e) => askAboutLine(e, l)}
+    ><Icon name="terminal" size={12} /></button>{/if}{#if explainable}<button
+      class="act explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
+    ><Icon name="sparkles" size={12} /></button>{/if}
+{/snippet}
 
 <div class="console">
   <div class="bar">
@@ -182,7 +226,9 @@
     </div>
     <div class="levels" role="group" aria-label={t("console.levels")}>
       {#each LEVELS as [l, label] (l)}
-        <button class="chip lvl-{l}" aria-pressed={!hiddenLevels.has(l)} onclick={() => toggleLevel(l)}>{label}</button>
+        <button class="chip lvl-{l}" aria-pressed={!hiddenLevels.has(l)} onclick={() => toggleLevel(l)}>
+          {#if l === "f"}<Icon name="crash" size={13} />{t("console.levelCrash")}{:else}{label}{/if}
+        </button>
       {/each}
     </div>
     {#if isEditor}
@@ -204,7 +250,8 @@
     </div>
   {/if}
 
-  <div class="viewport mono" bind:this={viewport} bind:clientHeight={height} onscroll={onScroll}>
+  <div class="body">
+  <div class="viewport mono" bind:this={viewport} bind:clientHeight={height} bind:clientWidth={width} onscroll={onScroll} style:--acts-w="{actsWidth}px">
     {#if total === 0}
       <p class="empty faint">
         {isEditor && !app.editor.running ? t("console.editorIdle", { key: app.keybindings.play ?? "F5" }) : t("console.empty")}
@@ -214,14 +261,13 @@
       <div style:transform="translateY({start * ROW}px)">
         <!-- Keyed by the line object: rows survive old lines being dropped. -->
         {#each rows as l (l)}
+          {@const acting = hasActs(l)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="row lvl-{l.l}" class:link={l.p != null} class:fresh={l === markerLine} onclick={() => clickLine(l)}>{#if l === markerLine}<span class="new" style:right="{newRight}px" title={t("console.newLines")}>{t("console.new")}</span>{/if}{l.t}{#if actions > 0 && isErrorLine(l)}<span class="acts">{#if withContext}<button
-                class="act" title={t("agent.copyContext")} aria-label={t("agent.copyContext")} onclick={(e) => copyLineContext(e, l)}
-              ><Icon name="copy" size={12} /></button>{/if}{#if withAgent}<button
-                class="act" title={t("agent.ask")} aria-label={t("agent.ask")} onclick={(e) => askAboutLine(e, l)}
-              ><Icon name="terminal" size={12} /></button>{/if}{#if explainable}<button
-                class="act explain" title={t("explain.thisError")} aria-label={t("explain.thisError")} onclick={(e) => explainLine(e, l)}
-              ><Icon name="sparkles" size={12} /></button>{/if}</span>{/if}</div>
+          <div
+            class="row lvl-{l.l}" class:link={l.p != null} class:fresh={l === markerLine} class:selected={l === selected} class:acting
+            title={cut(l) ? lineTitle(l.t) : undefined} onclick={() => clickLine(l)}
+          >{#if l === markerLine}<span class="new" style:right="{newRight}px" title={t("console.newLines")}>{t("console.new")}</span>{/if}{l.t}{#if acting}<span
+                class="acts">{@render lineActions(l)}</span>{/if}</div>
         {/each}
       </div>
     </div>
@@ -229,6 +275,18 @@
 
   {#if !follow && total > 0}
     <button class="resume" onclick={resume}><Icon name="down" size={14} />{t("console.paused")}</button>
+  {/if}
+  </div>
+
+  {#if selected && selectedCut}
+    <div class="details lvl-{selected.l}" role="region" aria-label={t("console.fullLine")}>
+      <div class="full mono">{selected.t}</div>
+      <div class="details-acts">
+        {#if hasActs(selected)}{@render lineActions(selected)}{/if}
+        <button class="act" title={t("console.closeFullLine")} aria-label={t("console.closeFullLine")} onclick={() => (selected = null)}
+          ><Icon name="x" size={12} /></button>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -282,6 +340,14 @@
   .chip.lvl-e[aria-pressed="true"] {
     color: var(--err);
   }
+  .chip.lvl-f {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .chip.lvl-f[aria-pressed="true"] {
+    color: var(--crash);
+  }
   .spacer {
     flex: 1;
   }
@@ -296,6 +362,13 @@
     max-height: 96px;
     overflow: auto;
     border-bottom: 1px solid var(--border);
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
   }
   .viewport {
     flex: 1;
@@ -354,13 +427,29 @@
   .row {
     position: relative;
   }
-  /* Over the end of the line, which is cut there anyway. */
+  /* Selected line: a band, the severity border kept. */
+  .row.selected {
+    background: var(--bg-hover);
+  }
+  .row.lvl-f.selected {
+    background: color-mix(in srgb, var(--crash) 22%, transparent);
+  }
+  /* At the end of the line, only while it is hovered or selected; the text
+     then leaves them room, so its ellipsis stays visible. */
   .acts {
     position: absolute;
     right: 4px;
     top: 1px;
-    display: inline-flex;
+    display: none;
     gap: 2px;
+  }
+  .row:hover .acts,
+  .row.selected .acts {
+    display: inline-flex;
+  }
+  .row.acting:hover,
+  .row.acting.selected {
+    padding-right: var(--acts-w);
   }
   .act {
     display: inline-flex;
@@ -409,6 +498,46 @@
     padding: 12px;
     margin: 0;
     font-family: var(--font-ui);
+  }
+  /* Full text of the selected line when its row cuts it. */
+  .details {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    border-top: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    background: var(--bg-elev);
+    max-height: 30%;
+    min-height: 0;
+  }
+  .details.lvl-w {
+    color: var(--warn);
+    border-left-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+  .details.lvl-e {
+    color: var(--err);
+    border-left-color: var(--err);
+  }
+  .details.lvl-f {
+    color: var(--crash);
+    border-left-color: var(--crash);
+  }
+  .full {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    line-height: 18px;
+  }
+  .details-acts {
+    align-self: flex-start;
+    display: inline-flex;
+    gap: 2px;
+    flex: none;
   }
   .resume {
     position: absolute;

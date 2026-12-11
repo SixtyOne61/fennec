@@ -201,3 +201,36 @@ export class NewMarker {
     this.line = null;
   }
 }
+
+/** Tab width of the console rows (CSS default `tab-size`). */
+export const TAB_SIZE = 8;
+
+/**
+ * Columns `text` takes in a monospaced row (`white-space: pre`): tabs go to
+ * the next tab stop. Wide glyphs count as one column, so a CJK line is
+ * underestimated; the console's lines are ASCII nearly always.
+ */
+export function displayColumns(text: string, tabSize = TAB_SIZE): number {
+  let col = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 9) col += tabSize - (col % tabSize);
+    else col++;
+  }
+  return col;
+}
+
+/** The row cuts `text`: it needs more than `width` pixels at `charWidth` per column. */
+export function isCut(text: string, charWidth: number, width: number): boolean {
+  // Cheap reject before counting tabs: even at the widest tab expansion.
+  if (charWidth <= 0 || width <= 0) return false;
+  if (text.length * TAB_SIZE * charWidth <= width) return false;
+  return displayColumns(text) * charWidth > width;
+}
+
+/** Most characters a cut row shows in its tooltip. */
+export const TITLE_MAX = 400;
+
+/** Tooltip of a cut row: its full text, capped at `max` characters. */
+export function lineTitle(text: string, max = TITLE_MAX): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}

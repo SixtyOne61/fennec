@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CategoryCounts, FilteredView, LineBuffer, NewMarker, firstUnseen, MAX_CHARS, MAX_LINES, filterKey, type LineFilter } from "./console";
+import { CategoryCounts, FilteredView, LineBuffer, NewMarker, displayColumns, firstUnseen, isCut, lineTitle, MAX_CHARS, MAX_LINES, filterKey, type LineFilter } from "./console";
 import type { Line } from "./ipc";
 
 const line = (t: string, l: Line["l"] = "l", c?: string): Line => ({ t, l, c });
@@ -190,5 +190,30 @@ describe("NewMarker", () => {
     const b = new LineBuffer();
     fill(b, 2);
     expect(firstUnseen(b.lines, all(b), line("other"))).toBe(b.lines[0]);
+  });
+});
+
+describe("long lines", () => {
+  it("counts tabs to the next tab stop", () => {
+    expect(displayColumns("abc")).toBe(3);
+    expect(displayColumns("\tx")).toBe(9);
+    expect(displayColumns("abc\tx")).toBe(9);
+    expect(displayColumns("abcdefgh\tx")).toBe(17);
+  });
+
+  it("tells whether a row cuts its text", () => {
+    expect(isCut("x".repeat(100), 7, 700)).toBe(false);
+    expect(isCut("x".repeat(101), 7, 700)).toBe(true);
+    expect(isCut("\t".repeat(13), 7, 700)).toBe(true);
+    expect(isCut("x".repeat(500), 0, 700)).toBe(false);
+    expect(isCut("x".repeat(500), 7, 0)).toBe(false);
+  });
+
+  it("caps the tooltip text", () => {
+    expect(lineTitle("short")).toBe("short");
+    const t = lineTitle("y".repeat(1000), 10);
+    expect(t).toHaveLength(10);
+    expect(t.endsWith("…")).toBe(true);
+    expect(lineTitle("z".repeat(10), 10)).toBe("z".repeat(10));
   });
 });

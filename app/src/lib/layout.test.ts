@@ -90,6 +90,13 @@ describe("sanitizeLayout", () => {
     expect(l.hiddenLevels.run).toEqual(["v"]);
   });
 
+  it("keeps the hidden crash level", () => {
+    const l = sanitizeLayout({ hiddenLevels: { build: ["v", "f"], run: ["f", "c"] } }, dotnetTabs, "build");
+    expect(l.hiddenLevels.build).toEqual(["v", "f"]);
+    expect(l.hiddenLevels.run).toEqual(["f"]);
+    expect(l.hiddenLevels.editor).toEqual(["v"]);
+  });
+
   it("drops invalid sidebar values", () => {
     const l = sanitizeLayout(
       { sidebarWidth: 5000, sidebarView: "outline", sidebarVisible: null, expandedFolders: ["../x", "Content/Maps", "Source"] },
