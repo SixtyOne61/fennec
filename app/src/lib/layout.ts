@@ -64,6 +64,57 @@ export function clampDebugPanelWidth(n: number): number {
   return Math.round(Math.min(DEBUG_PANEL_MAX, Math.max(DEBUG_PANEL_MIN, n)));
 }
 
+/** The narrowest the middle column (viewer and bottom panel) gets while the side columns can give way. */
+export const MIDDLE_MIN = 320;
+/** Width of a divider between two columns. */
+export const DIVIDER_WIDTH = 5;
+
+export type SideColumn = "sidebar" | "ai" | "debug";
+/** Width of each side column, `null` when it is not shown. */
+export type SideWidths = Record<SideColumn, number | null>;
+
+const COLUMN_MIN: Record<SideColumn, number> = { sidebar: SIDEBAR_MIN, ai: AI_PANEL_MIN, debug: DEBUG_PANEL_MIN };
+/** Shrinking order when the columns do not fit: the right panels before the sidebar. */
+const SHRINK_ORDER: readonly SideColumn[] = ["ai", "debug", "sidebar"];
+
+/**
+ * The widths the side columns are shown at, from their saved widths (`null`:
+ * closed) and the width of the workspace. When they leave the middle column
+ * less than `middleMin`, they shrink down to their own minimum, the right
+ * panels first; if that is still too wide, the sidebar is left out (only for
+ * now: it comes back when there is room). The saved widths do not change.
+ */
+export function sideColumnWidths(total: number, saved: SideWidths, middleMin = MIDDLE_MIN): SideWidths {
+  const shown = fit(total - middleMin, saved);
+  // Even at their minimums the columns do not fit: leave the sidebar out, and
+  // let the right panels take back what it frees.
+  if (shown.sidebar !== null && room(total - middleMin, shown) < 0) return fit(total - middleMin, { ...saved, sidebar: null });
+  return shown;
+}
+
+/** What is left of `budget` once the shown columns and their dividers are taken. */
+function room(budget: number, shown: SideWidths): number {
+  return SHRINK_ORDER.reduce((n, c) => n - (shown[c] === null ? 0 : shown[c] + DIVIDER_WIDTH), budget);
+}
+
+function fit(budget: number, saved: SideWidths): SideWidths {
+  const shown: SideWidths = { ...saved };
+  for (const c of SHRINK_ORDER) {
+    const w = shown[c];
+    if (w !== null) shown[c] = Math.max(COLUMN_MIN[c], Math.min(w, w + room(budget, shown)));
+  }
+  return shown;
+}
+
+/**
+ * The widest `column` can be dragged to: what the other shown columns and the
+ * middle column's minimum leave (at least the column's own minimum).
+ */
+export function dragMaxWidth(total: number, shown: SideWidths, column: SideColumn, middleMin = MIDDLE_MIN): number {
+  const left = room(total - middleMin, { ...shown, [column]: null }) - DIVIDER_WIDTH;
+  return Math.max(COLUMN_MIN[column], left);
+}
+
 export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: readonly Tab[], defaultTab: Tab): WorkspaceLayout {
   const split = typeof l?.viewerSplit === "number" && Number.isFinite(l.viewerSplit) ? clampSplit(l.viewerSplit) : DEFAULT_SPLIT;
   const tab = tabs.find((t) => t === l?.tab) ?? defaultTab;

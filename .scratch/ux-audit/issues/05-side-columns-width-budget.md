@@ -1,6 +1,6 @@
 # Shared width budget for the side columns; resilient dividers
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A6 (`.scratch/audit/audit-ux-2026-12-11.md`).
@@ -26,3 +26,10 @@ Audit A6 (`.scratch/audit/audit-ux-2026-12-11.md`).
 
 - Ticket 12 adds a collapsible bottom panel in the same file: keep the grid code readable.
 - Check by hand afterwards: 1280 px window, open sidebar, an explanation and a debug session: the code stays ≥ 320 px; drag a divider and Alt+Tab mid-drag.
+
+## Answer
+
+- `lib/layout.ts`: `sideColumnWidths(total, saved)` gives the shown widths (shrinking order: AI panel, Debug panel, then sidebar; at the minimums the sidebar is left out, and the right panels take back what it frees). `dragMaxWidth(total, shown, column)` is the drag limit. `MIDDLE_MIN = 320`, `DIVIDER_WIDTH = 5`.
+- `Workspace.svelte`: `.body` measured with `bind:clientWidth`; `grid-template-columns` built from the shown widths. One drag handler for the four dividers; `pointerup`, `pointercancel` and `lostpointercapture` end the drag; double-click resets to the default width (or split).
+- Also fixed: dragging the AI divider measured from the window's right edge, so with the Debug panel open the AI panel jumped to include its width.
+- To check by hand: 1280 px window, sidebar + an explanation + a debug session: the code column keeps ≥ 320 px (the AI panel narrows first). Narrow the window below ~975 px: the sidebar goes, and comes back when widening. Drag a divider and Alt+Tab mid-drag: back in the window, moving the mouse does not resize. Double-click each divider.

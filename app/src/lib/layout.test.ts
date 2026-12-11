@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved } from "./layout";
+import {
+  AI_PANEL_MIN,
+  DEBUG_PANEL_MIN,
+  DEFAULT_AI_PANEL_WIDTH,
+  DEFAULT_DEBUG_PANEL_WIDTH,
+  DEFAULT_SIDEBAR_WIDTH,
+  DEFAULT_SPLIT,
+  DIVIDER_WIDTH,
+  MIDDLE_MIN,
+  SIDEBAR_MIN,
+  type SideWidths,
+  dragMaxWidth,
+  sanitizeLayout,
+  sideColumnWidths,
+  toSaved,
+} from "./layout";
 import type { Tab } from "./tabs";
 
 const unrealTabs: Tab[] = ["editor", "build", "run", "problems"];
@@ -143,5 +158,85 @@ describe("the Debug console", () => {
     expect(l.hiddenLevels.debug).toEqual(["v", "l"]);
     // Module off: the tab is gone, the default one is shown.
     expect(sanitizeLayout({ tab: "debug" }, unrealTabs, "editor").tab).toBe("editor");
+  });
+});
+
+describe("sideColumnWidths", () => {
+  const defaults: SideWidths = { sidebar: DEFAULT_SIDEBAR_WIDTH, ai: DEFAULT_AI_PANEL_WIDTH, debug: DEFAULT_DEBUG_PANEL_WIDTH };
+  /** Every combination of shown columns, from the given widths. */
+  function combinations(w: SideWidths): SideWidths[] {
+    const out: SideWidths[] = [];
+    for (let mask = 0; mask < 8; mask++) {
+      out.push({ sidebar: mask & 1 ? w.sidebar : null, ai: mask & 2 ? w.ai : null, debug: mask & 4 ? w.debug : null });
+    }
+    return out;
+  }
+  function middle(total: number, w: SideWidths): number {
+    return Object.values(w).reduce<number>((n, c) => n - (c === null ? 0 : c + DIVIDER_WIDTH), total);
+  }
+
+  it("keeps the saved widths when they fit", () => {
+    for (const total of [1280, 1600, 1920]) {
+      for (const saved of combinations(defaults)) {
+        // All three at 1280 px is the one that does not fit (below).
+        if (total === 1280 && saved.sidebar && saved.ai && saved.debug) continue;
+        expect(sideColumnWidths(total, saved)).toEqual(saved);
+      }
+    }
+  });
+
+  it("shrinks the AI panel first so the code keeps 320 px", () => {
+    // 280 + 380 + 340 + 15 = 1015: 55 px too many at 1280.
+    const shown = sideColumnWidths(1280, defaults);
+    expect(shown).toEqual({ sidebar: 280, ai: 325, debug: 340 });
+    expect(middle(1280, shown)).toBe(MIDDLE_MIN);
+  });
+
+  it("leaves the middle column its minimum with oversize saved widths, the sidebar last", () => {
+    const big: SideWidths = { sidebar: 800, ai: 800, debug: 800 };
+    for (const total of [1280, 1600, 1920]) {
+      for (const saved of combinations(big)) {
+        const shown = sideColumnWidths(total, saved);
+        expect(middle(total, shown)).toBeGreaterThanOrEqual(MIDDLE_MIN);
+        for (const c of ["sidebar", "ai", "debug"] as const) {
+          expect(shown[c] === null).toBe(saved[c] === null);
+          if (shown[c] !== null) expect(shown[c]).toBeLessThanOrEqual(saved[c]!);
+        }
+      }
+    }
+    expect(sideColumnWidths(1600, big)).toEqual({ sidebar: 785, ai: AI_PANEL_MIN, debug: DEBUG_PANEL_MIN });
+    expect(sideColumnWidths(1920, big)).toEqual({ sidebar: 800, ai: AI_PANEL_MIN, debug: 525 });
+  });
+
+  it("shrinks to the minimums, then leaves the sidebar out", () => {
+    // Fits at 1000 px once the right panels are at their minimum.
+    expect(sideColumnWidths(1000, defaults)).toEqual({ sidebar: 185, ai: AI_PANEL_MIN, debug: DEBUG_PANEL_MIN });
+    // 160 + 260 + 220 + 15 + 320 = 975: below that the sidebar goes.
+    expect(sideColumnWidths(975, defaults)).toEqual({ sidebar: SIDEBAR_MIN, ai: AI_PANEL_MIN, debug: DEBUG_PANEL_MIN });
+    expect(sideColumnWidths(974, defaults)).toEqual({ sidebar: null, ai: 304, debug: 340 });
+    // The right panels take back what the sidebar frees.
+    expect(sideColumnWidths(700, { sidebar: 280, ai: 380, debug: null })).toEqual({ sidebar: null, ai: 375, debug: null });
+    // Too narrow even without it: the right panels stay at their minimum.
+    expect(sideColumnWidths(720, defaults)).toEqual({ sidebar: null, ai: AI_PANEL_MIN, debug: DEBUG_PANEL_MIN });
+  });
+
+  it("does not change the saved widths", () => {
+    const saved = { ...defaults };
+    sideColumnWidths(720, saved);
+    expect(saved).toEqual(defaults);
+  });
+});
+
+describe("dragMaxWidth", () => {
+  it("leaves the middle column its minimum next to the other shown columns", () => {
+    const shown: SideWidths = { sidebar: 280, ai: 325, debug: 340 };
+    expect(dragMaxWidth(1280, shown, "ai")).toBe(325);
+    expect(dragMaxWidth(1280, shown, "sidebar")).toBe(280);
+    expect(dragMaxWidth(1600, shown, "debug")).toBe(1600 - MIDDLE_MIN - 285 - 330 - DIVIDER_WIDTH);
+    expect(dragMaxWidth(1280, { sidebar: 280, ai: null, debug: null }, "sidebar")).toBe(1280 - MIDDLE_MIN - DIVIDER_WIDTH);
+  });
+
+  it("never goes below the column's own minimum", () => {
+    expect(dragMaxWidth(720, { sidebar: null, ai: 260, debug: 220 }, "debug")).toBe(DEBUG_PANEL_MIN);
   });
 });

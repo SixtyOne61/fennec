@@ -2,7 +2,21 @@
   import { t } from "../lib/i18n.svelte";
   import { pickProjectFileForPlainFolder } from "../lib/actions.svelte";
   import { explanation, explanationsOn, resetExplanation } from "../lib/explain.svelte";
-  import { clampAiPanelWidth, clampDebugPanelWidth, clampSidebarWidth, clampSplit } from "../lib/layout";
+  import {
+    DEFAULT_AI_PANEL_WIDTH,
+    DEFAULT_DEBUG_PANEL_WIDTH,
+    DEFAULT_SIDEBAR_WIDTH,
+    DEFAULT_SPLIT,
+    DIVIDER_WIDTH,
+    type SideColumn,
+    type SideWidths,
+    clampAiPanelWidth,
+    clampDebugPanelWidth,
+    clampSidebarWidth,
+    clampSplit,
+    dragMaxWidth,
+    sideColumnWidths,
+  } from "../lib/layout";
   import { app, moduleEnabled, persistLayout, projectRoot } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import Icon from "./Icon.svelte";
@@ -15,12 +29,6 @@
   // re-ran the {#await} and blanked the viewer (flicker).
   const hasViewer = $derived(app.viewerTabs.tabs.length > 0);
   const FileViewer = $derived(hasViewer ? import("./FileViewer.svelte") : null);
-  // The sidebar (tree...) is loaded the first time it is shown, then kept.
-  const sidebarShown = $derived(app.layout.sidebarVisible);
-  let Sidebar: Promise<typeof import("./Sidebar.svelte")> | null = $state(null);
-  $effect(() => {
-    if (sidebarShown && !Sidebar) Sidebar = import("./Sidebar.svelte");
-  });
   // The AI panel on the right, while the module and its Explanations option
   // are on; with the option off, only to offer turning it on after an "Explain".
   const offering = $derived(moduleEnabled("ai") && (explanation.s.status === "off" || explanation.s.status === "waitingModel"));
@@ -32,6 +40,33 @@
   // The Debug panel (module `debug`) on the far right, during a debug session.
   const debugShown = $derived(app.layout.debugPanelOpen && moduleEnabled("debug") && app.debugPhase !== "none");
   const DebugPanel = $derived(debugShown ? import("../modules/debug/DebugPanel.svelte") : null);
+
+  // The side columns share the width with the middle one: their saved widths
+  // give way on a narrow window (0 until `.body` is measured).
+  let bodyWidth = $state(0);
+  const savedWidths: SideWidths = $derived({
+    sidebar: app.layout.sidebarVisible ? app.layout.sidebarWidth : null,
+    ai: aiShown ? app.layout.aiPanelWidth : null,
+    debug: debugShown ? app.layout.debugPanelWidth : null,
+  });
+  const widths = $derived(bodyWidth > 0 ? sideColumnWidths(bodyWidth, savedWidths) : savedWidths);
+  const gridColumns = $derived(
+    [
+      widths.sidebar !== null && `${widths.sidebar}px ${DIVIDER_WIDTH}px`,
+      "minmax(0, 1fr)",
+      widths.ai !== null && `${DIVIDER_WIDTH}px ${widths.ai}px`,
+      widths.debug !== null && `${DIVIDER_WIDTH}px ${widths.debug}px`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  // The sidebar (tree...) is loaded the first time it is shown, then kept.
+  // It can be left out while the window is too narrow (see `widths`).
+  const sidebarShown = $derived(widths.sidebar !== null);
+  let Sidebar: Promise<typeof import("./Sidebar.svelte")> | null = $state(null);
+  $effect(() => {
+    if (sidebarShown && !Sidebar) Sidebar = import("./Sidebar.svelte");
+  });
   // Nothing is kept when the project closes or another one opens.
   $effect(() => {
     void projectRoot();
@@ -39,11 +74,6 @@
   });
   const cleanOpen = $derived(app.modal?.kind === "clean");
   const CleanDialog = $derived(cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
-
-  let dragging = false;
-  let draggingSidebar = false;
-  let draggingAi = false;
-  let draggingDebug = false;
 
   // Remember the layout and viewer tabs per project whenever they change.
   $effect(() => {
@@ -53,55 +83,49 @@
     persistLayout();
   });
 
-  function startDrag(e: PointerEvent) {
-    dragging = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  // One divider dragged at a time: the viewer split or a side column.
+  type Drag = "split" | SideColumn;
+  let dragging: Drag | null = null;
+
+  function startDrag(which: Drag, e: PointerEvent) {
+    dragging = which;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  /** Also on `pointercancel` and `lostpointercapture`: an Alt+Tab mid-drag must not leave it stuck. */
+  function endDrag() {
+    dragging = null;
   }
   function onDrag(e: PointerEvent) {
     if (!dragging) return;
     const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    app.layout.viewerSplit = clampSplit(((e.clientY - box.top) / box.height) * 100);
+    if (dragging === "split") {
+      app.layout.viewerSplit = clampSplit(((e.clientY - box.top) / box.height) * 100);
+      return;
+    }
+    // Each column gets at most what the other shown columns leave the code.
+    const max = dragMaxWidth(box.width, widths, dragging);
+    if (dragging === "sidebar") {
+      app.layout.sidebarWidth = clampSidebarWidth(Math.min(e.clientX - box.left, max));
+    } else if (dragging === "ai") {
+      // The Debug panel, when shown, is right of the AI panel.
+      const right = box.right - (widths.debug !== null ? widths.debug + DIVIDER_WIDTH : 0);
+      app.layout.aiPanelWidth = clampAiPanelWidth(Math.min(right - e.clientX, max));
+    } else {
+      app.layout.debugPanelWidth = clampDebugPanelWidth(Math.min(box.right - e.clientX, max));
+    }
   }
-  function startSidebarDrag(e: PointerEvent) {
-    draggingSidebar = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }
-  function startAiDrag(e: PointerEvent) {
-    draggingAi = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }
-  function onAiDrag(e: PointerEvent) {
-    if (!draggingAi) return;
-    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    // Leave the middle column at least 320 px.
-    app.layout.aiPanelWidth = clampAiPanelWidth(Math.min(box.right - e.clientX, box.width - 320));
-  }
-  function startDebugDrag(e: PointerEvent) {
-    draggingDebug = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }
-  function onDebugDrag(e: PointerEvent) {
-    if (!draggingDebug) return;
-    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    app.layout.debugPanelWidth = clampDebugPanelWidth(Math.min(box.right - e.clientX, box.width - 320));
-  }
-  function onSidebarDrag(e: PointerEvent) {
-    if (!draggingSidebar) return;
-    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    // Leave the right column at least 320 px.
-    app.layout.sidebarWidth = clampSidebarWidth(Math.min(e.clientX - box.left, box.width - 320));
+  /** Double-click on a divider: back to the default width (or split). */
+  function resetDivider(which: Drag) {
+    if (which === "split") app.layout.viewerSplit = DEFAULT_SPLIT;
+    else if (which === "sidebar") app.layout.sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
+    else if (which === "ai") app.layout.aiPanelWidth = DEFAULT_AI_PANEL_WIDTH;
+    else app.layout.debugPanelWidth = DEFAULT_DEBUG_PANEL_WIDTH;
   }
 </script>
 
 <div class="workspace">
   <Toolbar />
-  <div
-    class="body"
-    style:grid-template-columns={(sidebarShown ? `min(${app.layout.sidebarWidth}px, calc(100% - 325px)) 5px ` : "") +
-      "minmax(0, 1fr)" +
-      (aiShown ? ` 5px min(${app.layout.aiPanelWidth}px, calc(100% - 325px))` : "") +
-      (debugShown ? ` 5px min(${app.layout.debugPanelWidth}px, calc(100% - 325px))` : "")}
-  >
+  <div class="body" bind:clientWidth={bodyWidth} style:grid-template-columns={gridColumns}>
     {#if sidebarShown}
       <div class="sidebar-slot">
         {#if Sidebar}
@@ -112,9 +136,12 @@
         class="vdivider"
         role="separator"
         aria-orientation="vertical"
-        onpointerdown={startSidebarDrag}
-        onpointermove={onSidebarDrag}
-        onpointerup={() => (draggingSidebar = false)}
+        onpointerdown={(e) => startDrag("sidebar", e)}
+        onpointermove={onDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onlostpointercapture={endDrag}
+        ondblclick={() => resetDivider("sidebar")}
       ></div>
     {/if}
     <div class="main" style:grid-template-rows={hasViewer ? `${app.layout.viewerSplit}% 5px 1fr` : "1fr"}>
@@ -126,9 +153,12 @@
           class="divider"
           role="separator"
           aria-orientation="horizontal"
-          onpointerdown={startDrag}
+          onpointerdown={(e) => startDrag("split", e)}
           onpointermove={onDrag}
-          onpointerup={() => (dragging = false)}
+          onpointerup={endDrag}
+          onpointercancel={endDrag}
+          onlostpointercapture={endDrag}
+          ondblclick={() => resetDivider("split")}
         ></div>
       {/if}
       {#if app.plainRoot}
@@ -152,9 +182,12 @@
         class="vdivider"
         role="separator"
         aria-orientation="vertical"
-        onpointerdown={startAiDrag}
-        onpointermove={onAiDrag}
-        onpointerup={() => (draggingAi = false)}
+        onpointerdown={(e) => startDrag("ai", e)}
+        onpointermove={onDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onlostpointercapture={endDrag}
+        ondblclick={() => resetDivider("ai")}
       ></div>
       <div class="ai-slot">
         {#if AiPanel}
@@ -167,9 +200,12 @@
         class="vdivider"
         role="separator"
         aria-orientation="vertical"
-        onpointerdown={startDebugDrag}
-        onpointermove={onDebugDrag}
-        onpointerup={() => (draggingDebug = false)}
+        onpointerdown={(e) => startDrag("debug", e)}
+        onpointermove={onDrag}
+        onpointerup={endDrag}
+        onpointercancel={endDrag}
+        onlostpointercapture={endDrag}
+        ondblclick={() => resetDivider("debug")}
       ></div>
       <div class="debug-slot">
         {#if DebugPanel}
