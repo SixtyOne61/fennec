@@ -122,7 +122,7 @@ A Rust workspace with one crate per responsibility, and a thin Tauri shell with 
   - Diagnosable: a log file and a panic hook.
   - Open to external agents without embedding one: `fennec <file>:<line>` from the command line, a read-only MCP server so an agent can read what Fennec knows, and a button that starts your configured agent with a context file.
   - Ask a question answered from semantic search by the local model; explain a selection; copy an answer.
-- **Debugger** (module `debug`, off by default), on `main`, not released yet: breakpoints, stepping, call stack and locals for Unreal C++, launched by Debug or attached. C# (.NET) debugging may follow.
+- **Debugger** (v0.10, module `debug`, off by default), done: breakpoints, stepping, call stack and locals for Unreal C++, launched by Debug or attached. C# (.NET) debugging may follow.
 
 ## Contributing
 
