@@ -1,6 +1,6 @@
 # Close project: distinct control and confirmation while something runs
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 01
 
@@ -22,3 +22,15 @@ The toolbar's ✕ (`components/Toolbar.svelte`, `closeProject`) closes the proje
 ## Notes
 
 - Check by hand afterwards: start a debug session, click the close control: the dialog explains; cancel keeps everything.
+
+## Comments
+
+**Done (2026-12-11).**
+
+- `app/src/lib/closeProject.ts` (+ `closeProject.test.ts`): `closeEffects(state)` → `build` | `launch` | `debugLaunched` | `debugAttached` | `runKept`, worded from the backend: `build_close` kills the build and forgets the run (a running game or editor is left alone), `debug_close` terminates a launched debuggee and detaches an attached one.
+- `actions.svelte.ts`: `requestCloseProject()` opens the `closeProject` modal when `closeEffects` is not empty, else closes at once; new palette command `close_project` (no default shortcut, enabled with a project or a folder).
+- `components/CloseProjectDialog.svelte`: a modal of the overlay stack (`app.modal.kind === "closeProject"`, so Escape and the backdrop cancel); the list is live; "Cancel" is focused, "Close project" is the danger button.
+- `Icon.svelte`: new `folder-close` icon (a folder with an arrow leaving it) in place of ✕ in the toolbar; the tooltip stays "Close project".
+- Locales en / fr (`closeProject.*`, `action.close_project`).
+
+To check by hand: start a debug session, click the folder icon: the dialog says the session will end and the editor will close; Cancel and Escape keep everything; Close project closes. Same with an attached session (says "detached"), a build, a Play without debugger (says the game / editor keeps running). Nothing running: closes at once. Palette → "Close project".

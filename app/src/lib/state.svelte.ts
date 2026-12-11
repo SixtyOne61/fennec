@@ -79,6 +79,8 @@ export interface LocationItem {
  */
 export type Modal = (
   | { kind: "palette" | "quickOpen" | "symbolSearch" | "outline" | "settings" | "attach" }
+  /** "Close project?" while a build, a run or a debug session would stop (`closeEffects`). */
+  | { kind: "closeProject" }
   /** Unreal Deep Clean; `busy` while the clean runs (it cannot close then). */
   | { kind: "clean"; busy: boolean }
   /** Several projects in the opened folder: the one to open. */

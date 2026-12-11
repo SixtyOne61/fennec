@@ -16,7 +16,8 @@ export type ModalKind =
   | "clean"
   | "projectPicker"
   | "definitionPicker"
-  | "locationPicker";
+  | "locationPicker"
+  | "closeProject";
 
 export interface Overlay {
   /** One entry per id: pushing an id again moves it to the top. */

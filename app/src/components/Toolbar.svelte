@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { actionTitle, build, closeProject, debugPlay, debugging, isEnabled, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
+  import { actionTitle, build, requestCloseProject, debugPlay, debugging, isEnabled, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
   import { overlays } from "../lib/overlays";
   import { app, moduleEnabled, openModal } from "../lib/state.svelte";
@@ -136,8 +136,8 @@
   <button class="btn ghost icon" title={t("toolbar.settings") + key("settings")} aria-label={t("toolbar.settings")} onclick={() => openModal({ kind: "settings" })}>
     <Icon name="gear" />
   </button>
-  <button class="btn ghost icon" title={t("toolbar.close")} aria-label={t("toolbar.close")} onclick={closeProject}>
-    <Icon name="x" />
+  <button class="btn ghost icon" title={t("toolbar.close")} aria-label={t("toolbar.close")} onclick={requestCloseProject}>
+    <Icon name="folder-close" />
   </button>
 </header>
 

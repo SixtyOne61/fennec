@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import Palette from "./components/Palette.svelte";
   import Picker from "./components/Picker.svelte";
+  import CloseProjectDialog from "./components/CloseProjectDialog.svelte";
   import DefinitionPicker from "./components/DefinitionPicker.svelte";
   import LocationPicker from "./components/LocationPicker.svelte";
   import Outline from "./components/Outline.svelte";
@@ -146,4 +147,5 @@
 {#if app.modal?.kind === "locationPicker"}<LocationPicker />{/if}
 {#if AttachPicker}{#await AttachPicker then m}<m.default />{/await}{/if}
 {#if app.modal?.kind === "settings"}<SettingsDialog />{/if}
+{#if app.modal?.kind === "closeProject"}<CloseProjectDialog />{/if}
 <Toasts />

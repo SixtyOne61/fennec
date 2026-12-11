@@ -13,6 +13,7 @@ import {
 } from "./explain.svelte";
 import { checkForUpdates } from "./update.svelte";
 import { RULES, type ActionState } from "./enabled";
+import { closeEffects, type CloseEffect, type CloseState } from "./closeProject";
 import {
   app,
   applyOpened,
@@ -91,7 +92,30 @@ export async function pickProjectFileForPlainFolder() {
   await openPath(file);
 }
 
+/** The state `closeEffects` reads. */
+function closeState(): CloseState {
+  return {
+    building: app.build.running,
+    running: app.run.running,
+    launching: app.launching,
+    debugPhase: app.debugPhase,
+    debugAttached: app.debugAttached,
+  };
+}
+
+/** What closing the project now would stop (the confirmation's list). */
+export function projectCloseEffects(): CloseEffect[] {
+  return closeEffects(closeState());
+}
+
+/** Toolbar and palette "Close project": asks first when something would stop, else closes at once. */
+export function requestCloseProject() {
+  if (projectCloseEffects().length > 0) openModal({ kind: "closeProject" });
+  else void closeProject();
+}
+
 export async function closeProject() {
+  closeModal("closeProject");
   await api.closeProject();
   resetProject();
   try {
@@ -300,6 +324,7 @@ function registry(): Command[] {
     { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }) },
     { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }) },
     { id: "open_project", label: t("action.open_project"), run: openFolderDialog },
+    { id: "close_project", label: t("action.close_project"), run: requestCloseProject, enabled: hasFolder },
     { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
     { id: "toggle_problems", label: t("action.toggle_problems"), run: () => (app.tab = "problems") },
     { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject },
