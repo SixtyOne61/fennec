@@ -15,7 +15,7 @@
   import Toasts from "./components/Toasts.svelte";
   import Welcome from "./components/Welcome.svelte";
   import Workspace from "./components/Workspace.svelte";
-  import { openAt, openDropped, openPath, runCommand } from "./lib/actions.svelte";
+  import { openAt, openDropped, openPath, rememberCommand, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
   import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
@@ -54,13 +54,13 @@
     });
   });
 
-  /** Runs a bound action unless the open modal holds it (`shortcutUnderModal`). */
-  function runShortcut(action: string) {
+  /** Runs a bound action unless the open modal holds it (`shortcutUnderModal`); `remember`: one of the palette's recent commands. */
+  function runShortcut(action: string, remember = false) {
     const verdict = shortcutUnderModal(action, modalKind());
     if (verdict === "ignore") return;
     overlays.closePopovers();
     if (verdict === "close") closeModal();
-    else runCommand(action);
+    else if (runCommand(action) && remember) rememberCommand(action);
   }
 
   function onKey(e: KeyboardEvent) {
@@ -78,7 +78,7 @@
     if (action) {
       // Prevented even when held by a modal: F5 must not reload the window.
       e.preventDefault();
-      runShortcut(action);
+      runShortcut(action, true);
       return;
     }
     // Ctrl+F outside the code (CodeMirror handles it, and prevents the default,

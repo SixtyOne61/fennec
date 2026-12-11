@@ -48,6 +48,8 @@ pub struct Bootstrap {
     platform: &'static str,
     settings: Settings,
     keybindings: BTreeMap<String, String>,
+    /// The shipped keybindings, for Settings' "Reset".
+    default_keybindings: BTreeMap<String, String>,
     modules: Vec<ModuleView>,
     recent: Vec<RecentProject>,
     pending_path: Option<PathBuf>,
@@ -62,6 +64,7 @@ pub fn bootstrap(window: WebviewWindow, core: Core) -> Bootstrap {
         version: env!("CARGO_PKG_VERSION"),
         platform: std::env::consts::OS,
         keybindings: settings.effective_keybindings(),
+        default_keybindings: fennec_settings::default_keybindings(),
         settings,
         modules: module_views(&core),
         recent: core.store.recent_projects(),

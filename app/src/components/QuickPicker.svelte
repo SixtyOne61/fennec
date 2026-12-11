@@ -14,6 +14,7 @@
     onpick,
     onclose,
     row,
+    disabled = () => false,
   }: {
     items: T[];
     key: (item: T) => string;
@@ -27,7 +28,13 @@
     onpick: (item: T) => void;
     onclose: () => void;
     row: Snippet<[T]>;
+    /** A row shown but not pickable (the palette's disabled commands). */
+    disabled?: (item: T) => boolean;
   } = $props();
+
+  function pick(item: T) {
+    if (!disabled(item)) onpick(item);
+  }
 
   let index = $state(0);
   let input: HTMLInputElement | undefined = $state();
@@ -48,7 +55,7 @@
     if (e.key === "ArrowDown") index = Math.min(items.length - 1, index + 1);
     else if (e.key === "ArrowUp") index = Math.max(0, index - 1);
     else if (e.key === "Enter") {
-      if (items[index] !== undefined) onpick(items[index]);
+      if (items[index] !== undefined) pick(items[index]);
     } else return;
     e.preventDefault();
   }
@@ -63,8 +70,8 @@
     {/if}
     <ul role="listbox" bind:this={list}>
       {#each items as item, i (key(item))}
-        <li role="option" aria-selected={i === index}>
-          <button onclick={() => onpick(item)} onmousemove={() => (index = i)}>
+        <li role="option" aria-selected={i === index} aria-disabled={disabled(item) || undefined}>
+          <button onclick={() => pick(item)} onmousemove={() => (index = i)}>
             {@render row(item)}
           </button>
         </li>
@@ -115,5 +122,11 @@
   }
   li[aria-selected="true"] button {
     background: var(--accent-soft);
+  }
+  li[aria-disabled="true"] button {
+    cursor: default;
+  }
+  li[aria-disabled="true"][aria-selected="true"] button {
+    background: var(--bg-hover);
   }
 </style>

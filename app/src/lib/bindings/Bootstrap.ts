@@ -4,4 +4,8 @@ import type { ModuleView } from "./ModuleView";
 import type { RecentProject } from "./RecentProject";
 import type { Settings } from "./Settings";
 
-export type Bootstrap = { version: string, platform: string, settings: Settings, keybindings: { [key in string]: string }, modules: Array<ModuleView>, recent: Array<RecentProject>, pendingPath: string | null, pendingGoto: Goto | null, contextMenu: boolean, };
+export type Bootstrap = { version: string, platform: string, settings: Settings, keybindings: { [key in string]: string }, 
+/**
+ * The shipped keybindings, for Settings' "Reset".
+ */
+defaultKeybindings: { [key in string]: string }, modules: Array<ModuleView>, recent: Array<RecentProject>, pendingPath: string | null, pendingGoto: Goto | null, contextMenu: boolean, };

@@ -96,6 +96,10 @@ export const app = $state({
   version: "",
   platform: "",
   settings: null as Settings | null,
+  /** The shipped keybindings (Settings' "Reset"). */
+  defaultKeybindings: {} as Record<string, string>,
+  /** Commands last run from the palette or a shortcut, most recent first (this window, not saved). */
+  recentCommands: [] as string[],
   keybindings: {} as Record<string, string>,
   modules: [] as ModuleView[],
   recent: [] as RecentProject[],
@@ -682,6 +686,7 @@ export function applyBootstrap(b: Bootstrap) {
   app.platform = b.platform;
   app.settings = b.settings;
   app.keybindings = b.keybindings;
+  app.defaultKeybindings = b.defaultKeybindings;
   app.modules = b.modules;
   app.recent = b.recent;
   app.contextMenu = b.contextMenu;

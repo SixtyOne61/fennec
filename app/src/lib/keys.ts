@@ -90,3 +90,93 @@ export function pickAction(candidates: readonly string[], phase: SessionPhase): 
   // A session key alone on its key stays its action (enabled or not).
   return other ?? candidates[0] ?? null;
 }
+
+/**
+ * Whether two actions may share a key without one hiding the other:
+ * `pickAction` resolves a debug-session key against a non-session key by the
+ * session's phase (F5: Play, or Continue while paused), and two session keys
+ * of different phases likewise.
+ */
+function shareable(a: string, b: string): boolean {
+  const pa = DEBUG_SESSION_KEYS[a];
+  const pb = DEBUG_SESSION_KEYS[b];
+  if ((pa === undefined) !== (pb === undefined)) return true;
+  return pa !== undefined && pa !== pb;
+}
+
+/**
+ * The other actions bound to the same combo as `action` that would hide it,
+ * or that it would hide: what Settings reports as "Also bound to". Unbound
+ * (`""`) never conflicts, nor do the pairs `pickAction` resolves.
+ */
+export function bindingConflicts(action: string, bindings: Record<string, string>): string[] {
+  const own = bindings[action];
+  if (!own) return [];
+  const combo = normalizeCombo(own);
+  return Object.entries(bindings)
+    .filter(([other, keys]) => other !== action && keys !== "" && normalizeCombo(keys) === combo && !shareable(action, other))
+    .map(([other]) => other);
+}
+
+/** What a key pressed while capturing a shortcut does: cancel, unbind, a new combo, or nothing yet (a lone modifier). */
+export type Capture = { kind: "cancel" } | { kind: "unbind" } | { kind: "bind"; combo: string } | null;
+
+/** Escape cancels; Backspace / Delete without modifier unbinds; any other combo binds. */
+export function captureKey(e: KeyboardEvent): Capture {
+  const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+  if (e.key === "Escape") return { kind: "cancel" };
+  if ((e.key === "Backspace" || e.key === "Delete") && plain) return { kind: "unbind" };
+  const combo = comboFromEvent(e);
+  return combo ? { kind: "bind", combo } : null;
+}
+
+/** The module whose actions these are: hidden from Settings while the module is off. */
+const ACTION_MODULES: Record<string, string> = {
+  debug: "debug",
+  debug_attach: "debug",
+  debug_continue: "debug",
+  debug_pause: "debug",
+  debug_step_over: "debug",
+  debug_step_into: "debug",
+  debug_step_out: "debug",
+  debug_panel: "debug",
+  toggle_breakpoint: "debug",
+  remove_all_breakpoints: "debug",
+  explain_symbol: "ai",
+  explain_file: "ai",
+  explain_error: "ai",
+  ask_project: "ai",
+};
+
+/** The module the action `id` belongs to, if any. */
+export function actionModule(id: string): string | null {
+  return ACTION_MODULES[id] ?? null;
+}
+
+/** A row of the Settings shortcuts table. */
+export interface BindingRow {
+  action: string;
+  label: string;
+  combo: string;
+}
+
+/**
+ * The rows Settings lists: those of an enabled module (or of none), matching
+ * `query` in their label or their combo (case ignored), by label.
+ */
+export function visibleBindings(rows: BindingRow[], query: string, moduleOn: (id: string) => boolean): BindingRow[] {
+  const q = query.trim().toLowerCase();
+  return rows
+    .filter((r) => {
+      const m = actionModule(r.action);
+      return m == null || moduleOn(m);
+    })
+    .filter((r) => !q || r.label.toLowerCase().includes(q) || r.combo.toLowerCase().includes(q))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Whether the binding of `action` differs from its default (an action without default: from unbound). */
+export function differsFromDefault(action: string, bindings: Record<string, string>, defaults: Record<string, string>): boolean {
+  const n = (k: string | undefined) => (k ? normalizeCombo(k) : "");
+  return n(bindings[action]) !== n(defaults[action]);
+}

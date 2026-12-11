@@ -1,57 +1,84 @@
 <script lang="ts">
-  import { commands, type Command } from "../lib/actions.svelte";
+  import { commands, rememberCommand, type Command } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
+  import { paletteItems } from "../lib/palette";
   import { app, closeModal } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
   let query = $state("");
 
-  /** Subsequence match: "bld" matches "Build". */
-  function score(label: string, q: string): number {
-    if (!q) return 1;
-    const l = label.toLowerCase();
-    let pos = 0;
-    let s = 0;
-    for (const ch of q.toLowerCase()) {
-      const i = l.indexOf(ch, pos);
-      if (i < 0) return 0;
-      s += i === pos ? 2 : 1;
-      pos = i + 1;
-    }
-    return s + (l.startsWith(q.toLowerCase()) ? 5 : 0);
+  /** A command as the palette lists it: its state read once per render. */
+  interface Row {
+    id: string;
+    label: string;
+    enabled: boolean;
+    /** Why it is disabled, translated. */
+    why: string | null;
+    recent: boolean;
+    command: Command;
   }
 
-  const items = $derived(
-    commands()
-      .filter((c) => c.id !== "command_palette" && (!c.enabled || c.enabled()))
-      .map((c) => ({ c, s: score(c.label, query) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s)
-      .map((x) => x.c),
+  const rows = $derived(
+    commands().map((c): Row => {
+      const enabled = !c.enabled || c.enabled();
+      const key = enabled ? null : c.reason?.();
+      return {
+        id: c.id,
+        label: c.label,
+        enabled,
+        why: key ? t(key) : null,
+        recent: app.recentCommands.includes(c.id),
+        command: c,
+      };
+    }),
   );
 
-  function run(c: Command) {
+  const items = $derived(paletteItems(rows, query, app.recentCommands));
+
+  // Picking a disabled row does nothing (`QuickPicker`'s `disabled`): its reason is on the row.
+  function run(r: Row) {
     closeModal("palette");
-    void c.run();
+    rememberCommand(r.id);
+    void r.command.run();
   }
 </script>
 
 <QuickPicker
   {items}
-  key={(c) => c.id}
+  key={(r) => r.id}
   bind:query
   placeholder={t("palette.placeholder")}
   label={t("action.command_palette")}
   onpick={run}
+  disabled={(r) => !r.enabled}
   onclose={() => closeModal("palette")}
 >
-  {#snippet row(c: Command)}
-    <span>{c.label}</span>
-    {#if app.keybindings[c.id]}<kbd>{app.keybindings[c.id]}</kbd>{/if}
+  {#snippet row(r: Row)}
+    <span class="name" class:off={!r.enabled}>
+      <span>{r.label}</span>
+      {#if r.why}<small>{r.why}</small>{:else if r.recent && !query.trim()}<small>{t("palette.recent")}</small>{/if}
+    </span>
+    {#if app.keybindings[r.id]}<kbd class:off={!r.enabled}>{app.keybindings[r.id]}</kbd>{/if}
   {/snippet}
 </QuickPicker>
 
 <style>
+  .name {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .name small {
+    font-size: 12px;
+    color: var(--text-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .off {
+    color: var(--text-faint);
+  }
   kbd {
     font-family: var(--font-mono);
     font-size: 11px;
@@ -59,5 +86,8 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 1px 5px;
+  }
+  kbd.off {
+    color: var(--text-faint);
   }
 </style>

@@ -2,7 +2,7 @@
   import { AGENT_LABELS, agentTemplate } from "../lib/agent";
   import { language, t } from "../lib/i18n.svelte";
   import { api, type AgentPreset, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
-  import { comboFromEvent } from "../lib/keys";
+  import { bindingConflicts, captureKey, differsFromDefault, normalizeCombo, visibleBindings, type BindingRow } from "../lib/keys";
   import { app, closeModal, moduleEnabled, showError } from "../lib/state.svelte";
   import { defaultTab } from "../lib/tabs";
 
@@ -100,19 +100,59 @@
     }
   }
 
+  /** Sets bindings (`""`: unbound) here and in the saved settings, then saves. */
+  function setBindings(changes: Record<string, string>) {
+    Object.assign(app.keybindings, changes);
+    app.settings!.keybindings = { ...app.settings!.keybindings, ...changes };
+    void save();
+  }
+
   function capture(e: KeyboardEvent, action: string) {
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Escape") {
-      capturing = null;
-      return;
-    }
-    const combo = comboFromEvent(e);
-    if (!combo) return;
-    app.keybindings[action] = combo;
-    app.settings!.keybindings = { ...app.settings!.keybindings, [action]: combo };
+    const c = captureKey(e);
+    if (!c) return;
     capturing = null;
-    void save();
+    if (c.kind === "unbind") setBindings({ [action]: "" });
+    else if (c.kind === "bind") setBindings({ [action]: c.combo });
+  }
+
+  let filter = $state("");
+  /** Conflicts the user kept ("Keep both"), as `conflictKey`, while the dialog is open. */
+  let kept = $state<string[]>([]);
+
+  const conflictKey = (a: string, b: string) => `${[a, b].sort().join("|")}=${normalizeCombo(app.keybindings[a] ?? "")}`;
+
+  const rows = $derived(
+    visibleBindings(
+      Object.entries(app.keybindings).map(([action, combo]): BindingRow => ({ action, label: t(`action.${action}`), combo })),
+      filter,
+      moduleEnabled,
+    ),
+  );
+
+  const changed = $derived(Object.keys(app.keybindings).some((a) => differsFromDefault(a, app.keybindings, app.defaultKeybindings)));
+
+  /** The actions that share `action`'s key and hide it, less those kept. */
+  function conflicts(action: string): string[] {
+    return bindingConflicts(action, app.keybindings).filter((o) => !kept.includes(conflictKey(action, o)));
+  }
+
+  /** "Replace": the others lose the key. */
+  function replace(action: string) {
+    setBindings(Object.fromEntries(conflicts(action).map((o) => [o, ""])));
+  }
+
+  function keepBoth(action: string) {
+    kept = [...kept, ...conflicts(action).map((o) => conflictKey(action, o))];
+  }
+
+  function reset(action: string) {
+    setBindings({ [action]: app.defaultKeybindings[action] ?? "" });
+  }
+
+  function resetAll() {
+    setBindings(Object.fromEntries(Object.keys(app.keybindings).map((a) => [a, app.defaultKeybindings[a] ?? ""])));
   }
 
   const sections: Section[] = ["general", "files", "notifications", "modules", "keybindings"];
@@ -286,11 +326,16 @@
           {/each}
         {:else}
           <p class="muted">{t("settings.keybindings.hint")}</p>
+          <div class="keys-bar">
+            <input type="search" bind:value={filter} placeholder={t("settings.keybindings.filter")} aria-label={t("settings.keybindings.filter")} />
+            <button class="btn" onclick={resetAll} disabled={!changed}>{t("settings.keybindings.resetAll")}</button>
+          </div>
           <table>
             <tbody>
-              {#each Object.entries(app.keybindings) as [action, combo] (action)}
+              {#each rows as { action, label, combo } (action)}
+                {@const others = conflicts(action)}
                 <tr>
-                  <td>{t(`action.${action}`)}</td>
+                  <td>{label}</td>
                   <td>
                     <button class="kbd" data-capture-keys class:capturing={capturing === action}
                       onclick={() => (capturing = action)} onkeydown={(e) => capturing === action && capture(e, action)}
@@ -298,7 +343,26 @@
                       {capturing === action ? t("settings.pressKeys") : combo || t("settings.unbound")}
                     </button>
                   </td>
+                  <td class="reset">
+                    {#if differsFromDefault(action, app.keybindings, app.defaultKeybindings)}
+                      {@const def = app.defaultKeybindings[action] || t("settings.unbound")}
+                      <button class="link" title={t("settings.keybindings.resetTo", { combo: def })} onclick={() => reset(action)}>
+                        {t("settings.keybindings.reset")}
+                      </button>
+                    {/if}
+                  </td>
                 </tr>
+                {#if others.length && capturing !== action}
+                  <tr class="conflict">
+                    <td colspan="3">
+                      <span>{t("settings.keybindings.alsoBound", { actions: others.map((o) => t(`action.${o}`)).join(", ") })}</span>
+                      <button class="link" onclick={() => replace(action)}>{t("settings.keybindings.replace")}</button>
+                      <button class="link" onclick={() => keepBoth(action)}>{t("settings.keybindings.keepBoth")}</button>
+                    </td>
+                  </tr>
+                {/if}
+              {:else}
+                <tr><td class="muted">{t("settings.keybindings.none")}</td></tr>
               {/each}
             </tbody>
           </table>
@@ -408,6 +472,40 @@
     border-radius: var(--radius-sm);
     background: var(--bg);
     cursor: pointer;
+  }
+  .keys-bar {
+    display: flex;
+    gap: 8px;
+  }
+  .keys-bar input {
+    flex: 1;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+  }
+  .link {
+    border: 0;
+    background: none;
+    padding: 0 4px;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  td.reset {
+    min-width: 70px;
+  }
+  tr.conflict td {
+    padding: 0 0 6px 0;
+    font-size: 12px;
+    color: var(--warn);
+  }
+  tr.conflict span {
+    margin-right: 6px;
   }
   .kbd.capturing {
     border-color: var(--accent);

@@ -13,6 +13,7 @@ import {
 } from "./explain.svelte";
 import { checkForUpdates } from "./update.svelte";
 import { RULES, type ActionState } from "./enabled";
+import { pushRecent } from "./palette";
 import { closeEffects, type CloseEffect, type CloseState } from "./closeProject";
 import { parentsToList, planDrop, PROJECT_EXTENSIONS } from "./drop";
 import { toAbsolute } from "./fileTree";
@@ -293,8 +294,9 @@ export async function enableRemoteInProject() {
  * An action of the toolbar, the menus, the shortcuts and the palette.
  * `enabled` says whether it is possible now (absent: always); `reason`, when
  * it is not, a translation key (`reason.*`) that says why, shown in the
- * disabled control's tooltip. Both come from `RULES` (`enabled.ts`) for the
- * build / run / debug / Unreal actions.
+ * disabled control's tooltip and on the palette's row. Both come from `RULES`
+ * (`enabled.ts`) for the build / run / debug / Unreal actions; the others
+ * name their reason with `why` (else `reason.unavailable`).
  */
 export interface Command {
   id: string;
@@ -302,6 +304,8 @@ export interface Command {
   run: () => unknown;
   enabled?: () => boolean;
   reason?: () => string | null;
+  /** The reason key of a registry command whose `enabled` is false. */
+  why?: string;
 }
 
 /** The app state the rules of `enabled.ts` read. */
@@ -329,9 +333,10 @@ export function isEnabled(id: string): boolean {
   return !!c && (!c.enabled || c.enabled());
 }
 
-/** Why the action `id` is not possible now, translated; `null` when it is (or no reason is known). */
+/** Why the action `id` is not possible now, translated; `null` when it is. */
 export function disabledReason(id: string): string | null {
-  const key = RULES[id]?.(actionState());
+  const c = commands().find((c) => c.id === id);
+  const key = c?.reason?.();
   return key ? t(key) : null;
 }
 
@@ -344,9 +349,13 @@ export function actionTitle(id: string, label: string): string {
 export function commands(): Command[] {
   return registry().map((c) => {
     const rule = RULES[c.id];
-    if (!rule) return c;
-    const reason = () => rule(actionState());
-    return { ...c, enabled: () => reason() == null, reason };
+    if (rule) {
+      const reason = () => rule(actionState());
+      return { ...c, enabled: () => reason() == null, reason };
+    }
+    const enabled = c.enabled;
+    if (!enabled) return c;
+    return { ...c, reason: () => (enabled() ? null : (c.why ?? "reason.unavailable")) };
   });
 }
 
@@ -366,18 +375,18 @@ function registry(): Command[] {
     { id: "rebuild", label: t("action.rebuild"), run: () => build({ kind: "rebuild" }) },
     { id: "clean", label: t("action.clean"), run: () => build({ kind: "clean" }) },
     { id: "open_project", label: t("action.open_project"), run: openFolderDialog },
-    { id: "close_project", label: t("action.close_project"), run: requestCloseProject, enabled: hasFolder },
+    { id: "close_project", label: t("action.close_project"), run: requestCloseProject, enabled: hasFolder, why: "reason.noFolder" },
     { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
     { id: "toggle_problems", label: t("action.toggle_problems"), run: toggleProblems },
-    { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject },
-    { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject },
-    { id: "close_tab", label: t("action.close_tab"), run: () => closeViewerTab(), enabled: hasTab },
-    { id: "previous_tab", label: t("action.previous_tab"), run: previousViewerTab, enabled: () => app.viewerTabs.tabs.length > 1 },
+    { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject, why: "reason.noProject" },
+    { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject, why: "reason.noProject" },
+    { id: "close_tab", label: t("action.close_tab"), run: () => closeViewerTab(), enabled: hasTab, why: "reason.noFile" },
+    { id: "previous_tab", label: t("action.previous_tab"), run: previousViewerTab, enabled: () => app.viewerTabs.tabs.length > 1, why: "reason.oneTab" },
     { id: "navigate_back", label: t("action.navigate_back"), run: navigateBack, enabled: canNavigateBack },
     { id: "navigate_forward", label: t("action.navigate_forward"), run: navigateForward, enabled: canNavigateForward },
-    { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder },
-    { id: "quick_open", label: t("action.quick_open"), run: () => openModal({ kind: "quickOpen" }), enabled: hasFolder },
-    { id: "find_in_files", label: t("action.find_in_files"), run: findInFiles, enabled: hasFolder },
+    { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder, why: "reason.noFolder" },
+    { id: "quick_open", label: t("action.quick_open"), run: () => openModal({ kind: "quickOpen" }), enabled: hasFolder, why: "reason.noFolder" },
+    { id: "find_in_files", label: t("action.find_in_files"), run: findInFiles, enabled: hasFolder, why: "reason.noFolder" },
     {
       id: "go_to_definition",
       label: t("action.go_to_definition"),
@@ -396,9 +405,9 @@ function registry(): Command[] {
       run: () => import("./codeNav").then((m) => m.whoIncludes()).catch(showError),
       enabled: () => app.index != null && hasTab(),
     },
-    { id: "go_to_symbol", label: t("action.go_to_symbol"), run: () => openModal({ kind: "symbolSearch" }), enabled: () => app.index != null },
+    { id: "go_to_symbol", label: t("action.go_to_symbol"), run: () => openModal({ kind: "symbolSearch" }), enabled: () => app.index != null, why: "reason.noIndex" },
     { id: "file_outline", label: t("action.file_outline"), run: () => openModal({ kind: "outline" }), enabled: () => app.index != null && hasTab() },
-    { id: "rebuild_index", label: t("action.rebuild_index"), run: () => api.indexRebuild().catch(showError), enabled: () => app.index != null },
+    { id: "rebuild_index", label: t("action.rebuild_index"), run: () => api.indexRebuild().catch(showError), enabled: () => app.index != null, why: "reason.noIndex" },
     {
       id: "prepare_semantic",
       label: t("action.prepare_semantic"),
@@ -440,14 +449,14 @@ function registry(): Command[] {
     { id: "debug_step_over", label: t("action.debug_step_over"), run: debugControl.stepOver },
     { id: "debug_step_into", label: t("action.debug_step_into"), run: debugControl.stepInto },
     { id: "debug_step_out", label: t("action.debug_step_out"), run: debugControl.stepOut },
-    { id: "debug_panel", label: t("action.debug_panel"), run: () => withDebug((m) => m.toggleDebugPanel()), enabled: () => debugging() },
-    { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
-    { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
+    { id: "debug_panel", label: t("action.debug_panel"), run: () => withDebug((m) => m.toggleDebugPanel()), enabled: () => debugging(), why: "reason.noDebugSession" },
+    { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab, why: "reason.noFile" },
+    { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab, why: "reason.noFile" },
     { id: "settings", label: t("action.settings"), run: () => openModal({ kind: "settings" }) },
     { id: "open_logs_folder", label: t("action.open_logs_folder"), run: () => api.openLogsFolder().catch(showError) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => openModal({ kind: "palette" }) },
-    { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },
+    { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection, why: "reason.noProject" },
     { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding },
     { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor() },
     { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError) },
@@ -455,8 +464,15 @@ function registry(): Command[] {
   ];
 }
 
-/** Runs the action `id`; a disabled one does nothing (a shortcut on it included). */
-export function runCommand(id: string) {
+/** Runs the action `id`; a disabled one does nothing (a shortcut on it included). Whether it ran. */
+export function runCommand(id: string): boolean {
   const c = commands().find((c) => c.id === id);
-  if (c && (!c.enabled || c.enabled())) void c.run();
+  if (!c || (c.enabled && !c.enabled())) return false;
+  void c.run();
+  return true;
+}
+
+/** Remembers `id` as run from the palette or a shortcut (the palette's recent list). */
+export function rememberCommand(id: string) {
+  app.recentCommands = pushRecent(app.recentCommands, id);
 }
