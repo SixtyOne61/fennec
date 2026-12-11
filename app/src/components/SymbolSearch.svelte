@@ -5,7 +5,7 @@
   import { t } from "../lib/i18n.svelte";
   import { api, type IndexSymbolMatch } from "../lib/ipc";
   import { highlight } from "../lib/quickOpen";
-  import { app, navigate, showError } from "../lib/state.svelte";
+  import { app, closeModal, navigate, showError } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
   let query = $state("");
@@ -38,7 +38,7 @@
 
   function pick(m: IndexSymbolMatch) {
     const s = m.symbol;
-    app.symbolSearch = false;
+    closeModal("symbolSearch");
     navigate(s.absolute, s.line, s.column + 1);
   }
 </script>
@@ -52,7 +52,7 @@
   {status}
   {hint}
   onpick={pick}
-  onclose={() => (app.symbolSearch = false)}
+  onclose={() => closeModal("symbolSearch")}
 >
   {#snippet row(m: IndexSymbolMatch)}
     <span class="kind">{t(`symbol.kind.${m.symbol.kind}`)}</span>

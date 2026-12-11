@@ -3,7 +3,7 @@
   import { language, t } from "../lib/i18n.svelte";
   import { api, type AgentPreset, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
   import { comboFromEvent } from "../lib/keys";
-  import { app, moduleEnabled, showError } from "../lib/state.svelte";
+  import { app, closeModal, moduleEnabled, showError } from "../lib/state.svelte";
   import { defaultTab } from "../lib/tabs";
 
   type Section = "general" | "files" | "notifications" | "modules" | "keybindings";
@@ -126,7 +126,7 @@
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.settingsOpen = false)}>
+<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && closeModal("settings")}>
   <div class="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <header id="settings-title">{t("settings.title")}</header>
     <div class="layout">
@@ -305,7 +305,7 @@
         {/if}
       </div>
     </div>
-    <footer><button class="btn" onclick={() => (app.settingsOpen = false)}>{t("settings.close")}</button></footer>
+    <footer><button class="btn" onclick={() => closeModal("settings")}>{t("settings.close")}</button></footer>
   </div>
 </div>
 

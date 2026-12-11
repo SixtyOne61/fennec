@@ -6,7 +6,7 @@
   import { filterProcesses } from "../../lib/debugAttach";
   import { t } from "../../lib/i18n.svelte";
   import { api, type DebugProcess } from "../../lib/ipc";
-  import { app, showError } from "../../lib/state.svelte";
+  import { closeModal, showError } from "../../lib/state.svelte";
 
   let query = $state("");
   let list = $state<DebugProcess[] | null>(null);
@@ -21,7 +21,7 @@
   const status = $derived(error ? t("debug.attach.error", { error }) : list ? t("debug.attach.none") : t("debug.attach.loading"));
 
   function close() {
-    app.attachPicker = false;
+    closeModal("attach");
   }
 
   async function pick(p: DebugProcess) {

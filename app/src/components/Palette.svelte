@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commands, type Command } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { app } from "../lib/state.svelte";
+  import { app, closeModal } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
   let query = $state("");
@@ -31,7 +31,7 @@
   );
 
   function run(c: Command) {
-    app.paletteOpen = false;
+    closeModal("palette");
     void c.run();
   }
 </script>
@@ -43,7 +43,7 @@
   placeholder={t("palette.placeholder")}
   label={t("action.command_palette")}
   onpick={run}
-  onclose={() => (app.paletteOpen = false)}
+  onclose={() => closeModal("palette")}
 >
   {#snippet row(c: Command)}
     <span>{c.label}</span>

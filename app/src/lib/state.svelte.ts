@@ -25,6 +25,7 @@ import {
   type ViewerTabs,
 } from "./viewerTabs";
 import { stepProblem, visibleOrder } from "./problems";
+import type { ModalKind } from "./overlays";
 import {
   api,
   type AiInstallStatus,
@@ -72,6 +73,22 @@ export interface LocationItem {
   detail: string;
 }
 
+/**
+ * The open modal; there is at most one, so opening one replaces the one
+ * before it. Change it through `openModal` and `closeModal`.
+ */
+export type Modal = (
+  | { kind: "palette" | "quickOpen" | "symbolSearch" | "outline" | "settings" | "attach" }
+  /** Unreal Deep Clean; `busy` while the clean runs (it cannot close then). */
+  | { kind: "clean"; busy: boolean }
+  /** Several projects in the opened folder: the one to open. */
+  | { kind: "projectPicker"; candidates: Candidate[]; folder: string }
+  /** Go to definition could not choose: the candidates to pick from. */
+  | { kind: "definitionPicker"; name: string; candidates: IndexSymbol[] }
+  /** Places to pick from (who includes this file, header/source). */
+  | { kind: "locationPicker"; label: string; items: LocationItem[] }
+) & { kind: ModalKind };
+
 export const app = $state({
   ready: false,
   version: "",
@@ -111,8 +128,6 @@ export const app = $state({
   debugPhase: "none" as DebugPhase,
   /** The debug session is attached to a process: Stop is Detach. */
   debugAttached: false,
-  /** "Attach to process…" picker (module `debug`). */
-  attachPicker: false,
 
   tab: "build" as Tab,
   /** Layout remembered per project (with `tab`), see `persistLayout`. */
@@ -154,21 +169,10 @@ export const app = $state({
   viewerJump: 0,
   /** Back / Forward history of the window, in memory only. Changed by `navigate`, `navigateBack` and `navigateForward`. */
   navHistory: EMPTY_HISTORY as NavHistory,
-  picker: null as { candidates: Candidate[]; folder: string } | null,
-  /** Go to definition could not choose: the candidates to pick from. */
-  definitionPicker: null as { name: string; candidates: IndexSymbol[] } | null,
-  /** Go to symbol (Ctrl+T) and file outline (Ctrl+Shift+O) pickers. */
-  symbolSearch: false,
-  outlineOpen: false,
-  /** Places to pick from (who includes this file, header/source). */
-  locationPicker: null as { label: string; items: LocationItem[] } | null,
-  settingsOpen: false,
+  /** The open modal (palette, Go to file, a picker, Settings…), see `Modal`. */
+  modal: null as Modal | null,
   /** Build selection popover in the toolbar. */
   selectionOpen: false,
-  paletteOpen: false,
-  /** Go to file (Ctrl+P) picker. */
-  quickOpen: false,
-  cleanOpen: false,
   toasts: [] as Toast[],
   /** Toasts dropped or dismissed this session, newest first (memory only). */
   toastHistory: [] as Toast[],
@@ -478,7 +482,7 @@ function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
   const actions: Record<string, { label: string; run: () => void }> = {
     focusEditor: { label: t("notice.focusEditor"), run: () => void api.unreal.focusEditor() },
     liveCoding: { label: t("notice.liveCoding"), run: () => void api.unreal.liveCoding() },
-    debugAttach: { label: t("notice.debugAttach"), run: () => (app.attachPicker = true) },
+    debugAttach: { label: t("notice.debugAttach"), run: () => openModal({ kind: "attach" }) },
   };
   // Not a failure: the editor is only waiting in the debugger.
   const info = e.key === "notice.editorPausedInDebugger";
@@ -684,14 +688,14 @@ export function resetProject() {
   app.selection = null;
   app.viewerTabs = EMPTY_TABS;
   app.navHistory = EMPTY_HISTORY;
-  app.quickOpen = false;
+  // The modals about the project go with it; Settings and the palette stay.
+  if (app.modal && app.modal.kind !== "settings" && app.modal.kind !== "palette") app.modal = null;
   app.index = null;
   app.semantic = null;
   app.editor = { running: false, external: false, connected: false, discoveryError: null };
   app.liveCoding = false;
   app.debugPhase = "none";
   app.debugAttached = false;
-  app.attachPicker = false;
   app.build = { running: false, label: "" };
   app.run = { running: false };
   for (const c of Object.values(consoles)) c.clear();
@@ -711,6 +715,25 @@ export function persistLayout() {
   lastSavedLayout = json;
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => void api.setLayout(saved).catch(() => {}), 400);
+}
+
+/** Opens a modal in place of the one open, if any (not over a clean that runs). */
+export function openModal(modal: Modal) {
+  if (app.modal?.kind === "clean" && app.modal.busy) return;
+  app.modal = modal;
+}
+
+/** Closes the modal, or only a modal of this kind (a picker closing itself leaves another one alone). */
+export function closeModal(kind?: ModalKind) {
+  if (!app.modal) return;
+  if (kind && app.modal.kind !== kind) return;
+  if (app.modal.kind === "clean" && app.modal.busy) return;
+  app.modal = null;
+}
+
+/** The open modal's kind, or null. */
+export function modalKind(): ModalKind | null {
+  return app.modal?.kind ?? null;
 }
 
 export function moduleEnabled(id: string): boolean {

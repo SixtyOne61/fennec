@@ -1,18 +1,19 @@
 <script lang="ts">
   import { openCandidate } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { app } from "../lib/state.svelte";
+  import { app, closeModal } from "../lib/state.svelte";
 
-  const picker = $derived(app.picker!);
+  const picker = $derived(app.modal?.kind === "projectPicker" ? app.modal : null);
 
   function relative(file: string) {
     const f = file.replace(/\\/g, "/");
-    const root = picker.folder.replace(/\\/g, "/").replace(/\/$/, "");
+    const root = picker!.folder.replace(/\\/g, "/").replace(/\/$/, "");
     return f.startsWith(root) ? f.slice(root.length + 1) : f;
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.picker = null)}>
+{#if picker}
+<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && closeModal("projectPicker")}>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <header id="picker-title">{t("picker.title")}</header>
     <div class="body">
@@ -28,9 +29,10 @@
         {/each}
       </ul>
     </div>
-    <footer><button class="btn" onclick={() => (app.picker = null)}>{t("picker.cancel")}</button></footer>
+    <footer><button class="btn" onclick={() => closeModal("projectPicker")}>{t("picker.cancel")}</button></footer>
   </div>
 </div>
+{/if}
 
 <style>
   ul {

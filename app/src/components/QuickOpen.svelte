@@ -6,7 +6,7 @@
   import { t } from "../lib/i18n.svelte";
   import { api, type FuzzyResult } from "../lib/ipc";
   import { highlight, parseQuickOpenQuery, splitPath } from "../lib/quickOpen";
-  import { app, navigate, projectRoot, showError, toast } from "../lib/state.svelte";
+  import { app, closeModal, navigate, projectRoot, showError, toast } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
   let query = $state("");
@@ -50,7 +50,7 @@
   );
 
   function close() {
-    app.quickOpen = false;
+    closeModal("quickOpen");
   }
 
   function pick(r: FuzzyResult) {

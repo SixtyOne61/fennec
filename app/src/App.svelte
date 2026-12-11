@@ -18,7 +18,8 @@
   import { setLanguage } from "./lib/i18n.svelte";
   import { api, type FileGoto } from "./lib/ipc";
   import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
-  import { app, applyBootstrap, handleBatch, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
+  import { overlays, shortcutUnderModal } from "./lib/overlays";
+  import { app, applyBootstrap, closeModal, handleBatch, modalKind, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
   $effect(() => {
@@ -33,21 +34,40 @@
   });
 
   /** Module `debug`: "Attach to process…", loaded only while open. */
-  const AttachPicker = $derived(app.attachPicker && moduleEnabled("debug") ? import("./modules/debug/AttachPicker.svelte") : null);
+  const attachOpen = $derived(app.modal?.kind === "attach" && moduleEnabled("debug"));
+  const AttachPicker = $derived(attachOpen ? import("./modules/debug/AttachPicker.svelte") : null);
+
+  // The open modal is the overlay stack's bottom entry; a new one replaces it
+  // and closes the popovers (`overlays.push`).
+  $effect(() => {
+    const kind = app.modal?.kind;
+    if (!kind) return;
+    return overlays.push({
+      id: `modal:${kind}`,
+      modal: true,
+      // A clean that runs keeps its dialog open (`closeModal`).
+      close: () => {
+        closeModal();
+        return app.modal == null;
+      },
+    });
+  });
+
+  /** Runs a bound action unless the open modal holds it (`shortcutUnderModal`). */
+  function runShortcut(action: string) {
+    const verdict = shortcutUnderModal(action, modalKind());
+    if (verdict === "ignore") return;
+    overlays.closePopovers();
+    if (verdict === "close") closeModal();
+    else runCommand(action);
+  }
 
   function onKey(e: KeyboardEvent) {
     // Shortcut capture in Settings handles its own keys.
     if ((e.target as HTMLElement)?.closest?.("[data-capture-keys]")) return;
     if (e.key === "Escape") {
-      if (app.paletteOpen) app.paletteOpen = false;
-      else if (app.quickOpen) app.quickOpen = false;
-      else if (app.symbolSearch) app.symbolSearch = false;
-      else if (app.outlineOpen) app.outlineOpen = false;
-      else if (app.definitionPicker) app.definitionPicker = null;
-      else if (app.locationPicker) app.locationPicker = null;
-      else if (app.attachPicker) app.attachPicker = false;
-      else if (app.settingsOpen) app.settingsOpen = false;
-      else if (app.picker) app.picker = null;
+      // Only the topmost overlay closes (a popover over Settings: the popover).
+      if (!e.defaultPrevented && overlays.escape()) e.preventDefault();
       return;
     }
     // AltGr+E types € in a field: not Ctrl+Alt+E.
@@ -55,16 +75,17 @@
     // F5 is Continue while a debug session is paused, Play otherwise.
     const action = pickAction(actionsFor(e, app.keybindings), app.debugPhase);
     if (action) {
+      // Prevented even when held by a modal: F5 must not reload the window.
       e.preventDefault();
-      runCommand(action);
+      runShortcut(action);
       return;
     }
     // Ctrl+F outside the code (CodeMirror handles it, and prevents the default,
     // when the code or its find bar has the focus): the viewer's find bar, never
-    // the webview's own find-in-page bar.
+    // the webview's own find-in-page bar. Not under a modal.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && !e.defaultPrevented) {
       e.preventDefault();
-      openViewerFind();
+      if (!app.modal) openViewerFind();
     }
   }
 
@@ -73,7 +94,7 @@
   function onMouseUp(e: MouseEvent) {
     if (e.button !== 3 && e.button !== 4) return;
     e.preventDefault();
-    runCommand(e.button === 3 ? "navigate_back" : "navigate_forward");
+    runShortcut(e.button === 3 ? "navigate_back" : "navigate_forward");
   }
 
   onMount(() => {
@@ -115,13 +136,14 @@
   {/if}
 {/if}
 
-{#if app.picker}<Picker />{/if}
-{#if app.paletteOpen}<Palette />{/if}
-{#if app.quickOpen && (app.project || app.plainRoot)}<QuickOpen />{/if}
-{#if app.symbolSearch && app.index}<SymbolSearch />{/if}
-{#if app.outlineOpen && app.index}<Outline />{/if}
-{#if app.definitionPicker}<DefinitionPicker />{/if}
-{#if app.locationPicker}<LocationPicker />{/if}
+<!-- At most one modal (`app.modal`). -->
+{#if app.modal?.kind === "projectPicker"}<Picker />{/if}
+{#if app.modal?.kind === "palette"}<Palette />{/if}
+{#if app.modal?.kind === "quickOpen" && (app.project || app.plainRoot)}<QuickOpen />{/if}
+{#if app.modal?.kind === "symbolSearch" && app.index}<SymbolSearch />{/if}
+{#if app.modal?.kind === "outline" && app.index}<Outline />{/if}
+{#if app.modal?.kind === "definitionPicker"}<DefinitionPicker />{/if}
+{#if app.modal?.kind === "locationPicker"}<LocationPicker />{/if}
 {#if AttachPicker}{#await AttachPicker then m}<m.default />{/await}{/if}
-{#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.modal?.kind === "settings"}<SettingsDialog />{/if}
 <Toasts />

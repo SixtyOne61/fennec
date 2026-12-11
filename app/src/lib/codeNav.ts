@@ -7,7 +7,7 @@ import { definitionTarget } from "./definitionTarget";
 import { toAbsolute } from "./fileTree";
 import { t } from "./i18n.svelte";
 import { api, type IndexSymbol } from "./ipc";
-import { app, navigate, projectRoot, toast, viewerCursor, type LocationItem } from "./state.svelte";
+import { app, closeModal, navigate, openModal, projectRoot, toast, viewerCursor, type LocationItem } from "./state.svelte";
 import { activeTab } from "./viewerTabs";
 
 function open(c: IndexSymbol) {
@@ -49,7 +49,7 @@ export async function goToDefinition(path: string, line: number, lineText: strin
   }
   const target = definitionTarget(found, path, line);
   if (target.kind === "jump") open(target.symbol);
-  else app.definitionPicker = { name: id.name, candidates: target.candidates };
+  else openModal({ kind: "definitionPicker", name: id.name, candidates: target.candidates });
 }
 
 /** F12: go to the definition of what the cursor is on in the viewer. */
@@ -60,7 +60,7 @@ export async function goToDefinitionAtCursor() {
 
 /** A candidate of the picker was chosen. */
 export function openCandidate(c: IndexSymbol) {
-  app.definitionPicker = null;
+  closeModal("definitionPicker");
   open(c);
 }
 
@@ -79,10 +79,11 @@ export async function toggleHeaderSource() {
   } else if (found.length === 1) {
     navigate(toAbsolute(projectRoot() ?? "", found[0]));
   } else {
-    app.locationPicker = {
+    openModal({
+      kind: "locationPicker",
       label: t("codeNav.counterpartsLabel"),
       items: found.map((path) => ({ path, line: null, detail: "" })),
-    };
+    });
   }
 }
 
@@ -96,15 +97,16 @@ export async function whoIncludes() {
   } else if (found.length === 0) {
     toast({ severity: "info", title: t("codeNav.noIncluder"), message: "" });
   } else {
-    app.locationPicker = {
+    openModal({
+      kind: "locationPicker",
       label: t("codeNav.whoIncludesLabel", { count: found.length }),
       items: found.map((r) => ({ path: r.path, line: r.line, detail: r.include })),
-    };
+    });
   }
 }
 
 /** A row of the location picker was chosen. */
 export function openLocation(item: LocationItem) {
-  app.locationPicker = null;
+  closeModal("locationPicker");
   navigate(toAbsolute(projectRoot() ?? "", item.path), item.line);
 }

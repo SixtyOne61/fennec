@@ -4,7 +4,7 @@
   import { t } from "../lib/i18n.svelte";
   import { api, type OutlineRow } from "../lib/ipc";
   import { filterOutline } from "../lib/outline";
-  import { app, navigate, showError } from "../lib/state.svelte";
+  import { app, closeModal, navigate, showError } from "../lib/state.svelte";
   import { activeTab } from "../lib/viewerTabs";
   import QuickPicker from "./QuickPicker.svelte";
 
@@ -27,7 +27,7 @@
   const hint = $derived(app.index && app.index.state !== "ready" ? t("symbols.partial") : "");
 
   function pick(r: OutlineRow) {
-    app.outlineOpen = false;
+    closeModal("outline");
     if (file) navigate(file, r.line, r.column + 1);
   }
 </script>
@@ -41,7 +41,7 @@
   {status}
   {hint}
   onpick={pick}
-  onclose={() => (app.outlineOpen = false)}
+  onclose={() => closeModal("outline")}
 >
   {#snippet row(r: OutlineRow)}
     <span class="indent" style:width="{r.depth * 14}px"></span>

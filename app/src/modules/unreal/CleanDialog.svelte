@@ -2,11 +2,21 @@
   import { onMount } from "svelte";
   import { t } from "../../lib/i18n.svelte";
   import { api, type CleanTarget } from "../../lib/ipc";
-  import { app, showError, toast } from "../../lib/state.svelte";
+  import { app, closeModal, showError, toast } from "../../lib/state.svelte";
 
   let targets = $state<CleanTarget[]>([]);
   let checked = $state(new Set<string>());
   let busy = $state(false);
+
+  /** While the clean runs, Escape and the backdrop leave the dialog open (`closeModal`). */
+  function setBusy(value: boolean) {
+    busy = value;
+    if (app.modal?.kind === "clean") app.modal.busy = value;
+  }
+
+  function close() {
+    closeModal("clean");
+  }
 
   function size(bytes: number) {
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -25,7 +35,7 @@
       checked = new Set(targets.filter((x) => x.default_checked).map((x) => x.name));
     } catch (e) {
       showError(e);
-      app.cleanOpen = false;
+      close();
     }
   });
 
@@ -39,20 +49,21 @@
   }
 
   async function confirm() {
-    busy = true;
+    setBusy(true);
     try {
       const freed = await api.unreal.clean([...checked]);
       toast({ severity: "info", title: t("clean.title"), message: t("clean.done", { size: size(freed) }) });
-      app.cleanOpen = false;
+      setBusy(false);
+      close();
     } catch (e) {
       showError(e);
     } finally {
-      busy = false;
+      setBusy(false);
     }
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.cleanOpen = false)}>
+<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && close()}>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clean-title">
     <header id="clean-title">{t("clean.title")}</header>
     <div class="body">
@@ -67,7 +78,7 @@
       {/each}
     </div>
     <footer>
-      <button class="btn" onclick={() => (app.cleanOpen = false)}>{t("clean.cancel")}</button>
+      <button class="btn" disabled={busy} onclick={close}>{t("clean.cancel")}</button>
       <button class="btn primary" disabled={busy || checked.size === 0 || app.editor.running} onclick={confirm}>
         {t("clean.confirm")} ({size(total)})
       </button>

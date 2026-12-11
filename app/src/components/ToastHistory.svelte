@@ -1,6 +1,8 @@
 <script lang="ts">
   // Session history of toasts, opened from the bell in the status bar.
+  import { onMount } from "svelte";
   import { t } from "../lib/i18n.svelte";
+  import { overlays } from "../lib/overlays";
   import { app, clearToastHistory, markToastHistoryRead } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
@@ -17,12 +19,9 @@
     return at ? new Date(at).toLocaleTimeString() : "";
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") onclose();
-  }
+  // Escape closes it through the overlay stack (`App.svelte`).
+  onMount(() => overlays.push({ id: "toastHistory", modal: false, close: () => onclose() }));
 </script>
-
-<svelte:window onkeydown={onKey} />
 
 <div class="history" role="dialog" aria-label={t("toast.history")}>
   <header>

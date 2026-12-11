@@ -4,6 +4,7 @@
   import { tick } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import { api, type RunMode } from "../lib/ipc";
+  import { overlays } from "../lib/overlays";
   import { app, showError } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
@@ -46,19 +47,18 @@
     app.selectionOpen = false;
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && app.selectionOpen) {
-      e.stopPropagation();
-      close();
-    }
-  }
+  // Escape closes it through the overlay stack (`App.svelte`).
+  $effect(() => {
+    if (!app.selectionOpen) return;
+    return overlays.push({ id: "selection", modal: false, close });
+  });
 
   function onWindowClick(e: MouseEvent) {
     if (app.selectionOpen && !(e.target as HTMLElement).closest(".selection")) close();
   }
 </script>
 
-<svelte:window onclick={onWindowClick} onkeydown={onKey} />
+<svelte:window onclick={onWindowClick} />
 
 {#if app.selection && info}
   <div class="selection">

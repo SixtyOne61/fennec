@@ -29,6 +29,8 @@ import {
   stepSelectedProblem,
   toast,
   toggleViewerPin,
+  openModal,
+  closeModal,
 } from "./state.svelte";
 
 const PROJECT_EXTENSIONS = ["uproject", "sln", "slnx", "csproj", "fsproj", "vbproj"];
@@ -46,7 +48,7 @@ export async function openPath(path: string) {
       const isFolder = r.candidate.file !== path;
       await openCandidate(r.candidate, isFolder ? path : null);
     } else if (r.kind === "choose") {
-      app.picker = { candidates: r.candidates, folder: path };
+      openModal({ kind: "projectPicker", candidates: r.candidates, folder: path });
     } else {
       applyPlainFolder(r.root, await api.openPlainFolder(r.root));
     }
@@ -62,7 +64,7 @@ export function openAt(g: FileGoto) {
 
 export async function openCandidate(c: Candidate, folder: string | null) {
   try {
-    app.picker = null;
+    closeModal("projectPicker");
     applyOpened(await api.openProject(c.file, c.provider, folder));
   } catch (e) {
     showError(e);
@@ -171,7 +173,7 @@ export function canAttach() {
 
 /** Opens the "Attach to process…" picker. */
 export function openAttachPicker() {
-  if (canAttach()) app.attachPicker = true;
+  if (canAttach()) openModal({ kind: "attach" });
 }
 
 /** Runs `f` from the module `debug`'s code (loaded on first use). */
@@ -277,7 +279,7 @@ export function commands(): Command[] {
     { id: "navigate_back", label: t("action.navigate_back"), run: navigateBack, enabled: canNavigateBack },
     { id: "navigate_forward", label: t("action.navigate_forward"), run: navigateForward, enabled: canNavigateForward },
     { id: "toggle_sidebar", label: t("action.toggle_sidebar"), run: toggleSidebar, enabled: hasFolder },
-    { id: "quick_open", label: t("action.quick_open"), run: () => (app.quickOpen = true), enabled: hasFolder },
+    { id: "quick_open", label: t("action.quick_open"), run: () => openModal({ kind: "quickOpen" }), enabled: hasFolder },
     { id: "find_in_files", label: t("action.find_in_files"), run: findInFiles, enabled: hasFolder },
     {
       id: "go_to_definition",
@@ -297,8 +299,8 @@ export function commands(): Command[] {
       run: () => import("./codeNav").then((m) => m.whoIncludes()).catch(showError),
       enabled: () => app.index != null && hasTab(),
     },
-    { id: "go_to_symbol", label: t("action.go_to_symbol"), run: () => (app.symbolSearch = true), enabled: () => app.index != null },
-    { id: "file_outline", label: t("action.file_outline"), run: () => (app.outlineOpen = true), enabled: () => app.index != null && hasTab() },
+    { id: "go_to_symbol", label: t("action.go_to_symbol"), run: () => openModal({ kind: "symbolSearch" }), enabled: () => app.index != null },
+    { id: "file_outline", label: t("action.file_outline"), run: () => openModal({ kind: "outline" }), enabled: () => app.index != null && hasTab() },
     { id: "rebuild_index", label: t("action.rebuild_index"), run: () => api.indexRebuild().catch(showError), enabled: () => app.index != null },
     {
       id: "prepare_semantic",
@@ -344,15 +346,15 @@ export function commands(): Command[] {
     { id: "debug_panel", label: t("action.debug_panel"), run: () => withDebug((m) => m.toggleDebugPanel()), enabled: () => debugging() },
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab },
-    { id: "settings", label: t("action.settings"), run: () => (app.settingsOpen = true) },
+    { id: "settings", label: t("action.settings"), run: () => openModal({ kind: "settings" }) },
     { id: "open_logs_folder", label: t("action.open_logs_folder"), run: () => api.openLogsFolder().catch(showError) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
-    { id: "command_palette", label: t("action.command_palette"), run: () => (app.paletteOpen = true) },
+    { id: "command_palette", label: t("action.command_palette"), run: () => openModal({ kind: "palette" }) },
     { id: "select_configuration", label: t("action.select_configuration"), run: () => (app.selectionOpen = true), enabled: () => !!app.selection },
     { id: "unreal_live_coding", label: t("unreal.liveCoding"), run: liveCoding, enabled: unreal },
     { id: "unreal_focus_editor", label: t("unreal.focusEditor"), run: () => api.unreal.focusEditor(), enabled: unreal },
     { id: "unreal_regenerate", label: t("unreal.regenerate"), run: () => api.unreal.regenerate().catch(showError), enabled: unreal },
-    { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => (app.cleanOpen = true), enabled: unreal },
+    { id: "unreal_deep_clean", label: t("unreal.deepClean"), run: () => openModal({ kind: "clean", busy: false }), enabled: unreal },
   ];
 }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { build, canAttach, canDebug, canRun, closeProject, debugPlay, debugging, openAttachPicker, play, stop, toggleSidebar } from "../lib/actions.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { app, moduleEnabled } from "../lib/state.svelte";
+  import { overlays } from "../lib/overlays";
+  import { app, moduleEnabled, openModal } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
   import SelectionPicker from "./SelectionPicker.svelte";
 
@@ -19,6 +20,17 @@
   let debugMenu = $state(false);
   /** An attached session: Stop detaches, the process keeps running. */
   const detach = $derived(app.debugAttached && !app.build.running && !app.run.running);
+
+  // Escape closes the open menu through the overlay stack (`App.svelte`).
+  $effect(() => {
+    if (buildMenu) return overlays.push({ id: "menu:build", modal: false, close: () => (buildMenu = false) });
+  });
+  $effect(() => {
+    if (playMenu) return overlays.push({ id: "menu:play", modal: false, close: () => (playMenu = false) });
+  });
+  $effect(() => {
+    if (debugMenu) return overlays.push({ id: "menu:debug", modal: false, close: () => (debugMenu = false) });
+  });
 
   function key(action: string) {
     const k = app.keybindings[action];
@@ -116,7 +128,7 @@
   {#if UnrealMenu}
     {#await UnrealMenu then m}<m.default />{/await}
   {/if}
-  <button class="btn ghost icon" title={t("toolbar.settings") + key("settings")} aria-label={t("toolbar.settings")} onclick={() => (app.settingsOpen = true)}>
+  <button class="btn ghost icon" title={t("toolbar.settings") + key("settings")} aria-label={t("toolbar.settings")} onclick={() => openModal({ kind: "settings" })}>
     <Icon name="gear" />
   </button>
   <button class="btn ghost icon" title={t("toolbar.close")} aria-label={t("toolbar.close")} onclick={closeProject}>

@@ -4,9 +4,15 @@
   import { t } from "../../lib/i18n.svelte";
   import { liveCoding } from "../../lib/actions.svelte";
   import { api } from "../../lib/ipc";
-  import { app, showError } from "../../lib/state.svelte";
+  import { overlays } from "../../lib/overlays";
+  import { app, openModal, showError } from "../../lib/state.svelte";
 
   let open = $state(false);
+
+  // Escape closes it through the overlay stack (`App.svelte`).
+  $effect(() => {
+    if (open) return overlays.push({ id: "menu:unreal", modal: false, close: () => (open = false) });
+  });
 
   async function run(f: () => Promise<unknown>) {
     open = false;
@@ -36,7 +42,7 @@
       <div class="menu" role="menu">
         <button role="menuitem" disabled={!app.editor.running} onclick={() => run(api.unreal.focusEditor)}><Icon name="target" size={14} />{t("unreal.focusEditor")}</button>
         <button role="menuitem" onclick={() => run(api.unreal.regenerate)}><Icon name="refresh" size={14} />{t("unreal.regenerate")}</button>
-        <button role="menuitem" class="danger" onclick={() => { open = false; app.cleanOpen = true; }}><Icon name="broom" size={14} />{t("unreal.deepClean")}</button>
+        <button role="menuitem" class="danger" onclick={() => { open = false; openModal({ kind: "clean", busy: false }); }}><Icon name="broom" size={14} />{t("unreal.deepClean")}</button>
       </div>
     {/if}
   </div>

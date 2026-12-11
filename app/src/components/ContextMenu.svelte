@@ -8,6 +8,9 @@
 <script lang="ts">
   // Right-click menu at the pointer. Closes on a click elsewhere, Escape,
   // scroll or window blur; arrows move between items.
+  import { onMount } from "svelte";
+  import { overlays } from "../lib/overlays";
+
   let { x, y, items, onclose }: { x: number; y: number; items: MenuItem[]; onclose: () => void } = $props();
 
   let menu: HTMLDivElement | undefined = $state();
@@ -22,6 +25,10 @@
     top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4));
     menu.querySelector<HTMLButtonElement>("button")?.focus();
   });
+
+  // In the overlay stack: an action or a modal closes it. Its own Escape
+  // (below) stops there and closes nothing else.
+  onMount(() => overlays.push({ id: "contextMenu", modal: false, close: () => onclose() }));
 
   function run(item: MenuItem) {
     onclose();

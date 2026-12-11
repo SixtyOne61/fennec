@@ -156,10 +156,7 @@
   });
 
   // A modal (Go to file, the palette, a picker, Settings…) closes the find bar.
-  const modalOpen = $derived(
-    app.paletteOpen || app.quickOpen || app.symbolSearch || app.outlineOpen || app.settingsOpen ||
-      !!app.definitionPicker || !!app.locationPicker || !!app.attachPicker || !!app.picker,
-  );
+  const modalOpen = $derived(app.modal != null);
   $effect(() => {
     if (!modalOpen) return;
     untrack(() => {

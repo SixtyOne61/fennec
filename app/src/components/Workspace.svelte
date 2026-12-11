@@ -37,7 +37,8 @@
     void projectRoot();
     return () => resetExplanation();
   });
-  const CleanDialog = $derived(app.cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
+  const cleanOpen = $derived(app.modal?.kind === "clean");
+  const CleanDialog = $derived(cleanOpen ? import("../modules/unreal/CleanDialog.svelte") : null);
 
   let dragging = false;
   let draggingSidebar = false;

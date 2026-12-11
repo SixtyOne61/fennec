@@ -2,10 +2,10 @@
   // Go to definition found several places and cannot choose: pick one.
   import { t } from "../lib/i18n.svelte";
   import type { IndexSymbol } from "../lib/ipc";
-  import { app, showError } from "../lib/state.svelte";
+  import { app, closeModal, showError } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
-  const picker = $derived(app.definitionPicker);
+  const picker = $derived(app.modal?.kind === "definitionPicker" ? app.modal : null);
 
   // `codeNav` is loaded when the user first navigates, not at startup.
   function openCandidate(c: IndexSymbol) {
@@ -29,7 +29,7 @@
     placeholder={t("codeNav.pickPlaceholder")}
     label={t("codeNav.pickLabel", { name: picker.name })}
     onpick={openCandidate}
-    onclose={() => (app.definitionPicker = null)}
+    onclose={() => closeModal("definitionPicker")}
   >
     {#snippet row(c: IndexSymbol)}
       <span class="kind">{t(`symbol.kind.${c.kind}`)}</span>

@@ -3,10 +3,10 @@
   // or source of the active file when there are several.
   import { t } from "../lib/i18n.svelte";
   import { splitPath } from "../lib/quickOpen";
-  import { app, showError, type LocationItem } from "../lib/state.svelte";
+  import { app, closeModal, showError, type LocationItem } from "../lib/state.svelte";
   import QuickPicker from "./QuickPicker.svelte";
 
-  const picker = $derived(app.locationPicker);
+  const picker = $derived(app.modal?.kind === "locationPicker" ? app.modal : null);
 
   // `codeNav` is loaded when the user first navigates, not at startup.
   function openLocation(item: LocationItem) {
@@ -30,7 +30,7 @@
     placeholder={t("codeNav.locationPlaceholder")}
     label={picker.label}
     onpick={openLocation}
-    onclose={() => (app.locationPicker = null)}
+    onclose={() => closeModal("locationPicker")}
   >
     {#snippet row(i: LocationItem)}
       {@const p = splitPath(i.path)}
