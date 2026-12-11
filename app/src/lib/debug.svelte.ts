@@ -14,6 +14,7 @@ import {
   withPage,
   type LocalsState,
 } from "./debugLocals";
+import { copyText, type CopyAnchor } from "./clipboard";
 import { errorMessage, t } from "./i18n.svelte";
 import { api } from "./ipc";
 import {
@@ -173,13 +174,10 @@ export function openFrame(index: number) {
 }
 
 /** Copies the call stack read so far as text. */
-export function copyStack() {
+export function copyStack(anchor?: CopyAnchor | null) {
   const stop = debug.view.stop;
   if (!stop) return;
-  navigator.clipboard.writeText(stackText(stop.frames)).then(
-    () => toast({ severity: "info", title: t("debug.stack.copied"), message: "" }),
-    showError,
-  );
+  void copyText(stackText(stop.frames), { anchor });
 }
 
 // ---------------------------------------------------------------- locals
@@ -281,11 +279,8 @@ export function valueText(v: DebugVariable): string {
 }
 
 /** "Copy value": to the clipboard only, never anywhere else. */
-export function copyValue(v: DebugVariable) {
-  navigator.clipboard.writeText(valueText(v)).then(
-    () => toast({ severity: "info", title: t("debug.locals.copied"), message: "" }),
-    showError,
-  );
+export function copyValue(v: DebugVariable, anchor?: CopyAnchor | null) {
+  void copyText(valueText(v), { anchor });
 }
 
 /** Continue (F5 while paused). */

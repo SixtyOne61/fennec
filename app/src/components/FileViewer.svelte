@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { agentViewerTarget } from "../lib/agent";
   import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
+  import { copyText } from "../lib/clipboard";
   import { engineAttached, explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { selectedLines, viewerTargets } from "../lib/explainEntries";
   import type { ExplainTarget } from "../lib/ipc";
@@ -215,7 +216,7 @@
       { label: t("viewer.closeToRight"), run: () => closeViewerTabsToRight(path) },
       { label: t("viewer.closeAll"), run: () => closeAllViewerTabs() },
       { label: t(tab.pinned ? "viewer.unpin" : "viewer.pin"), run: () => toggleViewerPin(path) },
-      { label: t("viewer.copyPath"), run: () => navigator.clipboard.writeText(path).catch(showError) },
+      { label: t("viewer.copyPath"), run: () => copyText(path, { anchor: { x: e.clientX, y: e.clientY } }) },
     ];
     menu = { x: e.clientX, y: e.clientY, items };
   }
@@ -251,7 +252,7 @@
     const handed = agentViewerTarget(targets);
     if (handed) {
       if (agentAvailable()) items.push({ label: t("agent.ask"), run: () => askAgent(handed) });
-      items.push({ label: t("agent.copyContext"), run: () => copyContext(handed) });
+      items.push({ label: t("agent.copyContext"), run: () => copyContext(handed, { x: e.clientX, y: e.clientY }) });
     }
     // Module `debug`: last, on the clicked line.
     const bp = breakpoints;
@@ -262,7 +263,7 @@
       // After "Explain the selection", which comes first.
       const text = v.state.sliceDoc(sel.from, sel.to);
       const at = explained[0]?.kind === "selection" ? 1 : 0;
-      items.splice(at, 0, { label: t("viewer.copy"), run: () => navigator.clipboard.writeText(text).catch(showError) });
+      items.splice(at, 0, { label: t("viewer.copy"), run: () => copyText(text, { anchor: { x: e.clientX, y: e.clientY } }) });
     }
     e.preventDefault();
     menu = { x: e.clientX, y: e.clientY, items };

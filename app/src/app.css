@@ -280,3 +280,39 @@ select {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* "Copied" over where a copy was triggered (lib/clipboard.ts), for a second. */
+.copied-tip {
+  position: fixed;
+  transform: translate(-50%, calc(-100% - 6px));
+  z-index: 70;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg-elev);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+  animation: copied-tip 1s ease-out forwards;
+}
+@keyframes copied-tip {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copied-tip {
+    animation: none;
+  }
+}
+/* The button that copied: the accent, while the tip shows. */
+[data-copied] {
+  color: var(--accent) !important;
+}

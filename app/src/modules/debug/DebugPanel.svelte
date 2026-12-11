@@ -39,7 +39,7 @@
         <input type="checkbox" bind:checked={app.layout.debugEngineFrames} />
         {t("debug.stack.engineFrames")}
       </label>
-      <button class="btn ghost small" disabled={!stop?.frames.length} onclick={copyStack} title={t("debug.stack.copyHint")}>
+      <button class="btn ghost small" disabled={!stop?.frames.length} onclick={(e) => copyStack(e.currentTarget)} title={t("debug.stack.copyHint")}>
         <Icon name="copy" size={12} />{t("debug.stack.copy")}
       </button>
     </div>

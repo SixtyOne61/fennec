@@ -1,11 +1,12 @@
 // The explanation of the AI panel: sends requests, follows the `ai-explain`
 // events. Loaded with import() only once the module's explanations are on.
 import { listen } from "@tauri-apps/api/event";
+import { copyText, type CopyAnchor } from "./clipboard";
 import { IDLE, answerMarkdown, apply, begin, citationPath, failed, offer, stopping, waitingModel, type ExplainState } from "./explain";
 import { problemText, viewerTargets } from "./explainEntries";
 import { language } from "./i18n.svelte";
 import { api, type ExplainEvent, type ExplainTarget } from "./ipc";
-import { app, moduleEnabled, navigate, problems, projectRoot, showError, viewerCursor } from "./state.svelte";
+import { app, moduleEnabled, navigate, problems, projectRoot, viewerCursor } from "./state.svelte";
 import { activeTab } from "./viewerTabs";
 
 /** The answer being shown. Replaced by each request, emptied when the project closes. */
@@ -152,8 +153,8 @@ export function openCitation(file: string, line: number): void {
 }
 
 /** The panel's Copy: the answer as Markdown. */
-export function copyAnswer(): void {
-  navigator.clipboard.writeText(answerMarkdown(explanation.s)).catch(showError);
+export function copyAnswer(anchor?: CopyAnchor | null): void {
+  void copyText(answerMarkdown(explanation.s), { anchor });
 }
 
 /** Stop: the answer stays as it is. */

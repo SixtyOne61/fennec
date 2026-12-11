@@ -1,6 +1,6 @@
 # Console click vs selection, one copy feedback, consistent Clear
 
-Status: ready-for-agent
+Status: done
 Type: task
 
 Audit A7, A10, A11 (`.scratch/audit/audit-ux-2026-12-11.md`).

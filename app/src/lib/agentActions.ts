@@ -2,6 +2,7 @@
 // Problems row or a console error line. Fennec writes the context, opens the
 // agent in a new terminal and stops there: nothing comes back from it.
 import { agentConfigured } from "./agent";
+import { copyText, type CopyAnchor } from "./clipboard";
 import { t } from "./i18n.svelte";
 import { api, type ErrorLocation, type ExplainTarget } from "./ipc";
 import { app, toast } from "./state.svelte";
@@ -17,13 +18,8 @@ export function agentAvailable(): boolean {
 }
 
 /** "Copy context": the Markdown the agent would get, on the clipboard. */
-export async function copyContext(target: ExplainTarget): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(await api.agent.context(target));
-    toast({ severity: "info", title: t("agent.copied"), message: "" });
-  } catch (e) {
-    toast({ severity: "error", title: t("agent.copyFailed"), message: String(e) });
-  }
+export async function copyContext(target: ExplainTarget, anchor?: CopyAnchor | null): Promise<void> {
+  await copyText(() => api.agent.context(target), { anchor, errorTitle: t("agent.copyFailed") });
 }
 
 /** "Ask the external agent": the context goes to a file, the agent opens on it in a new terminal. */

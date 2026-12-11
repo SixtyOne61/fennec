@@ -62,7 +62,7 @@
             <span class="name mono">{v.name}</span>
             <span class="value mono" class:unavailable={v.unavailable}>{text}</span>
             <span class="type mono">{v.typeName}</span>
-            <button class="copy btn ghost small" onclick={() => copyValue(v)} title={t("debug.locals.copy")} aria-label={t("debug.locals.copy")}>
+            <button class="copy btn ghost small" onclick={(e) => copyValue(v, e.currentTarget)} title={t("debug.locals.copy")} aria-label={t("debug.locals.copy")}>
               <Icon name="copy" size={12} />
             </button>
           </li>

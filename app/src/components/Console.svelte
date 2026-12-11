@@ -2,6 +2,7 @@
   // Virtualized console: only visible rows are in the DOM, so 50k lines cost
   // the same to render as 50.
   import { untrack } from "svelte";
+  import { copyText } from "../lib/clipboard";
   import { CategoryCounts, FilteredView, NewMarker, filterKey, type LineFilter } from "../lib/console";
   import { problemLocation } from "../lib/agent";
   import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
@@ -114,8 +115,10 @@
     void api.setMutedCategories(app.mutedCategories);
   }
 
+  // A drag that selects text in the line ends with a click: it neither opens
+  // the file nor reveals the problem, so the text can be copied (as in Problems).
   function clickLine(l: Line) {
-    if (l.p == null) return;
+    if (l.p == null || window.getSelection()?.toString()) return;
     const p = problems.get(l.p);
     const loc = p?.diagnostic.location;
     if (loc) navigate(loc.file, loc.line, loc.column);
@@ -138,7 +141,7 @@
 
   function copyLineContext(e: MouseEvent, l: Line) {
     e.stopPropagation();
-    void copyContext(lineError(l, l.p != null ? problems.get(l.p) : undefined));
+    void copyContext(lineError(l, l.p != null ? problems.get(l.p) : undefined), e.currentTarget as Element);
   }
 
   function askAboutLine(e: MouseEvent, l: Line) {
@@ -154,10 +157,13 @@
     app.consoleVersion[pane] = consoles[pane].version;
   }
 
-  function copyAll() {
+  // The lines the filters show, not the whole buffer: the button says so.
+  function copyVisible(e: MouseEvent) {
     const lines = view.indexes.map((i) => consoles[pane].lines[i].t).join("\n");
-    void navigator.clipboard.writeText(lines);
+    void copyText(lines, { anchor: e.currentTarget as Element });
   }
+
+  const copyLabel = $derived(t("console.copyVisible", { count: total.toLocaleString() }));
 
   const LEVELS = [
     ["v", "Verbose"],
@@ -186,8 +192,8 @@
     {/if}
     <div class="spacer"></div>
     <span class="faint count">{total.toLocaleString()}</span>
-    <button class="btn ghost" onclick={clearPane} disabled={consoles[pane].lines.length === 0 && total === 0}>{t("console.clear")}</button>
-    <button class="btn ghost icon" title={t("console.copy")} aria-label={t("console.copy")} onclick={copyAll}><Icon name="copy" size={14} /></button>
+    <button class="btn ghost" onclick={clearPane} disabled={consoles[pane].lines.length === 0 && total === 0} title={t("console.clearHint")}>{t("console.clear")}</button>
+    <button class="btn ghost icon" title={copyLabel} aria-label={copyLabel} disabled={total === 0} onclick={copyVisible}><Icon name="copy" size={14} /></button>
   </div>
 
   {#if showCategories && isEditor}

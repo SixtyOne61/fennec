@@ -53,7 +53,7 @@
     <Icon name="sparkles" size={15} />
     <h2>{t("explain.title")}</h2>
     {#if s.text}
-      <button class="btn ghost small" onclick={copyAnswer} title={t("explain.copyHint")}><Icon name="copy" size={12} />{t("explain.copy")}</button>
+      <button class="btn ghost small" onclick={(e) => copyAnswer(e.currentTarget)} title={t("explain.copyHint")}><Icon name="copy" size={12} />{t("explain.copy")}</button>
     {/if}
     {#if busy}
       <button class="btn small" onclick={stopExplanation} title={t("explain.stop")}><Icon name="stop" size={12} />{t("explain.stop")}</button>

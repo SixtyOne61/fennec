@@ -2,6 +2,7 @@
   // Files view: the project tree, virtualized like the console (only visible
   // rows are in the DOM), so an expanded Content/ with thousands of assets
   // costs the same to render as a small folder.
+  import { copyText } from "../lib/clipboard";
   import { absolutePath, ensureTree, files, openFile, revealInExplorer, toggleFolder } from "../lib/files.svelte";
   import { parentOf, type TreeRow } from "../lib/fileTree";
   import { t } from "../lib/i18n.svelte";
@@ -91,17 +92,15 @@
     e.preventDefault();
   }
 
-  function copy(text: string) {
-    navigator.clipboard.writeText(text).catch(showError);
-  }
 
   function openMenu(e: MouseEvent, row: TreeRow) {
     e.preventDefault();
     files.selected = row.path;
     const abs = absolutePath(row.path);
+    const at = { x: e.clientX, y: e.clientY };
     const items: MenuItem[] = [
-      { label: t("files.copyPath"), run: () => copy(abs) },
-      { label: t("files.copyRelativePath"), run: () => copy(row.path.replace(/\//g, "\\")) },
+      { label: t("files.copyPath"), run: () => copyText(abs, { anchor: at }) },
+      { label: t("files.copyRelativePath"), run: () => copyText(row.path.replace(/\//g, "\\"), { anchor: at }) },
       { label: t("files.revealInExplorer"), run: () => revealInExplorer(abs) },
     ];
     if (!row.isDir) items.push({ label: t("viewer.openExternal"), run: () => api.openExternal(abs, null, null).catch(showError) });

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { problemLocation } from "../lib/agent";
   import { agentAvailable, askAgent, contextAvailable, copyContext } from "../lib/agentActions";
+  import { copyText, type CopyAnchor } from "../lib/clipboard";
   import { explainAvailable, explainTarget } from "../lib/explain.svelte";
   import { problemText } from "../lib/explainEntries";
   import { t } from "../lib/i18n.svelte";
   import { api, type Problem, type ProblemSource, type Severity } from "../lib/ipc";
   import { groupByFile, matchesProblem, sortProblems, type ProblemGroup } from "../lib/problems";
-  import { app, problems, restoreProblemsFilter, selectProblem, setProblemsFilter, showError, toast } from "../lib/state.svelte";
+  import { app, problems, restoreProblemsFilter, selectProblem, setProblemsFilter, showError } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
 
   let expanded = $state(new Set<number>());
@@ -77,7 +78,7 @@
     // Ctrl+C copies the selected problem, unless some text is selected (then the browser copies it).
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
       if (current && !window.getSelection()?.toString()) {
-        void copyProblems([current]);
+        void copyProblems([current], list?.querySelector(`[data-id="${current.id}"]`));
         e.preventDefault();
       }
       return;
@@ -118,10 +119,6 @@
     setProblemsFilter({ hidden: [...h] });
   }
 
-  async function copy(text: string) {
-    await navigator.clipboard.writeText(text);
-    toast({ severity: "info", title: t("problems.copied"), message: text });
-  }
 
   // A problem as plain text: header line, location, assets, then the log details.
   function format(p: Problem) {
@@ -134,21 +131,16 @@
     return lines.join("\n");
   }
 
-  async function copyProblems(list: Problem[]) {
-    try {
-      await navigator.clipboard.writeText(list.map(format).join("\n\n"));
-      toast({ severity: "info", title: t("problems.copied"), message: list.length > 1 ? `${list.length}` : list[0]?.diagnostic.message ?? "" });
-    } catch (e) {
-      showError(e);
-    }
+  function copyProblems(list: Problem[], anchor?: CopyAnchor | null) {
+    return copyText(list.map(format).join("\n\n"), { anchor });
   }
 
-  async function openAsset(asset: string) {
+  async function openAsset(asset: string, anchor: CopyAnchor) {
     try {
       await api.unreal.openAsset(asset);
     } catch (e) {
       // Not reachable: fall back to copying the path (spec, Q20).
-      await copy(asset);
+      await copyText(asset, { anchor });
       showError(e);
     }
   }
@@ -161,6 +153,10 @@
     const parts = path.replace(/\\/g, "/").split("/");
     return parts.slice(0, -1).join("/");
   }
+
+  // What Clear empties: the problems of the selected source(s), whatever the
+  // severity and text filters show.
+  const clearable = $derived([...problems.values()].some((p) => f.source === "all" || p.source === f.source));
 
   function clear() {
     for (const s of f.source === "all" ? sources : [f.source]) void api.clearProblems(s);
@@ -195,10 +191,10 @@
       <Icon name="file" size={13} />{t("problems.groupByFile")}
     </button>
     <div class="spacer"></div>
-    <button class="btn ghost" disabled={sorted.length === 0} onclick={() => copyProblems(order)}>
+    <button class="btn ghost" disabled={sorted.length === 0} onclick={(e) => copyProblems(order, e.currentTarget)}>
       <Icon name="copy" size={14} />{t("problems.copyAll")}
     </button>
-    <button class="btn ghost" onclick={clear}>{t("problems.clear")}</button>
+    <button class="btn ghost" disabled={!clearable} onclick={clear}>{t("problems.clear")}</button>
   </div>
 
   {#if app.problemsFilterBefore}
@@ -265,7 +261,7 @@
             <span class="actions">
               {#if withContext}
                 <button class="btn ghost icon" tabindex="-1" title={t("agent.copyContext")} aria-label={t("agent.copyContext")}
-                  onclick={() => copyContext({ kind: "error", message: problemText(p) })}>
+                  onclick={(e) => copyContext({ kind: "error", message: problemText(p) }, e.currentTarget)}>
                   <Icon name="copy" size={14} />
                 </button>
               {/if}
@@ -289,15 +285,15 @@
           {#if expanded.has(p.id)}
             <div class="details">
               <div class="asset">
-                <button class="btn ghost" onclick={() => copyProblems([p])}><Icon name="copy" size={14} />{t("problems.copyLog")}</button>
+                <button class="btn ghost" onclick={(e) => copyProblems([p], e.currentTarget)}><Icon name="copy" size={14} />{t("problems.copyLog")}</button>
               </div>
               {#each d.assets as a (a)}
                 <div class="asset">
                   <span class="mono">{a}</span>
                   {#if isUnreal}
-                    <button class="btn" onclick={() => openAsset(a)}><Icon name="external" size={14} />{t("problems.openAsset")}</button>
+                    <button class="btn" onclick={(e) => openAsset(a, e.currentTarget)}><Icon name="external" size={14} />{t("problems.openAsset")}</button>
                   {/if}
-                  <button class="btn ghost" onclick={() => copy(a)}><Icon name="copy" size={14} />{t("problems.copyAsset")}</button>
+                  <button class="btn ghost" onclick={(e) => copyText(a, { anchor: e.currentTarget })}><Icon name="copy" size={14} />{t("problems.copyAsset")}</button>
                 </div>
               {/each}
               {#if d.location}
