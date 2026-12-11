@@ -26,6 +26,8 @@ export const SIDEBAR_VIEWS: readonly SidebarView[] = ["files", "search"];
 /** The layout as the UI uses it: every value present and valid. */
 export interface WorkspaceLayout {
   viewerSplit: number;
+  /** The bottom panel shows only its tab bar; the viewer takes the rest. */
+  bottomCollapsed: boolean;
   tab: Tab;
   hiddenLevels: Record<Pane, string[]>;
   groupProblemsByFile: boolean;
@@ -126,6 +128,8 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
   const width = l?.sidebarWidth;
   return {
     viewerSplit: split,
+    // Old state files: expanded.
+    bottomCollapsed: l?.bottomCollapsed === true,
     tab,
     hiddenLevels,
     groupProblemsByFile: l?.groupProblemsByFile === true,
@@ -153,6 +157,7 @@ export function sanitizeLayout(l: Partial<Layout> | null | undefined, tabs: read
 export function toSaved(l: WorkspaceLayout): Omit<Layout, "viewerTabs" | "activeViewerTab"> {
   return {
     viewerSplit: Math.round(l.viewerSplit * 10) / 10,
+    bottomCollapsed: l.bottomCollapsed,
     tab: l.tab,
     hiddenLevels: { ...l.hiddenLevels },
     groupProblemsByFile: l.groupProblemsByFile,

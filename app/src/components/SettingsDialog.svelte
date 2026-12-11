@@ -369,11 +369,19 @@
         {/if}
       </div>
     </div>
-    <footer><button class="btn" onclick={() => closeModal("settings")}>{t("settings.close")}</button></footer>
+    <footer>
+      <span class="version faint">{t("update.version", { version: app.version })}</span>
+      <button class="btn" onclick={() => closeModal("settings")}>{t("settings.close")}</button>
+    </footer>
   </div>
 </div>
 
 <style>
+  .version {
+    margin-right: auto;
+    align-self: center;
+    font-size: 12px;
+  }
   .settings {
     width: min(760px, calc(100vw - 32px));
     height: min(560px, 80vh);

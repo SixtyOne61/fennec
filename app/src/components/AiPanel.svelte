@@ -3,7 +3,7 @@
   // as Markdown. One answer at a time, no history.
   import { tick } from "svelte";
   import { statusLabel } from "../lib/aiInstall";
-  import { copyAnswer, customEndpoint, enableExplanations, explanation, openCitation, resumeWhenReady, stopExplanation } from "../lib/explain.svelte";
+  import { closeAiPanel, copyAnswer, customEndpoint, enableExplanations, explanation, openCitation, resumeWhenReady, stopExplanation } from "../lib/explain.svelte";
   import { explanationsReady, isBusy, isLoadingModel, offerLabel } from "../lib/explain";
   import { language, t } from "../lib/i18n.svelte";
   import { app } from "../lib/state.svelte";
@@ -58,7 +58,7 @@
     {#if busy}
       <button class="btn small" onclick={stopExplanation} title={t("explain.stop")}><Icon name="stop" size={12} />{t("explain.stop")}</button>
     {/if}
-    <button class="btn ghost small close" onclick={() => (app.layout.aiPanelOpen = false)} title={t("explain.close")} aria-label={t("explain.close")}>
+    <button class="btn ghost small close" onclick={closeAiPanel} title={t("explain.close")} aria-label={t("explain.close")}>
       <Icon name="x" size={14} />
     </button>
   </header>

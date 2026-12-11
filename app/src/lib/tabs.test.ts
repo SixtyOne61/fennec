@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab } from "./tabs";
+import { autoSwitch, tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab } from "./tabs";
 
 describe("tabOnStart", () => {
   it("switches from a console tab", () => {
@@ -63,5 +63,28 @@ describe("toggleProblemsTab", () => {
     expect(toggleProblemsTab("problems", null, unreal)).toBe("editor");
     expect(toggleProblemsTab("problems", "debug", unreal)).toBe("editor");
     expect(toggleProblemsTab("problems", "editor", ["build", "run", "problems"])).toBe("build");
+  });
+});
+
+describe("autoSwitch", () => {
+  it("opens a collapsed panel when a process start switches tab", () => {
+    const next = tabOnStart("editor", "build", 0);
+    expect(autoSwitch("editor", next, true)).toEqual({ tab: "build", collapsed: false });
+  });
+
+  it("leaves a collapsed panel collapsed when the tab does not change", () => {
+    expect(autoSwitch("build", tabOnStart("build", "build", 0), true)).toEqual({ tab: "build", collapsed: true });
+    // Problems with problems stays: no switch, no opening.
+    expect(autoSwitch("problems", tabOnStart("problems", "run", 3), true)).toEqual({ tab: "problems", collapsed: true });
+  });
+
+  it("opens it when a failed build shows Problems", () => {
+    expect(autoSwitch("build", tabOnBuildEnd("build", "build", true), true)).toEqual({ tab: "problems", collapsed: false });
+    expect(autoSwitch("build", tabOnBuildEnd("build", "build", false), true)).toEqual({ tab: "build", collapsed: true });
+  });
+
+  it("keeps an expanded panel expanded", () => {
+    expect(autoSwitch("run", "build", false)).toEqual({ tab: "build", collapsed: false });
+    expect(autoSwitch("run", null, false)).toEqual({ tab: "run", collapsed: false });
   });
 });

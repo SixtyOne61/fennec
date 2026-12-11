@@ -37,12 +37,14 @@ describe("sanitizeLayout", () => {
     expect(l.debugPanelOpen).toBe(true);
     expect(l.debugPanelWidth).toBe(DEFAULT_DEBUG_PANEL_WIDTH);
     expect(l.debugEngineFrames).toBe(true);
+    expect(l.bottomCollapsed).toBe(false);
   });
 
   it("keeps valid values", () => {
     const l = sanitizeLayout(
       {
         viewerSplit: 40,
+        bottomCollapsed: true,
         tab: "problems",
         hiddenLevels: { editor: ["v", "l"] },
         groupProblemsByFile: true,
@@ -62,6 +64,7 @@ describe("sanitizeLayout", () => {
     );
     expect(l).toEqual({
       viewerSplit: 40,
+      bottomCollapsed: true,
       tab: "problems",
       hiddenLevels: { build: ["v"], run: ["v"], editor: ["v", "l"], debug: ["v"] },
       groupProblemsByFile: true,
@@ -109,6 +112,21 @@ describe("sanitizeLayout", () => {
     expect(l.expandedFolders).toEqual(["Source"]);
     expect(sanitizeLayout({ searchMode: "fuzzy" }, dotnetTabs, "build").searchMode).toBe("text");
     expect(sanitizeLayout({ sidebarWidth: Number.NaN }, dotnetTabs, "build").sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
+  });
+});
+
+describe("bottomCollapsed", () => {
+  it("is expanded for old state files and anything that is not true", () => {
+    expect(sanitizeLayout({ viewerSplit: 40 }, dotnetTabs, "build").bottomCollapsed).toBe(false);
+    expect(sanitizeLayout({ bottomCollapsed: null }, dotnetTabs, "build").bottomCollapsed).toBe(false);
+    expect(sanitizeLayout({ bottomCollapsed: "yes" as unknown as boolean }, dotnetTabs, "build").bottomCollapsed).toBe(false);
+    expect(sanitizeLayout({ bottomCollapsed: true }, dotnetTabs, "build").bottomCollapsed).toBe(true);
+  });
+
+  it("round-trips through toSaved", () => {
+    const l = sanitizeLayout({ bottomCollapsed: true }, dotnetTabs, "build");
+    expect(toSaved(l).bottomCollapsed).toBe(true);
+    expect(sanitizeLayout(toSaved(l), dotnetTabs, "build").bottomCollapsed).toBe(true);
   });
 });
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import type { Pane } from "../lib/ipc";
-  import { app, moduleEnabled, noteTabShown, problems, type Tab } from "../lib/state.svelte";
+  import { app, moduleEnabled, noteTabShown, problems, showTab, toggleBottomPanel, type Tab } from "../lib/state.svelte";
+  import Icon from "./Icon.svelte";
   import { tabsFor } from "../lib/tabs";
   import Console from "./Console.svelte";
   import Problems from "./Problems.svelte";
@@ -23,8 +24,11 @@
   const hasDebug = $derived(consoleTabs.includes("debug"));
   const DebugHeader = $derived(hasDebug ? import("../modules/debug/DebugHeader.svelte") : null);
 
-  // Showing a tab marks its activity as seen.
+  const collapsed = $derived(app.layout.bottomCollapsed);
+
+  // Showing a tab marks its activity as seen (not while the panel is collapsed).
   $effect(() => {
+    if (collapsed) return;
     const tab = app.tab;
     if (app.activity[tab]) app.activity[tab] = false;
     noteTabShown(tab);
@@ -37,13 +41,14 @@
     (tab === "debug" && app.debugPhase !== "none");
 </script>
 
-<section class="panel">
+<section class="panel" class:collapsed>
   <div class="tabs" role="tablist">
     {#each tabs as tab (tab)}
-      <button role="tab" class="tab" aria-selected={app.tab === tab} onclick={() => (app.tab = tab)}>
+      <!-- A click on a tab of a collapsed panel opens it. -->
+      <button role="tab" class="tab" aria-selected={app.tab === tab && !collapsed} onclick={() => showTab(tab)}>
         {#if running(tab)}<span class="live" aria-hidden="true"></span>{/if}
         {t(`pane.${tab}`)}
-        {#if app.activity[tab] && app.tab !== tab}<span class="activity" title={t("pane.newActivity")}></span>{/if}
+        {#if app.activity[tab] && (app.tab !== tab || collapsed)}<span class="activity" title={t("pane.newActivity")}></span>{/if}
         {#if tab === "problems"}
           {#if counts.crash}<span class="badge crash">{counts.crash}</span>{/if}
           {#if counts.error}<span class="badge error">{counts.error}</span>{/if}
@@ -51,12 +56,22 @@
         {/if}
       </button>
     {/each}
+    <span class="spacer"></span>
+    <button
+      class="btn ghost icon collapse"
+      onclick={toggleBottomPanel}
+      title={t(collapsed ? "pane.expand" : "pane.collapse") + (app.keybindings.toggle_bottom_panel ? ` (${app.keybindings.toggle_bottom_panel})` : "")}
+      aria-label={t(collapsed ? "pane.expand" : "pane.collapse")}
+      aria-expanded={!collapsed}
+    >
+      <Icon name={collapsed ? "up" : "down"} size={14} />
+    </button>
   </div>
-  <div class="content">
-    {#if app.tab === "problems"}
-      <Problems />
-    {/if}
-    <!-- Consoles stay mounted: filters, search and scroll survive tab switches. -->
+  <div class="content" aria-hidden={collapsed}>
+    <!-- Problems and the consoles stay mounted: unfolded rows, filters, search and scroll survive tab switches. -->
+    <div class="pane" class:hidden={app.tab !== "problems"} role="tabpanel" aria-hidden={app.tab !== "problems"}>
+      <Problems active={app.tab === "problems" && !collapsed} />
+    </div>
     {#each consoleTabs as pane (pane)}
       <div class="pane" class:hidden={app.tab !== pane} role="tabpanel" aria-hidden={app.tab !== pane}>
         {#if pane === "debug" && DebugHeader}
@@ -78,6 +93,21 @@
     grid-template-rows: auto 1fr;
     min-height: 0;
     background: var(--bg-sunken);
+  }
+  /* Collapsed: the tab bar only. The content keeps its scroll (visibility, height 0). */
+  .panel.collapsed {
+    grid-template-rows: auto 0;
+    align-self: end;
+  }
+  .panel.collapsed .content {
+    visibility: hidden;
+    overflow: hidden;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .collapse {
+    align-self: center;
   }
   .tabs {
     display: flex;

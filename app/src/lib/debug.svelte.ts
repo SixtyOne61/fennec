@@ -36,7 +36,7 @@ import {
 } from "./debugState";
 import { pathKey } from "./viewerTabs";
 import type { DebugStepKind, DebugVariable, DebugVariables } from "./ipc";
-import { app, currentProjectGeneration, onDebugEvent, problems, revealLine, showError, toast, viewerCursor } from "./state.svelte";
+import { app, currentProjectGeneration, onDebugEvent, problems, revealLine, showError, switchTabAuto, toast, viewerCursor } from "./state.svelte";
 
 export const debug = $state({ view: EMPTY_DEBUG as DebugView });
 
@@ -128,7 +128,7 @@ function showStop() {
   if (!stop) return;
   const show = stopShow(stop, app.tab, problems.size, !stoppedThisSession);
   stoppedThisSession = true;
-  if (show.tab) app.tab = show.tab;
+  if (show.tab) switchTabAuto(show.tab);
   else app.activity.debug = true;
   if (show.openPanel) app.layout.debugPanelOpen = true;
   if (stop.location) revealLine(stop.location.path, stop.location.line);

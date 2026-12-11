@@ -9,6 +9,8 @@ export const update = $state({
   state: "idle" as "idle" | "checking" | "downloading",
   /** Download progress, `null` while the size is unknown. */
   percent: null as number | null,
+  /** The version a check found and the user left for later: the status bar offers it. */
+  available: null as string | null,
 });
 
 export function updateLabel(): string {
@@ -16,7 +18,13 @@ export function updateLabel(): string {
   if (update.state === "downloading") {
     return update.percent != null ? t("update.downloadingPercent", { percent: update.percent }) : t("update.downloading");
   }
+  if (update.available) return t("update.availableShort", { version: update.available });
   return t("update.check");
+}
+
+/** The status bar shows the update item only while it has something to say. */
+export function updateShown(): boolean {
+  return update.state !== "idle" || update.available != null;
 }
 
 export async function checkForUpdates() {
@@ -26,9 +34,11 @@ export async function checkForUpdates() {
     const { check } = await import("@tauri-apps/plugin-updater");
     const found = await check();
     if (!found) {
+      update.available = null;
       await message(t("update.upToDate", { version: app.version }), { title: t("update.title") });
       return;
     }
+    update.available = found.version;
     const notes = found.body?.trim() ? `\n\n${found.body.trim()}` : "";
     const ok = await ask(t("update.available", { version: found.version, current: found.currentVersion, notes }), {
       title: t("update.availableTitle"),

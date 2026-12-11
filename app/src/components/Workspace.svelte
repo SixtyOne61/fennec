@@ -6,7 +6,6 @@
     DEFAULT_AI_PANEL_WIDTH,
     DEFAULT_DEBUG_PANEL_WIDTH,
     DEFAULT_SIDEBAR_WIDTH,
-    DEFAULT_SPLIT,
     DIVIDER_WIDTH,
     type SideColumn,
     type SideWidths,
@@ -17,7 +16,7 @@
     dragMaxWidth,
     sideColumnWidths,
   } from "../lib/layout";
-  import { app, moduleEnabled, persistLayout, projectRoot } from "../lib/state.svelte";
+  import { app, moduleEnabled, persistLayout, projectRoot, toggleBottomPanel } from "../lib/state.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import Icon from "./Icon.svelte";
   import StatusBar from "./StatusBar.svelte";
@@ -86,9 +85,12 @@
   // One divider dragged at a time: the viewer split or a side column.
   type Drag = "split" | SideColumn;
   let dragging: Drag | null = null;
+  /** Where the split drag started: a double-click's jitter is not a drag. */
+  let dragStartY = 0;
 
   function startDrag(which: Drag, e: PointerEvent) {
     dragging = which;
+    dragStartY = e.clientY;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   /** Also on `pointercancel` and `lostpointercapture`: an Alt+Tab mid-drag must not leave it stuck. */
@@ -99,6 +101,9 @@
     if (!dragging) return;
     const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
     if (dragging === "split") {
+      // Dragging the divider of a collapsed panel opens it at the new split.
+      if (Math.abs(e.clientY - dragStartY) < 4) return;
+      app.layout.bottomCollapsed = false;
       app.layout.viewerSplit = clampSplit(((e.clientY - box.top) / box.height) * 100);
       return;
     }
@@ -114,10 +119,15 @@
       app.layout.debugPanelWidth = clampDebugPanelWidth(Math.min(box.right - e.clientX, max));
     }
   }
-  /** Double-click on a divider: back to the default width (or split). */
-  function resetDivider(which: Drag) {
-    if (which === "split") app.layout.viewerSplit = DEFAULT_SPLIT;
-    else if (which === "sidebar") app.layout.sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
+  // A collapsed bottom panel keeps its tab bar; the viewer takes the rest.
+  const collapsed = $derived(app.layout.bottomCollapsed && !app.plainRoot);
+  const mainRows = $derived(
+    hasViewer ? (collapsed ? "minmax(0, 1fr) 5px auto" : `${app.layout.viewerSplit}% 5px 1fr`) : "1fr",
+  );
+
+  /** Double-click on a side divider: back to the default width. The split's collapses the bottom panel. */
+  function resetDivider(which: SideColumn) {
+    if (which === "sidebar") app.layout.sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
     else if (which === "ai") app.layout.aiPanelWidth = DEFAULT_AI_PANEL_WIDTH;
     else app.layout.debugPanelWidth = DEFAULT_DEBUG_PANEL_WIDTH;
   }
@@ -144,7 +154,7 @@
         ondblclick={() => resetDivider("sidebar")}
       ></div>
     {/if}
-    <div class="main" style:grid-template-rows={hasViewer ? `${app.layout.viewerSplit}% 5px 1fr` : "1fr"}>
+    <div class="main" style:grid-template-rows={mainRows}>
       {#if hasViewer && FileViewer}
         {#await FileViewer then m}
           <m.default />
@@ -158,7 +168,8 @@
           onpointerup={endDrag}
           onpointercancel={endDrag}
           onlostpointercapture={endDrag}
-          ondblclick={() => resetDivider("split")}
+          ondblclick={toggleBottomPanel}
+          title={t("pane.dividerHint")}
         ></div>
       {/if}
       {#if app.plainRoot}

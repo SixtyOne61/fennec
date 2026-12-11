@@ -2,7 +2,7 @@
 // events. Loaded with import() only once the module's explanations are on.
 import { listen } from "@tauri-apps/api/event";
 import { copyText, type CopyAnchor } from "./clipboard";
-import { IDLE, answerMarkdown, apply, begin, citationPath, failed, offer, stopping, waitingModel, type ExplainState } from "./explain";
+import { IDLE, answerMarkdown, apply, begin, citationPath, failed, isBusy, offer, stopping, waitingModel, type ExplainState } from "./explain";
 import { problemText, viewerTargets } from "./explainEntries";
 import { language } from "./i18n.svelte";
 import { api, type ExplainEvent, type ExplainTarget } from "./ipc";
@@ -161,6 +161,21 @@ export function copyAnswer(anchor?: CopyAnchor | null): void {
 export function stopExplanation(): void {
   explanation.s = stopping(explanation.s);
   void api.ai.explainCancel().catch(() => {});
+}
+
+/**
+ * The panel's close button and "Show / hide the AI panel": closing stops an
+ * answer being generated (it would go on unseen otherwise); what was written
+ * stays, shown again when the panel opens.
+ */
+export function toggleAiPanel(): void {
+  if (app.layout.aiPanelOpen) closeAiPanel();
+  else app.layout.aiPanelOpen = true;
+}
+
+export function closeAiPanel(): void {
+  if (isBusy(explanation.s)) stopExplanation();
+  app.layout.aiPanelOpen = false;
 }
 
 /** Nothing is kept: a project closed, or another one opened. */

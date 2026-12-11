@@ -11,6 +11,11 @@ export type Layout = {
  */
 viewerSplit: number | null, 
 /**
+ * Bottom panel collapsed to its tab bar; `None` (old state files) means
+ * expanded.
+ */
+bottomCollapsed: boolean | null, 
+/**
  * Active bottom tab (`editor`, `build`, `run`, `problems`).
  */
 tab: string | null, 

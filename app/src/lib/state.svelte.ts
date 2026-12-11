@@ -5,7 +5,7 @@ import { LineBuffer } from "./console";
 import { errorMessage, t } from "./i18n.svelte";
 import type { SearchMode } from "./semanticView";
 import { DEFAULT_AI_PANEL_WIDTH, DEFAULT_DEBUG_PANEL_WIDTH, DEFAULT_HIDDEN_LEVELS, DEFAULT_SIDEBAR_WIDTH, DEFAULT_SPLIT, sanitizeLayout, toSaved, type SidebarView } from "./layout";
-import { defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab, type Tab } from "./tabs";
+import { autoSwitch, defaultTab, tabOnBuildEnd, tabOnStart, tabsFor, toggleProblemsTab, type Tab } from "./tabs";
 import { addToHistory, admitToast, ToastTimers, type ToastHold } from "./toasts";
 import { EMPTY_HISTORY, back, current, forward, push, type Location, type NavHistory } from "./navHistory";
 import {
@@ -96,11 +96,11 @@ export const app = $state({
   version: "",
   platform: "",
   settings: null as Settings | null,
+  keybindings: {} as Record<string, string>,
   /** The shipped keybindings (Settings' "Reset"). */
   defaultKeybindings: {} as Record<string, string>,
   /** Commands last run from the palette or a shortcut, most recent first (this window, not saved). */
   recentCommands: [] as string[],
-  keybindings: {} as Record<string, string>,
   modules: [] as ModuleView[],
   recent: [] as RecentProject[],
   contextMenu: false,
@@ -139,6 +139,8 @@ export const app = $state({
   /** Layout remembered per project (with `tab`), see `persistLayout`. */
   layout: {
     viewerSplit: DEFAULT_SPLIT,
+    /** The bottom panel shows only its tab bar (Ctrl+J, double-click on the divider). */
+    bottomCollapsed: false,
     hiddenLevels: {
       build: [...DEFAULT_HIDDEN_LEVELS],
       run: [...DEFAULT_HIDDEN_LEVELS],
@@ -276,10 +278,35 @@ export function noteTabShown(tab: Tab) {
   if (tab !== "problems") lastConsoleTab = tab;
 }
 
-/** "Toggle problems" (Ctrl+Shift+M): shows Problems, or goes back to the tab shown before it. */
+/**
+ * "Toggle problems" (Ctrl+Shift+M): shows Problems, or goes back to the tab
+ * shown before it. A collapsed panel opens on Problems.
+ */
 export function toggleProblems() {
+  if (app.layout.bottomCollapsed) return showTab("problems");
   noteTabShown(app.tab);
-  app.tab = toggleProblemsTab(app.tab, lastConsoleTab, tabsFor(app.project?.info.provider, moduleEnabled("debug")));
+  showTab(toggleProblemsTab(app.tab, lastConsoleTab, tabsFor(app.project?.info.provider, moduleEnabled("debug"))));
+}
+
+/** The user asked for `tab` (a click on it, a counter, a reveal): shown, the panel opened. */
+export function showTab(tab: Tab) {
+  app.tab = tab;
+  app.layout.bottomCollapsed = false;
+}
+
+/**
+ * An automatic switch to `next` (`null`: stay): a collapsed bottom panel
+ * opens again only when the tab changes.
+ */
+export function switchTabAuto(next: Tab | null) {
+  const r = autoSwitch(app.tab, next, app.layout.bottomCollapsed);
+  app.tab = r.tab;
+  app.layout.bottomCollapsed = r.collapsed;
+}
+
+/** Ctrl+J, a double-click on the divider: collapses the bottom panel to its tab bar, or opens it. */
+export function toggleBottomPanel() {
+  app.layout.bottomCollapsed = !app.layout.bottomCollapsed;
 }
 
 function onProcess(e: Extract<UiEvent, { type: "process" }>) {
@@ -290,13 +317,12 @@ function onProcess(e: Extract<UiEvent, { type: "process" }>) {
     const editorRun = e.pane === "run" && app.project?.info.provider === "unreal" && app.runMode === "editor";
     const target: Tab = editorRun ? "editor" : e.pane;
     const next = tabOnStart(app.tab, target, problems.size);
-    if (next) app.tab = next;
+    if (next) switchTabAuto(next);
     else app.activity[target] = true;
     if (e.pane === "build") tabAtBuildStart = app.tab;
   } else if (e.pane === "build" && tabAtBuildStart) {
     const failed = !e.killed && e.code !== null && e.code !== 0;
-    const next = tabOnBuildEnd(app.tab, tabAtBuildStart, failed);
-    if (next) app.tab = next;
+    switchTabAuto(tabOnBuildEnd(app.tab, tabAtBuildStart, failed));
     tabAtBuildStart = null;
   }
 }
@@ -459,7 +485,7 @@ export function stepSelectedProblem(dir: 1 | -1) {
   if (!p) return;
   selectProblem(p);
   // Without a location there is nothing to show in the viewer: show the row.
-  if (!p.diagnostic.location) app.tab = "problems";
+  if (!p.diagnostic.location) showTab("problems");
 }
 
 /**
@@ -475,7 +501,7 @@ export function revealProblem(id: number) {
     app.problemsFilterBefore ??= $state.snapshot(app.problemsFilter);
     app.problemsFilter = wider;
   }
-  app.tab = "problems";
+  showTab("problems");
   app.reveal = { id, nonce: app.reveal.nonce + 1 };
 }
 
@@ -488,7 +514,7 @@ export function setProblemsFilter(f: Partial<StoredProblemFilter>) {
 /** Status bar counters: Problems on one severity, every source, the text filter kept. */
 export function showProblemsOf(severity: Severity) {
   setProblemsFilter(filterForCounter(app.problemsFilter, severity));
-  app.tab = "problems";
+  showTab("problems");
 }
 
 /** Puts back the filter a reveal widened. */
@@ -592,7 +618,7 @@ function onDebugState(e: Extract<UiEvent, { type: "debugState" }>) {
   app.debugAttached = e.phase !== "none" && e.attached;
   if (was === "none" && e.phase === "starting") {
     const next = tabOnStart(app.tab, "debug", problems.size);
-    if (next) app.tab = next;
+    if (next) switchTabAuto(next);
     else app.activity.debug = true;
   }
 }

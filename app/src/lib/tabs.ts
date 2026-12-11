@@ -51,3 +51,13 @@ export function toggleProblemsTab(current: Tab, previous: Tab | null, available:
   if (previous && previous !== "problems" && available.includes(previous)) return previous;
   return available.find((t) => t !== "problems") ?? "problems";
 }
+
+/**
+ * The bottom panel after an automatic tab switch to `next` (`tabOnStart`,
+ * `tabOnBuildEnd`, a debug stop; `null`: stay). A collapsed panel opens
+ * again only when the tab actually changes.
+ */
+export function autoSwitch(current: Tab, next: Tab | null, collapsed: boolean): { tab: Tab; collapsed: boolean } {
+  if (!next || next === current) return { tab: current, collapsed };
+  return { tab: next, collapsed: false };
+}

@@ -220,6 +220,10 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("debug_step_out", "Shift+F11"),
         // Shows or hides the Debug side panel during a session.
         ("debug_panel", ""),
+        // Collapses the bottom panel to its tab bar, or opens it again.
+        ("toggle_bottom_panel", "Ctrl+J"),
+        // Shows or hides the AI side panel (module `ai`, its explanations).
+        ("toggle_ai_panel", ""),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))
@@ -309,6 +313,9 @@ pub struct ProjectState {
 pub struct Layout {
     /// Height of the file viewer, in % of the main area.
     pub viewer_split: Option<f32>,
+    /// Bottom panel collapsed to its tab bar; `None` (old state files) means
+    /// expanded.
+    pub bottom_collapsed: Option<bool>,
     /// Active bottom tab (`editor`, `build`, `run`, `problems`).
     pub tab: Option<String>,
     /// Hidden console levels per pane (`v`, `l`, `d`, `w`, `e`).
@@ -707,6 +714,7 @@ mod tests {
         let st = ProjectState {
             layout: Layout {
                 viewer_split: Some(40.0),
+                bottom_collapsed: Some(true),
                 tab: Some("problems".into()),
                 hidden_levels: BTreeMap::from([("editor".into(), vec!["v".into(), "l".into()])]),
                 group_problems_by_file: true,
@@ -721,6 +729,7 @@ mod tests {
         let old: ProjectState =
             serde_json::from_str(r#"{"muted_categories":["LogStreaming"]}"#).unwrap();
         assert_eq!(old.layout, Layout::default());
+        assert_eq!(old.layout.bottom_collapsed, None);
         assert_eq!(old.muted_categories, vec!["LogStreaming"]);
     }
 

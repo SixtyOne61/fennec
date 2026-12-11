@@ -146,6 +146,7 @@ const ACTION_MODULES: Record<string, string> = {
   explain_file: "ai",
   explain_error: "ai",
   ask_project: "ai",
+  toggle_ai_panel: "ai",
 };
 
 /** The module the action `id` belongs to, if any. */

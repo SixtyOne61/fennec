@@ -8,7 +8,11 @@
   import { api, type Problem, type ProblemSource, type Severity } from "../lib/ipc";
   import { groupByFile, matchesProblem, sortProblems, type ProblemGroup } from "../lib/problems";
   import { app, problems, restoreProblemsFilter, selectProblem, setProblemsFilter, showError } from "../lib/state.svelte";
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
+
+  /** The Problems tab is shown. It stays mounted while hidden (rows unfolded, scroll), its list frozen. */
+  let { active = true }: { active?: boolean } = $props();
 
   let expanded = $state(new Set<number>());
   let list: HTMLDivElement | undefined = $state();
@@ -18,7 +22,14 @@
   const f = $derived(app.problemsFilter);
   const hidden = $derived(new Set(f.hidden));
   const grouped = $derived(app.layout.groupProblemsByFile);
-  const sorted = $derived(sortProblems([...problems.values()].filter((p) => matchesProblem(p, { source: f.source, hidden, text: f.text }))));
+  // While hidden, the list does no work per problem event: the map in
+  // `state` is the only thing kept up to date; it is read again when shown.
+  let lastAll: Problem[] = [];
+  const all = $derived.by(() => {
+    if (!active) return untrack(() => lastAll);
+    return (lastAll = [...problems.values()]);
+  });
+  const sorted = $derived(sortProblems(all.filter((p) => matchesProblem(p, { source: f.source, hidden, text: f.text }))));
   const groups = $derived<ProblemGroup[]>(grouped ? groupByFile(sorted) : [{ file: null, problems: sorted }]);
   // The order of the rows on screen, for the arrow keys.
   const order = $derived(groups.flatMap((g) => g.problems));
@@ -42,10 +53,10 @@
     queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "center" }));
   });
 
-  // Keep the selected row (moved by the keys or F8) in view.
+  // Keep the selected row (moved by the keys or F8) in view, once shown.
   $effect(() => {
     const id = app.selectedProblem;
-    if (id == null) return;
+    if (id == null || !active) return;
     queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
@@ -156,7 +167,7 @@
 
   // What Clear empties: the problems of the selected source(s), whatever the
   // severity and text filters show.
-  const clearable = $derived([...problems.values()].some((p) => f.source === "all" || p.source === f.source));
+  const clearable = $derived(all.some((p) => f.source === "all" || p.source === f.source));
 
   function clear() {
     for (const s of f.source === "all" ? sources : [f.source]) void api.clearProblems(s);
@@ -217,7 +228,7 @@
   >
     {#if sorted.length === 0}
       <p class="empty faint">
-        {#if problems.size > 0}
+        {#if all.length > 0}
           {t("problems.noMatch")}
         {:else if app.keybindings.build}
           {t("problems.emptyHint", { key: app.keybindings.build })}

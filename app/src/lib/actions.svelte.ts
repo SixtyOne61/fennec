@@ -10,6 +10,8 @@ import {
   explainActiveFile,
   explainSelectedProblem,
   explainSymbolAtCursor,
+  explanationsOn,
+  toggleAiPanel,
 } from "./explain.svelte";
 import { checkForUpdates } from "./update.svelte";
 import { RULES, type ActionState } from "./enabled";
@@ -35,6 +37,7 @@ import {
   showError,
   stepSelectedProblem,
   toast,
+  toggleBottomPanel,
   toggleProblems,
   toggleViewerPin,
   openModal,
@@ -378,6 +381,8 @@ function registry(): Command[] {
     { id: "close_project", label: t("action.close_project"), run: requestCloseProject, enabled: hasFolder, why: "reason.noFolder" },
     { id: "new_window", label: t("action.new_window"), run: () => api.openInNewWindow("") },
     { id: "toggle_problems", label: t("action.toggle_problems"), run: toggleProblems },
+    { id: "toggle_bottom_panel", label: t("action.toggle_bottom_panel"), run: toggleBottomPanel, enabled: () => !!app.project, why: "reason.noProject" },
+    { id: "toggle_ai_panel", label: t("action.toggle_ai_panel"), run: toggleAiPanel, enabled: explanationsOn, why: "reason.noExplanations" },
     { id: "next_problem", label: t("action.next_problem"), run: () => stepSelectedProblem(1), enabled: hasProject, why: "reason.noProject" },
     { id: "previous_problem", label: t("action.previous_problem"), run: () => stepSelectedProblem(-1), enabled: hasProject, why: "reason.noProject" },
     { id: "close_tab", label: t("action.close_tab"), run: () => closeViewerTab(), enabled: hasTab, why: "reason.noFile" },

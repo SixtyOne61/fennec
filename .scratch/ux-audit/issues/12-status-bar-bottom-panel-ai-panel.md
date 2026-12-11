@@ -1,6 +1,6 @@
 # Status bar priorities, collapsible bottom panel, AI panel command, Problems kept mounted
 
-Status: ready-for-agent
+Status: done
 Type: task
 Blocked by: 02, 05
 
@@ -26,3 +26,16 @@ Audit section B, Layout and Status bar (`.scratch/audit/audit-ux-2026-12-11.md`)
 
 - Ticket 05 rewrites the `Workspace.svelte` grid; build on it.
 - Check by hand afterwards: 1280 px Unreal project with everything on: the bell stays visible; Ctrl+J; open an explanation, close the panel mid-answer, reopen it from the palette.
+
+## Answer
+
+- **Status bar** (`components/StatusBar.svelte`, pure rule in `lib/statusBar.ts` `statusModes`): collapsible items, lowest priority first: update, engine index, project index, semantic, AI (runtime and download, one item), editor (state and connection, one item). When the bar overflows, every item collapses to its icon first (lowest first: its text goes to the tooltip), then they hide (lowest first). Never touched: build / run / debug state, crash segment, counters, bell. Widths come from one `ResizeObserver` (the bar through `bind:clientWidth`, the state, the fixed right group and each item in its current mode); a full width is kept once its item collapsed, to know when it fits again (an item never measured shows in full once, then gives way). No polling.
+- **Update item**: shown only while a check runs / downloads or after a check found an update the user left for later (`update.available`, "Update x.y.z", a click asks again). "Check for updates" stays in the palette (`check_updates`). The version left the bar: tooltip of the update item ("Fennec vX") and the Settings footer.
+- **Collapsible bottom panel**: `toggle_bottom_panel` (default `Ctrl+J`, free in `default_keybindings` and in the frontend), a chevron button at the right of the tab bar, and a double-click on the horizontal divider (it used to reset the split; the split keeps its value). Collapsed: the tab bar only, at the bottom; the viewer takes the rest; a click on a tab opens it; dragging the divider (beyond 4 px, so a double-click's jitter does not count) opens it at the new split. The content stays laid out (`visibility`, height 0) so scroll positions survive; the consoles count lines as "new" while collapsed. Saved per project: `Layout.bottom_collapsed: Option<bool>` (`None` = expanded for old state files), ts-rs binding regenerated, `sanitizeLayout` / `toSaved`.
+- **Tab rules**: `autoSwitch` (`lib/tabs.ts`) wraps the automatic switches (`tabOnStart` on a process or debug session start, `tabOnBuildEnd` failed build → Problems, debug stop `stopShow`): a collapsed panel opens only when the tab actually changes. User requests (tab click, status counters, reveal from a toast or console, F8 without location, Ctrl+Shift+M) open it (`showTab`); Ctrl+Shift+M on a collapsed panel opens it on Problems.
+- **AI panel**: `toggle_ai_panel` in the palette (no default key, listed under the `ai` module in Settings), enabled while the module and its Explanations option are on (`reason.noExplanations` otherwise). Closing it did **not** stop a generation before: the explanation state lives in `explain.svelte.ts`, so the answer kept streaming unseen. Now the close button and the command go through `closeAiPanel`, which calls `stopExplanation` while `isBusy`; the text written so far stays and shows when the panel reopens.
+- **Problems kept mounted** like the consoles (hidden with `visibility`): unfolded rows and scroll survive tab switches. While hidden (or the panel collapsed), its list is frozen (`active` prop: the derived list returns its last value without reading the map), so a problem event costs nothing beyond the existing reactive map and the tab badges; the "keep selected row in view" effect waits until it is shown.
+- Tests: `lib/statusBar.test.ts` (collapse / hide order), `lib/layout.test.ts` (`bottomCollapsed` sanitizing, round-trip), `lib/tabs.test.ts` (`autoSwitch` with a collapsed panel), Rust `layout_roundtrip_and_old_state_files_still_load` with the new field. Locales en / fr.
+- `npm test`, `npm run check`, `npm run build`, `cargo test -p fennec-settings -p fennec-app`, `cargo clippy` pass.
+
+**To check by hand**: 1280 px Unreal project with editor, index, engine index, semantic and AI runtime on: the bell stays visible, items turn into icons from the update / engine index side first, tooltips give their text; widening the window brings them back. Ctrl+J and a double-click on the divider collapse / expand; a click on a tab of a collapsed panel opens it; start a build with the panel collapsed on Build: it stays collapsed; fail a build: it opens on Problems; restart: the collapsed state is restored. Unfold a problem, go to a console and back: still unfolded, same scroll. Open an explanation, close the panel mid-answer: it stops; reopen from the palette ("Show / hide the AI panel"): the partial answer shows as stopped. Settings footer shows the version.

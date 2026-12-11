@@ -60,7 +60,7 @@
   // Computed when the pane is seen again, not while it is shown.
   const marker = new NewMarker();
   let markerLine = $state.raw<Line | null>(null);
-  const shown = $derived(app.tab === pane && app.focused);
+  const shown = $derived(app.tab === pane && app.focused && !app.layout.bottomCollapsed);
   let wasShown = untrack(() => shown);
   $effect(() => {
     const now = shown;
