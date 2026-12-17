@@ -47,6 +47,22 @@ impl Sessions {
         }
     }
 
+    /// Closes the window's project: its session ends and an empty one takes
+    /// its place on the same event channel. The window subscribes once, at
+    /// startup: without it the next project's events would reach no one.
+    pub fn replace(&self, label: &str, core: &Arc<AppCore>) {
+        let channel = self
+            .0
+            .lock()
+            .expect("sessions")
+            .get(label)
+            .and_then(|s| s.bus.channel());
+        self.remove(label);
+        if let Some(channel) = channel {
+            self.get(label, core).bus.subscribe(channel);
+        }
+    }
+
     pub fn all(&self) -> Vec<Arc<Session>> {
         self.0.lock().expect("sessions").values().cloned().collect()
     }

@@ -161,8 +161,7 @@ pub fn open_in_new_window(app: AppHandle, path: PathBuf) -> Result<(), String> {
 
 #[tauri::command]
 pub fn close_project(window: WebviewWindow, core: Core, sessions: State<Sessions>) {
-    session(&window, &core, &sessions).shutdown();
-    sessions.remove(window.label());
+    sessions.replace(window.label(), &core);
     let _ = window.set_title("Fennec");
 }
 

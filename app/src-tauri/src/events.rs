@@ -236,6 +236,12 @@ impl EventBus {
         *self.channel.lock().expect("channel") = Some(channel);
     }
 
+    /// The window's channel, once subscribed: what a session that replaces
+    /// this one takes over (the window subscribes only once, at startup).
+    pub fn channel(&self) -> Option<Channel<Vec<UiEvent>>> {
+        self.channel.lock().expect("channel").clone()
+    }
+
     pub fn send(&self, e: UiEvent) {
         self.output.observe(&e);
         let _ = self.tx.send(e);
@@ -406,6 +412,21 @@ mod tests {
             })
         });
         (log, handle)
+    }
+
+    #[test]
+    fn a_new_bus_given_the_old_channel_reaches_the_window() {
+        // A closed project's session goes, the window's channel stays.
+        let (tx, rx) = mpsc::channel();
+        let old = EventBus::new();
+        old.subscribe(Channel::new(move |_| {
+            let _ = tx.send(());
+            Ok(())
+        }));
+        let new = EventBus::new();
+        new.subscribe(old.channel().expect("subscribed"));
+        new.send(notice("n"));
+        assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
     }
 
     #[test]
