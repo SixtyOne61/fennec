@@ -16,7 +16,8 @@
 //!   `cmd /c start`): Rust's `Command` quotes each argument for the C
 //!   runtime and, for a `.cmd`/`.bat` program, escapes it for `cmd.exe`
 //!   (`%`, `^`, `&`, quotes...) or refuses it (a newline). It does not
-//!   escape `%` in the batch file's own path, so such a path is refused.
+//!   escape `%` in the batch file's own path, and refuses `^` there since
+//!   Rust 1.101, so such a path is refused.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -40,8 +41,8 @@ pub enum TerminalError {
     #[error("`{0}` was not found (Fennec starts .exe, .com, .cmd and .bat programs on the PATH)")]
     NotFound(String),
     /// `cmd.exe` expands `%...%` in the path of the batch file it runs, and
-    /// nothing can escape it there.
-    #[error("cannot start `{0}`: a .cmd or .bat path with % in it is not safe to run")]
+    /// nothing can escape it there; Rust's `Command` refuses `^` too.
+    #[error("cannot start `{0}`: a .cmd or .bat path with % or ^ in it is not safe to run")]
     UnsafeBatchPath(String),
     #[error("cannot start `{program}`: {error}")]
     Spawn {
@@ -145,7 +146,7 @@ fn is_batch(p: &Path) -> bool {
 /// How to open `program` (resolved) with `args` at `root`: through Windows
 /// Terminal (`wt`, its path, when installed) when nothing can be read
 /// differently on the way (see the module doc), else in a new console. A
-/// batch file whose path holds `%` is refused.
+/// batch file whose path holds `%` or `^` is refused.
 pub fn plan(
     program: &Path,
     args: &[String],
@@ -153,7 +154,7 @@ pub fn plan(
     wt: Option<&Path>,
 ) -> Result<TerminalLaunch, TerminalError> {
     let program_text = program.to_string_lossy();
-    if is_batch(program) && program_text.contains('%') {
+    if is_batch(program) && program_text.contains(['%', '^']) {
         return Err(TerminalError::UnsafeBatchPath(program_text.into_owned()));
     }
     let root_text = root.to_string_lossy();

@@ -181,12 +181,13 @@ fn an_empty_or_unknown_command_is_refused_before_anything_starts() {
 }
 
 #[test]
-fn a_batch_path_with_a_percent_sign_is_refused() {
-    let batch = Path::new(r"C:\Users\100%\npm\claude.cmd");
-    assert!(matches!(
-        plan(batch, &[], Path::new(r"D:\Game"), None),
-        Err(TerminalError::UnsafeBatchPath(_))
-    ));
+fn a_batch_path_with_a_percent_sign_or_a_caret_is_refused() {
+    for batch in [r"C:\Users\100%\npm\claude.cmd", r"C:\x ^y\claude.cmd"] {
+        assert!(matches!(
+            plan(Path::new(batch), &[], Path::new(r"D:\Game"), None),
+            Err(TerminalError::UnsafeBatchPath(_))
+        ));
+    }
     // Arguments and the root may hold `%`: they are escaped, or not on the
     // command line at all.
     let exe = Path::new(r"C:\Users\100%\agent.exe");
@@ -205,7 +206,7 @@ fn hostile_paths_and_arguments_do_not_reach_a_shell() {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let t = tempfile::tempdir().unwrap();
-    let bin = t.path().join("x & y ^z (1) ;'!");
+    let bin = t.path().join("x & y (1) ;'!");
     let root = t.path().join("R&D %PATH% ^z (1) ;'!");
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&root).unwrap();
