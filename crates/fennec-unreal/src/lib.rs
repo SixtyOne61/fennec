@@ -9,6 +9,7 @@ pub mod log_tail;
 pub mod modules;
 pub mod project;
 pub mod remote;
+pub mod source_access;
 mod window;
 
 pub use project::{LaunchOptions, UnrealProject, UnrealProvider};

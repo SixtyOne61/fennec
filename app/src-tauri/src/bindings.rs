@@ -45,6 +45,8 @@ fn export_all(dir: &Path) {
         fennec_settings::Settings,
         fennec_settings::RecentProject,
         fennec_unreal::clean::CleanTarget,
+        fennec_unreal::source_access::Status,
+        crate::cli::Goto,
         // Files, search and the index.
         crate::commands::FileContent,
         crate::commands::TreeEntry,

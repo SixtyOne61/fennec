@@ -53,7 +53,6 @@ pub struct Bootstrap {
     modules: Vec<ModuleView>,
     recent: Vec<RecentProject>,
     pending_path: Option<PathBuf>,
-    pending_goto: Option<crate::cli::Goto>,
     context_menu: bool,
 }
 
@@ -73,13 +72,20 @@ pub fn bootstrap(window: WebviewWindow, core: Core) -> Bootstrap {
             .lock()
             .expect("pending")
             .remove(window.label()),
-        pending_goto: core
-            .pending_goto
-            .lock()
-            .expect("pending")
-            .remove(window.label()),
         context_menu: crate::context_menu::is_registered(),
     }
+}
+
+/// The files the command line asked this window to show. Called once its
+/// project is open, then on each `open-at` event.
+#[tauri::command]
+pub fn take_gotos(window: WebviewWindow, core: Core) -> Vec<crate::cli::Goto> {
+    core.opening.lock().expect("opening").remove(window.label());
+    core.pending_goto
+        .lock()
+        .expect("pending")
+        .remove(window.label())
+        .unwrap_or_default()
 }
 
 #[tauri::command]

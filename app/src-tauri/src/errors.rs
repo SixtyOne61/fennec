@@ -22,6 +22,10 @@ pub const BREAKPOINTS_UNREAL_ONLY: &str = "error.breakpointsUnrealOnly";
 pub const BREAKPOINT_FILE: &str = "error.breakpointFile";
 pub const DISCOVERY_UNAVAILABLE: &str = "error.discoveryUnavailable";
 pub const CLEAN_BUSY: &str = "error.cleanBusy";
+/// The Unreal plugin is replaced and the editor settings written only while
+/// no editor runs.
+pub const CLOSE_EDITORS: &str = "error.closeEditors";
+pub const PLUGIN_INSTALL: &str = "error.pluginInstall";
 pub const BINARY_FILE: &str = "error.binaryFile";
 
 /// `key` with an untranslated `detail`: `error.cannotStart: UnrealBuildTool.exe: …`.
@@ -48,6 +52,8 @@ const ALL: &[&str] = &[
     BREAKPOINT_FILE,
     DISCOVERY_UNAVAILABLE,
     CLEAN_BUSY,
+    CLOSE_EDITORS,
+    PLUGIN_INSTALL,
     BINARY_FILE,
 ];
 

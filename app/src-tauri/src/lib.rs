@@ -26,28 +26,19 @@ static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 /// Opens a new window, optionally with a path to open.
 pub fn open_window(app: &AppHandle, path: Option<PathBuf>) -> tauri::Result<()> {
-    open_window_at(app, path, None)
+    open_window_at(app, path, Vec::new())
 }
 
-/// Same, plus a file to show once the project is open.
+/// Same, plus files to show once the project is open.
 fn open_window_at(
     app: &AppHandle,
     path: Option<PathBuf>,
-    goto: Option<cli::Goto>,
+    gotos: Vec<cli::Goto>,
 ) -> tauri::Result<()> {
     let label = format!("w{}", WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed));
     let core = app.state::<Arc<AppCore>>();
     if let Some(p) = path {
-        core.pending_open
-            .lock()
-            .expect("pending")
-            .insert(label.clone(), p);
-    }
-    if let Some(g) = goto {
-        core.pending_goto
-            .lock()
-            .expect("pending")
-            .insert(label.clone(), g);
+        set_pending(&core, &label, p, gotos);
     }
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Fennec")
@@ -57,57 +48,70 @@ fn open_window_at(
     Ok(())
 }
 
-/// A second launch (`fennec <path>`, `fennec <file>:<line>`, Explorer menu) lands here.
-fn on_second_instance(app: &AppHandle, args: Vec<String>, cwd: String) {
-    let Some(target) = cli::parse_system_args(&args, Path::new(&cwd)) else {
-        let _ = open_window(app, None);
-        return;
-    };
-    let plan = cli::plan(target, &app.state::<Arc<AppCore>>().providers());
-    if let Some(goto) = plan.goto {
-        if let Some(label) = app.state::<Sessions>().window_for_file(&goto.path) {
-            commands::focus(app, &label);
-            // To that window only: `emit` would reach every window.
-            let _ = app.emit_to(
-                tauri::EventTarget::webview_window(label.as_str()),
-                "open-at",
-                goto,
-            );
-            return;
-        }
-        let _ = open_window_at(app, Some(plan.open), Some(goto));
-        return;
-    }
-    let path = plan.open;
-    let root = if path.is_file() {
-        path.parent().map(Path::to_path_buf)
-    } else {
-        Some(path.clone())
-    };
-    if let Some(label) = root.and_then(|r| app.state::<Sessions>().window_for_root(&r)) {
-        commands::focus(app, &label);
-        return;
-    }
-    let _ = open_window(app, Some(path));
-}
-
-/// First launch: the path (and file position) given on the command line.
-fn launch_target(core: &AppCore) {
-    let target = cli::parse_system_args(
-        &std::env::args().collect::<Vec<_>>(),
-        &std::env::current_dir().unwrap_or_default(),
-    );
-    let Some(target) = target else { return };
-    let plan = cli::plan(target, &core.providers());
+/// What the window `label` opens and shows when it loads.
+fn set_pending(core: &AppCore, label: &str, open: PathBuf, gotos: Vec<cli::Goto>) {
+    core.opening
+        .lock()
+        .expect("opening")
+        .insert(label.into(), cli::root_of(&open));
     core.pending_open
         .lock()
         .expect("pending")
-        .insert("main".into(), plan.open);
-    if let Some(g) = plan.goto {
-        core.pending_goto
-            .lock()
-            .expect("pending")
-            .insert("main".into(), g);
+        .insert(label.into(), open);
+    core.pending_goto
+        .lock()
+        .expect("pending")
+        .insert(label.into(), gotos);
+}
+
+/// A second launch (`fennec <path>`, `fennec <file>:<line>`, the Explorer
+/// menu, the Unreal plugin) lands here.
+fn on_second_instance(app: &AppHandle, args: Vec<String>, cwd: String) {
+    let core = app.state::<Arc<AppCore>>();
+    let Some(plan) = cli::parse_system_args(&args, Path::new(&cwd))
+        .and_then(|r| cli::plan(r, &core.providers()))
+    else {
+        let _ = open_window(app, None);
+        return;
+    };
+    // The windows still opening their project count too.
+    let mut roots = app.state::<Sessions>().roots();
+    roots.extend(core.opening.lock().expect("opening").clone());
+    let window = match plan.gotos.first() {
+        Some(g) if !plan.explicit => cli::window_for_file(&roots, &g.path),
+        _ => cli::window_for_root(&roots, &cli::root_of(&plan.open)),
+    };
+    let Some(label) = window else {
+        let _ = open_window_at(app, Some(plan.open), plan.gotos);
+        return;
+    };
+    commands::focus(app, &label);
+    if plan.gotos.is_empty() {
+        return;
+    }
+    core.pending_goto
+        .lock()
+        .expect("pending")
+        .entry(label.clone())
+        .or_default()
+        .extend(plan.gotos);
+    // To that window only: `emit` would reach every window. Nobody listens
+    // while it loads: it takes the files once its project is open.
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window(label.as_str()),
+        "open-at",
+        (),
+    );
+}
+
+/// First launch: what the command line asks for.
+fn launch_target(core: &AppCore) {
+    let request = cli::parse_system_args(
+        &std::env::args().collect::<Vec<_>>(),
+        &std::env::current_dir().unwrap_or_default(),
+    );
+    if let Some(plan) = request.and_then(|r| cli::plan(r, &core.providers())) {
+        set_pending(core, "main", plan.open, plan.gotos);
     }
 }
 
@@ -159,6 +163,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
+                let core = window.app_handle().state::<Arc<AppCore>>();
+                core.opening.lock().expect("opening").remove(window.label());
+                core.pending_goto
+                    .lock()
+                    .expect("pending")
+                    .remove(window.label());
                 window
                     .app_handle()
                     .state::<Sessions>()
@@ -168,6 +178,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::subscribe,
+            commands::take_gotos,
             commands::resolve_path,
             commands::open_project,
             commands::open_plain_folder,
@@ -230,6 +241,9 @@ pub fn run() {
             commands::unreal_clean_plan,
             commands::unreal_clean,
             commands::unreal_enable_remote,
+            commands::unreal_source_access,
+            commands::unreal_install_source_access,
+            commands::unreal_remove_source_access,
             commands::debug_status,
             commands::debug_start,
             commands::debug_play,

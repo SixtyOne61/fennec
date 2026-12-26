@@ -41,8 +41,13 @@ pub struct AppCore {
     remote: Mutex<Discovery>,
     /// Path a new window must open, by window label.
     pub pending_open: Mutex<HashMap<String, PathBuf>>,
-    /// File to show once the pending project is open, by window label.
-    pub pending_goto: Mutex<HashMap<String, crate::cli::Goto>>,
+    /// Files to show once the window's project is open, by window label:
+    /// kept until the window takes them (`take_gotos`), so that none is lost
+    /// while it loads.
+    pub pending_goto: Mutex<HashMap<String, Vec<crate::cli::Goto>>>,
+    /// Folder a window is opening, by window label, until it takes its first
+    /// files: a second request for it goes there instead of a new window.
+    pub opening: Mutex<HashMap<String, PathBuf>>,
     /// Downloads and clean-up of the `ai` module (shared by every window).
     pub ai: fennec_ai::Installer,
     /// The embedding `llama-server`, launched by the first request.
@@ -83,6 +88,7 @@ impl AppCore {
             remote: Mutex::new(Discovery::default()),
             pending_open: Mutex::new(HashMap::new()),
             pending_goto: Mutex::new(HashMap::new()),
+            opening: Mutex::new(HashMap::new()),
             ai: new_ai_installer(),
             ai_embeddings: new_embedding_server(),
             ai_llm: new_llm_server(),

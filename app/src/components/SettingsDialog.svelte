@@ -321,6 +321,11 @@
                     </label>
                   {/if}
                 {/each}
+                {#if m.manifest.id === "unreal" && app.platform === "windows"}
+                  {#await import("../modules/unreal/SourceAccess.svelte") then SourceAccess}
+                    <SourceAccess.default />
+                  {/await}
+                {/if}
               {/if}
             </section>
           {/each}

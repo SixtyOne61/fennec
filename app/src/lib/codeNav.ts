@@ -58,6 +58,31 @@ export async function goToDefinitionAtCursor() {
   if (c) await goToDefinition(c.path, c.line, c.lineText, c.column);
 }
 
+/**
+ * Lists where the identifier at `column` of `lineText` is written, in the
+ * Search view: the index holds no references (ADR-0005), so this is the text
+ * search on the whole word, config files and shaders included.
+ */
+export async function findUsages(path: string, lineText: string, column: number) {
+  const id = identifierAt(lineText, column, isCSharp(path));
+  if (!id) {
+    toast({ severity: "info", title: t("codeNav.noIdentifier"), message: "" });
+    return;
+  }
+  const { search, runSearch } = await import("./search.svelte");
+  app.layout.searchMode = "text";
+  Object.assign(search, { query: id.name, wholeWord: true, matchCase: true, regex: false, include: "", exclude: "" });
+  app.layout.sidebarVisible = true;
+  app.layout.sidebarView = "search";
+  await runSearch();
+}
+
+/** Shift+F12: the usages of what the cursor is on in the viewer. */
+export async function findUsagesAtCursor() {
+  const c = viewerCursor();
+  if (c) await findUsages(c.path, c.lineText, c.column);
+}
+
 /** A candidate of the picker was chosen. */
 export function openCandidate(c: IndexSymbol) {
   closeModal("definitionPicker");

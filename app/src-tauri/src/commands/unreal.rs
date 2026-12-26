@@ -69,3 +69,31 @@ pub fn unreal_enable_remote(
 ) -> Result<(), String> {
     session(&window, &core, &sessions).enable_remote_in_project()
 }
+
+/// Whether the Unreal editor opens code in Fennec, for this project's engine.
+#[tauri::command]
+pub fn unreal_source_access(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<fennec_unreal::source_access::Status, String> {
+    session(&window, &core, &sessions).source_access()
+}
+
+#[tauri::command]
+pub fn unreal_install_source_access(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<(), String> {
+    session(&window, &core, &sessions).install_source_access()
+}
+
+#[tauri::command]
+pub fn unreal_remove_source_access(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+) -> Result<(), String> {
+    session(&window, &core, &sessions).remove_source_access()
+}

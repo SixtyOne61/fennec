@@ -15,9 +15,9 @@
   import Toasts from "./components/Toasts.svelte";
   import Welcome from "./components/Welcome.svelte";
   import Workspace from "./components/Workspace.svelte";
-  import { openAt, openDropped, openPath, rememberCommand, runCommand } from "./lib/actions.svelte";
+  import { showAskedFiles, openDropped, openPath, rememberCommand, runCommand } from "./lib/actions.svelte";
   import { setLanguage } from "./lib/i18n.svelte";
-  import { api, type FileGoto } from "./lib/ipc";
+  import { api } from "./lib/ipc";
   import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
   import { overlays, shortcutUnderModal } from "./lib/overlays";
   import { app, applyBootstrap, closeModal, handleBatch, modalKind, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
@@ -114,10 +114,11 @@
         if (moduleEnabled("debug")) void import("./lib/debug.svelte").then((m) => m.startDebug());
         await api.subscribe(handleBatch);
         if (boot.pendingPath) await openPath(boot.pendingPath);
-        if (boot.pendingGoto) openAt(boot.pendingGoto);
         // A later `fennec <file>:<line>` routed to this window.
         // Listened on this window only: a global `listen` hears events sent to any window.
-        unlisten.push(await getCurrentWebviewWindow().listen<FileGoto>("open-at", (e) => openAt(e.payload)));
+        unlisten.push(await getCurrentWebviewWindow().listen("open-at", () => void showAskedFiles().catch(showError)));
+        // Those of this launch, and those that came while the project opened.
+        await showAskedFiles();
       } catch (e) {
         showError(e);
       }

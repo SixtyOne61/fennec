@@ -8,6 +8,7 @@
   import { selectedLines, viewerTargets } from "../lib/explainEntries";
   import type { ExplainTarget } from "../lib/ipc";
   import { errorMessage, t } from "../lib/i18n.svelte";
+  import { toAbsolute } from "../lib/fileTree";
   import { isTextField } from "../lib/keys";
   import { api } from "../lib/ipc";
   import {
@@ -19,6 +20,7 @@
     closeViewerTab,
     closeViewerTabsToRight,
     moduleEnabled,
+    onFilesChanged,
     setViewerCursor,
     setViewerFind,
     setViewerPosition,
@@ -71,6 +73,8 @@
       if (!tab) return;
       if (!switching && view) {
         if (isJump && tab.line) cm.goToLine(view, tab.line, tab.column);
+        // Asked for again: the file may have changed since it was read.
+        if (isJump && (await reload()) && seq === loadSeq && view && tab.line) cm.goToLine(view, tab.line, tab.column);
         return;
       }
       try {
@@ -102,6 +106,39 @@
   });
 
   $effect(() => () => dropView());
+
+  /**
+   * Reads the shown file again (an agent, a sync or the Unreal editor writes
+   * it while it is open). Whether its text changed. A file that cannot be
+   * read, being replaced or deleted, keeps the text shown.
+   */
+  async function reload(): Promise<boolean> {
+    const v = view;
+    const path = loadedPath;
+    if (!v || !path) return false;
+    const [cm, file] = await Promise.all([import("../lib/codemirror"), api.readTextFile(path).catch(() => null)]);
+    if (!file || view !== v || !cm.updateContent(v, file.content)) return false;
+    truncated = file.truncated;
+    cursor = { path, line: v.state.doc.lineAt(v.state.selection.main.head).number };
+    // The breakpoint gutter is drawn by line.
+    viewSeq++;
+    return true;
+  }
+
+  // The project's files are watched.
+  $effect(() =>
+    onFilesChanged((e) => {
+      const root = projectRoot();
+      if (!root || !loadedPath) return;
+      const shown = pathKey(loadedPath);
+      if (e.rescan || e.changes.some((c) => c.kind !== "removed" && pathKey(toAbsolute(root, c.path)) === shown)) void reload();
+    }),
+  );
+
+  // The others (the engine's) are not: read again when the window comes back.
+  $effect(() => {
+    if (app.focused) untrack(() => void reload());
+  });
 
   function dropView() {
     breakpoints?.detach();
@@ -248,7 +285,7 @@
   /**
    * Right-click in the code: always Fennec's menu, never the webview's.
    * Copy (when text is selected), Select all, Go to definition (while the
-   * code index is on), then "Explain the selection" / "this symbol" / "this
+   * code index is on), Find usages, then "Explain the selection" / "this symbol" / "this
    * file" while the `ai` module is on (engine headers too while they are
    * attached), "Ask the external agent" (when one is configured) and "Copy
    * context" for the selection or else the symbol, "Toggle breakpoint" on
@@ -274,6 +311,10 @@
     }
     items.push({ label: t("viewer.selectAll"), run: () => selectAll(v) });
     if (app.index) items.push({ label: t("action.go_to_definition"), run: () => onDefinition(line, clicked.text, pos - clicked.from) });
+    items.push({
+      label: t("action.find_usages"),
+      run: () => void import("../lib/codeNav").then((m) => m.findUsages(path, clicked.text, pos - clicked.from)).catch(showError),
+    });
     const targets = contextAvailable() ? viewerTargets(projectRoot(), path, line, { selection: selection(v), engine: engineAttached() }) : [];
     if (explainAvailable()) for (const target of targets) items.push({ label: t(MENU_LABEL[target.kind]), run: () => explainTarget(target) });
     const handed = agentViewerTarget(targets);

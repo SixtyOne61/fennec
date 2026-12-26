@@ -14,8 +14,19 @@ pub struct FileContent {
 
 const MAX_VIEW_BYTES: usize = 4 * 1024 * 1024;
 
+/// Also starts the project watcher: the viewer reads a file again when it
+/// changes on disk (an agent's edit, a sync).
 #[tauri::command]
-pub fn read_text_file(path: PathBuf) -> Result<FileContent, String> {
+pub fn read_text_file(
+    window: WebviewWindow,
+    core: Core,
+    sessions: State<Sessions>,
+    path: PathBuf,
+) -> Result<FileContent, String> {
+    let s = session(&window, &core, &sessions);
+    if s.project_root().is_some() {
+        s.watch_files();
+    }
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let truncated = bytes.len() > MAX_VIEW_BYTES;
     let slice = &bytes[..bytes.len().min(MAX_VIEW_BYTES)];

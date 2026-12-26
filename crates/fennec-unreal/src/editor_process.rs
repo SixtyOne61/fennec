@@ -21,6 +21,11 @@ pub fn editor_running(uproject: &Path, log: &Path) -> Option<bool> {
     decide(&editors, uproject, || log_in_use(log))
 }
 
+/// Whether an Unreal editor runs, whatever its project.
+pub fn any_editor_running() -> bool {
+    editor_command_lines().is_some_and(|e| !e.is_empty())
+}
+
 /// `editors` holds one entry per running editor process: its command line, or
 /// `None` if it could not be read.
 fn decide(

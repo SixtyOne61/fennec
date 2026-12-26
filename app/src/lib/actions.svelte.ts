@@ -105,15 +105,22 @@ async function filesAmong(root: string, paths: string[]): Promise<Set<string>> {
   return files;
 }
 
-/** `fennec <file>:<line>`: shows the file once a project (or folder) is open in this window. */
-export function openAt(g: FileGoto) {
-  if (app.project || app.plainRoot) navigate(g.path, g.line, g.column);
+/** Files asked for while the project to open is being chosen. */
+let waiting: FileGoto[] = [];
+
+/** `fennec <file>:<line>`, the Unreal editor: shows the files this window was asked for. */
+export async function showAskedFiles() {
+  waiting.push(...(await api.takeGotos()));
+  if (!app.project && !app.plainRoot) return;
+  // The first one last: it is the tab shown.
+  for (const g of waiting.splice(0).reverse()) navigate(g.path, g.line, g.column);
 }
 
 export async function openCandidate(c: Candidate, folder: string | null) {
   try {
     closeModal("projectPicker");
     applyOpened(await api.openProject(c.file, c.provider, folder));
+    if (waiting.length) await showAskedFiles();
   } catch (e) {
     showError(e);
   }
@@ -397,6 +404,13 @@ function registry(): Command[] {
       label: t("action.go_to_definition"),
       run: () => import("./codeNav").then((m) => m.goToDefinitionAtCursor()).catch(showError),
       enabled: () => app.index != null && hasTab(),
+    },
+    {
+      id: "find_usages",
+      label: t("action.find_usages"),
+      run: () => import("./codeNav").then((m) => m.findUsagesAtCursor()).catch(showError),
+      enabled: hasTab,
+      why: "reason.noFile",
     },
     {
       id: "toggle_header_source",

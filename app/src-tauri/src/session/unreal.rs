@@ -7,6 +7,7 @@ use crate::errors;
 use crate::events::{Pane, UiEvent};
 use fennec_unreal::UnrealProject;
 use fennec_unreal::live_coding::LiveCodingEvent;
+use fennec_unreal::source_access;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -169,5 +170,51 @@ impl Session {
         let project = self.unreal().ok_or(errors::NOT_UNREAL)?;
         fennec_unreal::config::enable_remote_execution(&project.info().file)
             .map_err(|e| e.to_string())
+    }
+
+    // ------------------------------------------------ Fennec in the editor
+
+    fn engine(&self) -> Result<fennec_unreal::engine::EngineInstall, String> {
+        let project = self.unreal().ok_or(errors::NOT_UNREAL)?;
+        project
+            .as_any()
+            .downcast_ref::<UnrealProject>()
+            .map(|p| p.engine.clone())
+            .ok_or_else(|| errors::NOT_UNREAL.into())
+    }
+
+    pub fn source_access(&self) -> Result<source_access::Status, String> {
+        Ok(source_access::status(&self.engine()?))
+    }
+
+    /// Builds the plugin for the project's engine; `finish_source_access`
+    /// installs it once built.
+    pub fn install_source_access(self: &Arc<Self>) -> Result<(), String> {
+        let engine = self.engine()?;
+        if fennec_unreal::editor_process::any_editor_running() {
+            return Err(errors::CLOSE_EDITORS.into());
+        }
+        if self.build_running() {
+            return Err(errors::BUILD_RUNNING.into());
+        }
+        let spec =
+            source_access::prepare(&engine).map_err(|e| errors::with(errors::PLUGIN_INSTALL, e))?;
+        self.build_source_access(spec)
+    }
+
+    pub(super) fn finish_source_access(&self) -> Result<(), String> {
+        // Opened during the build: it holds the plugin and rewrites its settings.
+        if fennec_unreal::editor_process::any_editor_running() {
+            return Err(errors::CLOSE_EDITORS.into());
+        }
+        source_access::install(&self.engine()?).map_err(|e| errors::with(errors::PLUGIN_INSTALL, e))
+    }
+
+    pub fn remove_source_access(&self) -> Result<(), String> {
+        let engine = self.engine()?;
+        if fennec_unreal::editor_process::any_editor_running() {
+            return Err(errors::CLOSE_EDITORS.into());
+        }
+        source_access::remove(&engine).map_err(|e| errors::with(errors::PLUGIN_INSTALL, e))
     }
 }

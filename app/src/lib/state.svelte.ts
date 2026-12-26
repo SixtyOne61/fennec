@@ -576,7 +576,7 @@ function onNotice(e: Extract<UiEvent, { type: "notice" }>) {
     debugAttach: { label: t("notice.debugAttach"), run: () => openModal({ kind: "attach" }) },
   };
   // Not a failure: the editor is only waiting in the debugger.
-  const info = e.key === "notice.editorPausedInDebugger";
+  const info = e.key === "notice.editorPausedInDebugger" || e.key === "notice.pluginInstalled";
   toast({
     severity: info ? "info" : "warning",
     title: t(e.key),

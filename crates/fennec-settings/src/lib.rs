@@ -188,6 +188,7 @@ pub fn default_keybindings() -> BTreeMap<String, String> {
         ("quick_open", "Ctrl+P"),
         ("find_in_files", "Ctrl+Shift+F"),
         ("go_to_definition", "F12"),
+        ("find_usages", "Shift+F12"),
         ("toggle_header_source", "Alt+O"),
         ("go_to_symbol", "Ctrl+T"),
         ("file_outline", "Ctrl+Shift+O"),

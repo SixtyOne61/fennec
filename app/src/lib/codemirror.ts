@@ -26,11 +26,15 @@ import { tags } from "@lezer/highlight";
 import { mount, unmount } from "svelte";
 import FindBar from "../components/FindBar.svelte";
 import { currentIndex, matchesOf } from "./findMatches";
+import { textChange, unixLines } from "./textChange";
+import { hlsl, unrealIni } from "./unrealModes";
 
 function languageFor(path: string): Extension {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (["c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp"].includes(ext)) return cpp();
   if (ext === "cs") return StreamLanguage.define(csharp);
+  if (["usf", "ush", "hlsl", "hlsli"].includes(ext)) return StreamLanguage.define(hlsl);
+  if (ext === "ini") return StreamLanguage.define(unrealIni);
   return [];
 }
 
@@ -294,6 +298,17 @@ export function createViewer(
   const view = new EditorView({ state, parent });
   if (line) goToLine(view, line, column);
   return view;
+}
+
+/**
+ * Shows `content`, the file read again: only what changed is replaced, so the
+ * cursor and the scroll stay on their code. Whether anything changed.
+ */
+export function updateContent(view: EditorView, content: string): boolean {
+  const change = textChange(view.state.doc.toString(), unixLines(content));
+  if (!change) return false;
+  view.dispatch({ changes: change });
+  return true;
 }
 
 /** Moves the cursor to `line` (and `column`, counted from 1) and centers it. */

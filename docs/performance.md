@@ -90,7 +90,7 @@ Same method as the symbol index above (`index_project` example, release build, 2
 
 Adding C# changes nothing measurable: SpaceL takes the same time as on v0.5.1 and Powerz gains 172 files and 833 symbols for the same time. The first run after a cold disk cache is slower (SpaceL 2.4 s, Bastion 1.8 s).
 
-**Powerz reopens slowly, and did before 2c.** With nothing to parse (`0 files parsed`) v0.5.1 takes 38.6 s to be ready on Powerz and this version 37.9 s: the time is the walk of its 291,857 files (with `.p4ignore` and the exclusions) that compares dates and sizes, not parsing. The spec's "open with an up-to-date index < 300 ms" target was set for SpaceL; on a Perforce workspace of this size it is not met. A cheaper reopen (trust the watcher journal, or walk only the source folders) is not done.
+**Powerz reopens slowly, and did before 2c.** With nothing to parse (`0 files parsed`) v0.5.1 takes 38.6 s to be ready on Powerz and this version 37.9 s: the time is the walk of its 291,857 files (with `.p4ignore` and the exclusions) that compares dates and sizes, not parsing. The spec's "open with an up-to-date index < 300 ms" target was set for SpaceL; on a Perforce workspace of this size it is not met. Since then the index walks only the code folders of Unreal projects (phase 4, ticket 04): on 2026-12-26 Powerz (9,176 files) takes 6.3 s for a full index and 206 ms to reopen (one run of the `index_project` example, no LTO, disk cache not controlled).
 
 Idle RAM of the whole app is not remeasured for 2c: the reference reading (172 MB, v0.5.1) is above.
 

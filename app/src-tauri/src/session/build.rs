@@ -58,6 +58,8 @@ enum Pending {
     Run(RunMode),
     /// Debug: the editor under the debug host (module `debug`).
     Debug,
+    /// The Unreal plugin: installed in the engine, then chosen.
+    SourceAccess,
 }
 
 #[derive(Default)]
@@ -401,6 +403,13 @@ impl Session {
                     self.bus.notice("notice.debugFailed", Some(e), None);
                 }
             }
+            (Some(Pending::SourceAccess), true) => match self.finish_source_access() {
+                Ok(()) => self.bus.notice("notice.pluginInstalled", None, None),
+                Err(e) => self.bus.notice("notice.pluginFailed", Some(e), None),
+            },
+            (Some(Pending::SourceAccess), false) => {
+                self.bus.notice("notice.pluginFailed", None, None);
+            }
             (Some(Pending::Run(_)), false) => {
                 self.bus.notice("notice.playCancelled", None, None);
             }
@@ -483,8 +492,26 @@ impl Session {
         let spec = project
             .command(Action::Build, &selection)
             .map_err(|e| e.to_string())?;
+        self.spawn_pending(spec, "build", pending)
+    }
+
+    /// Asks the plugin's build, then its installation.
+    pub(super) fn build_source_access(self: &Arc<Self>, spec: CommandSpec) -> Result<(), String> {
+        let _starting = self.build.starting.lock().expect("starting");
+        if self.build_running() || self.build.st().pending.is_some() {
+            return Err(errors::BUILD_RUNNING.into());
+        }
+        self.spawn_pending(spec, "plugin", Pending::SourceAccess)
+    }
+
+    fn spawn_pending(
+        self: &Arc<Self>,
+        spec: CommandSpec,
+        label: &str,
+        pending: Pending,
+    ) -> Result<(), String> {
         self.build.st().pending = Some(pending);
-        if let Err(e) = self.spawn_build(spec, "build") {
+        if let Err(e) = self.spawn_build(spec, label) {
             self.build.st().pending = None;
             return Err(e);
         }

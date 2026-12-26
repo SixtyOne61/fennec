@@ -19,6 +19,7 @@ import type { Feature } from "./bindings/Feature";
 import type { FileContent } from "./bindings/FileContent";
 import type { FuzzyResult } from "./bindings/FuzzyResult";
 import type { Goto } from "./bindings/Goto";
+import type { SourceAccessStatus } from "./bindings/SourceAccessStatus";
 import type { Handoff } from "./bindings/Handoff";
 import type { IncludeView } from "./bindings/IncludeView";
 import type { IndexDefinitions } from "./bindings/IndexDefinitions";
@@ -107,6 +108,7 @@ export type { UiEvent } from "./bindings/UiEvent";
 // Names the components used before the types were generated.
 /** A file position asked from the command line; `line` and `column` start at 1. */
 export type FileGoto = Goto;
+export type { SourceAccessStatus };
 /** Text search query (`search.rs`). Globs: `.gitignore` syntax, comma-separated. */
 export type SearchQuery = QueryArgs;
 /** An option of the `ai` module that needs downloaded files. */
@@ -145,6 +147,8 @@ export const api = {
   setMutedCategories: (categories: string[]) => invoke<void>("set_muted_categories", { categories }),
   setLaunchArgs: (args: string) => invoke<void>("set_launch_args", { args }),
   setLayout: (layout: Layout) => invoke<void>("set_layout", { layout }),
+  /** The files the command line asked this window to show, once each. */
+  takeGotos: () => invoke<Goto[]>("take_gotos"),
   readTextFile: (path: string) => invoke<FileContent>("read_text_file", { path }),
   openExternal: (path: string, line: number | null, column: number | null) =>
     invoke<void>("open_external", { path, line, column }),
@@ -225,6 +229,11 @@ export const api = {
     cleanPlan: () => invoke<CleanTarget[]>("unreal_clean_plan"),
     clean: (names: string[]) => invoke<number>("unreal_clean", { names }),
     enableRemote: () => invoke<void>("unreal_enable_remote"),
+    /** Whether the editor opens code in Fennec, for the project's engine. */
+    sourceAccess: () => invoke<SourceAccessStatus>("unreal_source_access"),
+    /** Builds the engine plugin (Build pane), then installs and chooses it. */
+    installSourceAccess: () => invoke<void>("unreal_install_source_access"),
+    removeSourceAccess: () => invoke<void>("unreal_remove_source_access"),
   },
   /** Module `debug` (only called while it is on). */
   debug: {

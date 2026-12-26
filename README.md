@@ -20,7 +20,7 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 
 ### Build, run and logs
 
-- **Open anything**: a `.uproject`, `.sln`, `.slnx`, `.csproj`, or just a folder (Fennec finds the project). Recent projects, drag and drop, `fennec <path>`, `fennec <file>:<line>[:<column>]` (or `--line <n>`) to open a file at a line in the running window, and **"Open with Fennec"** in the Windows Explorer folder menu.
+- **Open anything**: a `.uproject`, `.sln`, `.slnx`, `.csproj`, or just a folder (Fennec finds the project). Recent projects, drag and drop, `fennec <path>`, `fennec <file>:<line>[:<column>]` (or `--line <n>`) to open a file at a line in the running window (`--project <path>` to choose the project that shows it), and **"Open with Fennec"** in the Windows Explorer folder menu.
 - **Build / Rebuild / Clean / Play / Stop** with configuration, platform and target selectors.
   - Unreal: UnrealBuildTool through `Build.bat`, editor or `-game`, engine found from the `.uproject` (launcher installs, source and custom installed builds).
   - .NET: `dotnet build / run / clean`, startup project picked among executables.
@@ -29,11 +29,12 @@ It stays light: **88.8 to 105.2 MB of RAM at idle for the whole app** (WebView2 
 - **Errors you cannot miss**: badges, colored lines, a toast on the first error of a session, and a system notification when Fennec is in the background. Crashes, asserts and ensures are their own level, with the call stack folded into one item. Errors repeated every frame are grouped with a counter.
 - **Problems panel** for build, editor and run problems (MSVC, clang, MSBuild/dotnet, Unreal Header Tool, Unreal logs). Click to open the file at the line in a built-in viewer, or in your editor (VS Code, Rider, Visual Studio, Notepad++, Sublime, custom).
 - **Talks to the running Unreal editor** (Python remote execution, enabled automatically on editors Fennec launches): open an asset from a log line, trigger a **Live Coding** compile (also used instead of a build when the editor is open), bring the editor to front. Plus regenerate project files and a deep clean that shows folder sizes first.
+- **The Unreal editor's source code editor** (Unreal Engine 5): Settings > Modules > "Use Fennec in the Unreal editor" builds a small plugin for your engine, installs it and selects Fennec, so that double-clicking a C++ class or function opens it in Fennec at its line. "Remove" puts the previous editor back.
 
 ### Navigate the code
 
 - **Files**: a tree of the project folders, Go to file (Ctrl+P) with fuzzy matching, and project-wide text search.
-- **Symbols, C++ and C#**: a symbol index built in the background and cached on disk. Go to definition (F12 or Ctrl+click), go to symbol (Ctrl+T), file outline (Ctrl+Shift+O), who includes this file, header/source toggle (Alt+O). `.cs` files are indexed too, `*.Build.cs` and `*.Target.cs` included. The engine headers can be indexed as well, once per engine build.
+- **Symbols, C++ and C#**: a symbol index built in the background and cached on disk. Go to definition (F12 or Ctrl+click), go to symbol (Ctrl+T), file outline (Ctrl+Shift+O), who includes this file, header/source toggle (Alt+O), find usages (Shift+F12, a whole-word text search). `.cs` files are indexed too, `*.Build.cs` and `*.Target.cs` included. The engine headers can be indexed as well, once per engine build.
 - **Viewer**: a read-only code viewer with tabs, back and forward history, a find bar (Ctrl+F) with case, whole word and regular expression, and "open in external editor".
 
 ### Debug (optional, off by default)
@@ -70,7 +71,7 @@ Unreal C++ projects, on Windows. Turn on Settings > Modules > "Debugger": nothin
 ## What Fennec is not
 
 - **Not a full debugger IDE.** The debugger covers breakpoints, stepping, the call stack and locals of Unreal C++ code; no watch expressions, conditional breakpoints, memory view or thread list, and no C# debugging yet.
-- **Not a code editor.** The viewer is read-only; writing code stays in your editor or your agent.
+- **Not a code editor.** The viewer is read-only and follows the files as your agent or your editor changes them.
 - **Not a coding agent.** It embeds none, and it does not show or depend on one.
 - **Not a cloud AI service.** Its model runs on your machine (or on a server you run locally, such as Ollama or LM Studio).
 

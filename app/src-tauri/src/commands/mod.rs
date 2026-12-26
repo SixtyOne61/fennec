@@ -19,7 +19,7 @@ pub use unreal::*;
 use crate::core::AppCore;
 use crate::session::Session;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -67,32 +67,14 @@ impl Sessions {
         self.0.lock().expect("sessions").values().cloned().collect()
     }
 
-    /// Window whose project root holds `file`, if any.
-    pub fn window_for_file(&self, file: &Path) -> Option<String> {
-        let roots: Vec<(String, PathBuf)> = self
-            .0
-            .lock()
-            .expect("sessions")
-            .values()
-            .filter_map(|s| s.project_root().map(|r| (s.label.clone(), r)))
-            .collect();
-        crate::cli::window_for_file(&roots, file)
-    }
-
-    /// Window already showing the project at `root`, if any.
-    pub fn window_for_root(&self, root: &Path) -> Option<String> {
-        let norm = |p: &Path| {
-            p.to_string_lossy()
-                .replace('\\', "/")
-                .trim_end_matches('/')
-                .to_lowercase()
-        };
+    /// The folder each window shows.
+    pub fn roots(&self) -> Vec<(String, PathBuf)> {
         self.0
             .lock()
             .expect("sessions")
             .values()
-            .find(|s| s.project_root().is_some_and(|r| norm(&r) == norm(root)))
-            .map(|s| s.label.clone())
+            .filter_map(|s| s.project_root().map(|r| (s.label.clone(), r)))
+            .collect()
     }
 }
 

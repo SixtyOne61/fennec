@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Fennec Integration",
+	"Description": "Opens source code in Fennec.",
+	"Category": "Programming",
+	"CreatedBy": "Fennec contributors",
+	"CreatedByURL": "https://github.com/SixtyOne61/fennec",
+	"EnabledByDefault": true,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "FennecSourceCodeAccess",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		}
+	]
+}
