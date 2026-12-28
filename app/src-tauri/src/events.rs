@@ -22,6 +22,10 @@ pub enum Pane {
     Debug,
 }
 
+impl Pane {
+    pub const ALL: [Self; 4] = [Self::Build, Self::Run, Self::Editor, Self::Debug];
+}
+
 /// One console line. Short field names: there can be a lot of them.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

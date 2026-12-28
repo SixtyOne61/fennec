@@ -421,6 +421,15 @@ impl Session {
 
     // ---------------------------------------------------------------- play
 
+    /// Empties every console when Play or Debug starts something: what they
+    /// show from then on belongs to this launch. The problems are kept, each
+    /// source clears its own when it starts.
+    fn clear_consoles(&self) {
+        for pane in Pane::ALL {
+            self.bus.send(UiEvent::ClearPane { pane });
+        }
+    }
+
     /// Play (F5): build then launch; `build_first = false` for Ctrl+F5.
     pub fn play(self: &Arc<Self>, build_first: bool) -> Result<Outcome, String> {
         let _starting = self.build.starting.lock().expect("starting");
@@ -444,11 +453,13 @@ impl Session {
             // The editor is open (maybe started elsewhere): compile with Live
             // Coding if asked to build, then bring it to the front.
             if build_first {
+                self.clear_consoles();
                 let _ = self.live_coding();
             }
             self.focus_editor();
             return Ok(Outcome::FocusedEditor);
         }
+        self.clear_consoles();
         if !build_first {
             self.run(mode)?;
             return Ok(Outcome::Started);
@@ -477,6 +488,7 @@ impl Session {
                 .notice("notice.debugEditorRunning", None, Some("debugAttach"));
             return Ok(Outcome::Blocked);
         }
+        self.clear_consoles();
         self.build_then(project.as_ref(), Pending::Debug)?;
         Ok(Outcome::Started)
     }
