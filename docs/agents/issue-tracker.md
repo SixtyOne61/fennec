@@ -28,3 +28,19 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 - **Frontier**: scan `.scratch/<effort>/issues/` for files that are open, unblocked, and unclaimed; first by number wins.
 - **Claim**: set `Status: claimed` and save before any work.
 - **Resolve**: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist + link) to the map's Decisions-so-far in `map.md`.
+
+<!-- claude-manager:chantier:v1 -->
+## Ticket header (read by Claude Manager)
+
+Claude Manager reads the header of each ticket (the lines before the first `## ` heading) to show progress and to run ticket queues unattended. Keep it machine-readable:
+
+- One field per line, nothing else on the line:
+  ```
+  Status: ready-for-agent
+  Blocked by: 02, 03
+  ```
+- `Status:` holds exactly one of `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `claimed`, `done`, `resolved`, `wontfix`. No comment, date or other field after it.
+- `Blocked by:` lists ticket numbers of the same feature, separated by commas, or `none`. Explain dependencies in the ticket body, not on this line.
+- Any other header field (`Spec:`, `Type:`…) goes on its own line.
+- When starting a ticket, set `Status: claimed`; when it is finished, set `Status: done`.
+<!-- /claude-manager:chantier -->
