@@ -1,6 +1,6 @@
 # Open files reliably from outside, and show what an agent changes
 
-Status: ready-for-human
+Status: done
 
 - `--project <path>`, several files per command, column 0 accepted.
 - A file outside the project (engine header) opens in the window of the project asked for.
