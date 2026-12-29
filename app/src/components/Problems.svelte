@@ -49,7 +49,8 @@
     const { id, nonce } = app.reveal;
     if (!nonce) return;
     app.selectedProblem = id;
-    expanded = new Set([...expanded, id]);
+    // Untracked: reading `expanded` here would make the effect run itself again without end.
+    untrack(() => setExpanded(id, true));
     queueMicrotask(() => list?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "center" }));
   });
 

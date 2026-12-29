@@ -38,7 +38,14 @@ import { pathKey } from "./viewerTabs";
 import type { DebugStepKind, DebugVariable, DebugVariables } from "./ipc";
 import { app, currentProjectGeneration, onDebugEvent, problems, revealLine, showError, switchTabAuto, toast, viewerCursor } from "./state.svelte";
 
-export const debug = $state({ view: EMPTY_DEBUG as DebugView });
+/**
+ * Replaced as a whole, never changed in place, so raw: a deep state would wrap
+ * every frame of every stop, and those of past stops would stay in memory.
+ */
+class DebugStore {
+  view = $state.raw<DebugView>(EMPTY_DEBUG);
+}
+export const debug = new DebugStore();
 
 let started = false;
 /** Project the view belongs to: another one starts empty. */
@@ -186,7 +193,11 @@ export function copyStack(anchor?: CopyAnchor | null) {
  * The Locals section: the selected frame's variables, and what is
  * expanded (by key: names and rank, kept from stop to stop for this window).
  */
-export const locals = $state({ state: null as LocalsState | null });
+class LocalsStore {
+  /** Raw for the same reason as `DebugStore.view`. */
+  state = $state.raw<LocalsState | null>(null);
+}
+export const locals = new LocalsStore();
 export const expandedLocals = new SvelteSet<string>();
 
 /** `state` is still the one shown (the stop and the frame did not change). */
