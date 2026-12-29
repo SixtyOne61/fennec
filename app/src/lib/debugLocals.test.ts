@@ -102,6 +102,31 @@ describe("locals", () => {
     expect(toRestore(withLoading(read, childKey("self", "Inventory"), true), "self", expanded)).toEqual([]);
   });
 
+  it("tells apart siblings of the same name", () => {
+    const first = childKey("self", "Flags");
+    const second = childKey("self", "Flags", 1);
+    const third = childKey("self", "Flags", 2);
+    let s = withPage(frame(), "self", page(3, 3, 0, [v("Flags", "a", 7), v("Health"), v("Flags", "b", 8)], true));
+    // The rank goes on over the pages.
+    s = withPage(s, "self", page(3, 3, 3, [v("Flags", "c", 9)]));
+    const keys = localsRows(s, new Set(["self"])).map((r) => r.key);
+    expect(keys).toEqual(["count", "items", "self", first, childKey("self", "Health"), second, third]);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect([first, second, third].map((k) => variableAt(s, k)?.reference)).toEqual([7, 8, 9]);
+
+    // Each expands on its own, with its own children.
+    const expanded = new Set(["self", second]);
+    s = withPage(s, second, page(3, 8, 0, [v("Bit")]));
+    const rows = localsRows(s, expanded);
+    expect(rows.filter((r) => r.kind === "variable" && r.expanded).map((r) => r.key)).toEqual(["self", second]);
+    expect(rows[6]).toMatchObject({ key: childKey(second, "Bit"), depth: 2 });
+
+    // At the next stop (other references), the same one opens again.
+    let next = withPage(emptyLocals(4, 0), "", page(4, 1, 0, [v("self", "0x1", 20)]));
+    next = withPage(next, "self", page(4, 20, 0, [v("Flags", "a", 21), v("Health"), v("Flags", "b", 22)]));
+    expect(toRestore(next, "self", expanded)).toEqual([{ key: second, reference: 22 }]);
+  });
+
   it("names the values that cannot be shown", () => {
     for (const u of ["optimizedAway", "unreadableMemory", "other"] as const) {
       expect(Object.keys(en)).toContain(unavailableKey(u));

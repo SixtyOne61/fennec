@@ -1,8 +1,8 @@
 // The Locals section of the Debug panel (module `debug`), as pure state:
 // the selected frame's variables as a tree read on demand. A value's
 // children are read when it is expanded, by pages of 100 ("Load more");
-// what was expanded stays expanded at the next stop (by name), so stepping
-// keeps the tree open. Imported only by `debug.svelte.ts` and the panel.
+// what was expanded stays expanded at the next stop (by name, and rank among
+// siblings of the same name), so stepping keeps the tree open. Imported only by `debug.svelte.ts` and the panel.
 import type { DebugUnavailable, DebugVariable, DebugVariables } from "./ipc";
 
 /** The children read so far of one value (or of the frame: key ""). */
@@ -30,9 +30,24 @@ export function emptyLocals(stop: number, frame: number): LocalsState {
   return { stop, frame, children: {}, loading: [""], error: null };
 }
 
-/** The key of a value: the names from the frame down to it. */
-export function childKey(parent: string, name: string): string {
-  return parent === "" ? name : `${parent}\n${name}`;
+/**
+ * The key of a value: the names from the frame down to it. Siblings can
+ * share a name (a `UObject` has one `StaticClassFlags` per base class, a
+ * local can shadow another): `rank` tells them apart, 0 for the first.
+ */
+export function childKey(parent: string, name: string, rank = 0): string {
+  const own = rank === 0 ? name : `${name}\0${rank}`;
+  return parent === "" ? own : `${parent}\n${own}`;
+}
+
+/** The variables read under `parent`, each with its key (unique). */
+function keyedChildren(s: LocalsState, parent: string): { key: string; variable: DebugVariable }[] {
+  const seen = new Map<string, number>();
+  return (s.children[parent]?.variables ?? []).map((variable) => {
+    const rank = seen.get(variable.name) ?? 0;
+    seen.set(variable.name, rank + 1);
+    return { key: childKey(parent, variable.name, rank), variable };
+  });
 }
 
 /** `s` with `key` loading (or no longer). */
@@ -63,14 +78,13 @@ export function withPage(s: LocalsState, parent: string, page: DebugVariables): 
 export function variableAt(s: LocalsState, key: string): DebugVariable | null {
   const cut = key.lastIndexOf("\n");
   const parent = cut < 0 ? "" : key.slice(0, cut);
-  const name = cut < 0 ? key : key.slice(cut + 1);
-  return s.children[parent]?.variables.find((v) => v.name === name) ?? null;
+  return keyedChildren(s, parent).find((c) => c.key === key)?.variable ?? null;
 }
 
 /** The values under `parent` that were expanded before and whose children are not read yet. */
 export function toRestore(s: LocalsState, parent: string, expanded: ReadonlySet<string>): { key: string; reference: number }[] {
-  return (s.children[parent]?.variables ?? [])
-    .map((v) => ({ key: childKey(parent, v.name), reference: v.reference }))
+  return keyedChildren(s, parent)
+    .map(({ key, variable }) => ({ key, reference: variable.reference }))
     .filter(({ key, reference }) => reference > 0 && expanded.has(key) && !s.children[key] && !s.loading.includes(key));
 }
 
@@ -86,8 +100,7 @@ export function localsRows(s: LocalsState, expanded: ReadonlySet<string>): Local
   const rows: LocalsRow[] = [];
   const walk = (parent: string, depth: number) => {
     const children = s.children[parent];
-    for (const variable of children?.variables ?? []) {
-      const key = childKey(parent, variable.name);
+    for (const { key, variable } of keyedChildren(s, parent)) {
       const open = variable.reference > 0 && expanded.has(key);
       rows.push({ kind: "variable", key, depth, variable, expanded: open });
       if (open) walk(key, depth + 1);

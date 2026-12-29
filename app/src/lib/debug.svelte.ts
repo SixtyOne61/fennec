@@ -184,7 +184,7 @@ export function copyStack(anchor?: CopyAnchor | null) {
 
 /**
  * The Locals section: the selected frame's variables, and what is
- * expanded (by name, kept from stop to stop for this window).
+ * expanded (by key: names and rank, kept from stop to stop for this window).
  */
 export const locals = $state({ state: null as LocalsState | null });
 export const expandedLocals = new SvelteSet<string>();
