@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+  <!-- Unreal types whose entry in the engine's Unreal.natvis DbgEng cannot
+       evaluate. The host takes the entries of the same names out of
+       Unreal.natvis and loads this file with it (src/host/natvis.rs says
+       why). What DbgEng does not do, unlike Visual Studio:
+       - `(T&)lvalue` takes the value for an address: write `*(T*)address`;
+       - an <Intrinsic> outside of a <Type> is unknown;
+       - `a ? pointer : array` fails;
+       - a condition that fails is skipped: `Empty` always has its own, or a
+         full container could show it;
+       - a type has one <Expand>, whatever the Priority; a file that gives a
+         second one is refused as a whole.
+       A UObject shown through a cast to UObjectBase* takes its real class,
+       which has no entry: its name is read field by field. -->
+
+  <Type Name="FNameEntryId">
+    <Intrinsic Name="_Entry" Expression="(FNameEntry*)(GNameBlocksDebug[Value &gt;&gt; FNameDebugVisualizer::OffsetBits] + FNameDebugVisualizer::EntryStride * (Value &amp; FNameDebugVisualizer::OffsetMask))"/>
+    <DisplayString Condition="Value &amp; FNameDebugVisualizer::UnusedMask">Illegal name (block index out of range)</DisplayString>
+    <DisplayString Condition="GNameBlocksDebug[Value &gt;&gt; FNameDebugVisualizer::OffsetBits] == 0">Illegal name (null block)</DisplayString>
+    <DisplayString>{*_Entry()}</DisplayString>
+  </Type>
+
+  <Type Name="FDisplayNameEntryId">
+    <DisplayString Optional="true">{Id}</DisplayString>
+    <DisplayString>{*(FNameEntryId*)this}</DisplayString>
+  </Type>
+
+  <!-- DisplayIndex: editor builds only. Number: not with outline numbers. -->
+  <Type Name="FName">
+    <DisplayString Optional="true" Condition="Number != 0">{DisplayIndex}_{Number - 1,d}</DisplayString>
+    <DisplayString Optional="true" Condition="Number != 0">{ComparisonIndex}_{Number - 1,d}</DisplayString>
+    <DisplayString Optional="true">{DisplayIndex}</DisplayString>
+    <DisplayString>{ComparisonIndex}</DisplayString>
+  </Type>
+
+  <!-- ClassPrivate: a UClass* or a wrapper of one, by engine version. -->
+  <Type Name="UObjectBase">
+    <DisplayString Condition="*(UObjectBase**)&amp;ClassPrivate != 0">(Name={NamePrivate}, Class={(*(UObjectBase**)&amp;ClassPrivate)-&gt;NamePrivate})</DisplayString>
+    <DisplayString>(Name={NamePrivate})</DisplayString>
+  </Type>
+
+  <Type Name="TObjectPtr&lt;*&gt;">
+    <DisplayString Condition="*(unsigned __int64*)this == 0">nullptr</DisplayString>
+    <DisplayString Condition="*(unsigned __int64*)this &amp; 1">Not resolved</DisplayString>
+    <DisplayString>(Name={(*(UObjectBase**)this)-&gt;NamePrivate}, Class={(*(UObjectBase**)&amp;(*(UObjectBase**)this)-&gt;ClassPrivate)-&gt;NamePrivate})</DisplayString>
+    <Expand>
+      <ExpandedItem Condition="*(unsigned __int64*)this != 0 &amp;&amp; (*(unsigned __int64*)this &amp; 1) == 0">*(UObjectBase**)this</ExpandedItem>
+    </Expand>
+  </Type>
+  <Type Name="ObjectPtr_Private::TNonAccessTrackedObjectPtr&lt;*&gt;">
+    <DisplayString>{ObjectPtr}</DisplayString>
+    <Expand>
+      <ExpandedItem>ObjectPtr</ExpandedItem>
+    </Expand>
+  </Type>
+
+  <Type Name="FWeakObjectPtr">
+    <Intrinsic Name="_Item" Expression="&amp;GObjectArrayForDebugVisualizers-&gt;Objects[ObjectIndex / FChunkedFixedUObjectArray::NumElementsPerChunk][ObjectIndex % FChunkedFixedUObjectArray::NumElementsPerChunk]"/>
+    <DisplayString Condition="ObjectSerialNumber &lt; 1">nullptr</DisplayString>
+    <DisplayString Condition="_Item()-&gt;SerialNumber != ObjectSerialNumber">STALE</DisplayString>
+    <DisplayString>(Name={((UObjectBase*)_Item()-&gt;Object)-&gt;NamePrivate}, Class={(*(UObjectBase**)&amp;((UObjectBase*)_Item()-&gt;Object)-&gt;ClassPrivate)-&gt;NamePrivate})</DisplayString>
+    <Expand>
+      <ExpandedItem Condition="ObjectSerialNumber &gt;= 1 &amp;&amp; _Item()-&gt;SerialNumber == ObjectSerialNumber">(UObjectBase*)_Item()-&gt;Object</ExpandedItem>
+    </Expand>
+  </Type>
+  <Type Name="TWeakObjectPtr&lt;*&gt;">
+    <DisplayString>{WeakPtr}</DisplayString>
+    <Expand>
+      <ExpandedItem>WeakPtr</ExpandedItem>
+    </Expand>
+  </Type>
+
+  <!-- Not in Unreal.natvis. -->
+  <Type Name="FTopLevelAssetPath">
+    <DisplayString Condition="PackageName.ComparisonIndex.Value == 0">None</DisplayString>
+    <DisplayString Condition="AssetName.ComparisonIndex.Value == 0">{PackageName}</DisplayString>
+    <DisplayString>{PackageName}.{AssetName}</DisplayString>
+  </Type>
+  <Type Name="FSoftObjectPath">
+    <DisplayString Condition="SubPathString.Data.ArrayNum &gt; 1">{AssetPath}:{SubPathString}</DisplayString>
+    <DisplayString>{AssetPath}</DisplayString>
+  </Type>
+
+  <Type Name="TSizedInlineAllocator&lt;*,*,*&gt;::ForElementType&lt;*&gt;">
+    <Intrinsic Name="_GetData" Expression="(uint8*)(SecondaryData.Data != 0 ? (unsigned __int64)SecondaryData.Data : (unsigned __int64)&amp;InlineData)"/>
+  </Type>
+
+  <Type Name="TBitArray&lt;*&gt;">
+    <Intrinsic Name="_GetBit" Expression="(((uint32*)AllocatorInstance._GetData())[Index / 32] &gt;&gt; (Index % 32)) &amp; 1">
+      <Parameter Name="Index" Type="int64"/>
+    </Intrinsic>
+    <DisplayString Condition="NumBits &lt; 0 || MaxBits &lt; NumBits">Invalid</DisplayString>
+    <DisplayString Condition="NumBits &gt; 0">NumBits={NumBits}, MaxBits={MaxBits}</DisplayString>
+    <DisplayString Condition="NumBits == 0">Empty, MaxBits={MaxBits}</DisplayString>
+    <Expand>
+      <IndexListItems>
+        <Size>NumBits &gt; 0 &amp;&amp; MaxBits &gt;= NumBits ? NumBits : 0</Size>
+        <ValueNode>_GetBit($i)</ValueNode>
+      </IndexListItems>
+    </Expand>
+  </Type>
+
+  <!-- $T1 is the set's element (TSetElement, TSparseSetElement from 5.7). -->
+  <Type Name="TSparseArray&lt;*,*&gt;">
+    <Intrinsic Name="_Count" Expression="Data.ArrayNum - NumFreeIndices"/>
+    <Intrinsic Name="_Valid" Expression="NumFreeIndices &gt;= 0 &amp;&amp; Data.ArrayNum &gt;= NumFreeIndices &amp;&amp; Data.ArrayMax &gt;= Data.ArrayNum"/>
+    <Intrinsic Name="_Used" Expression="AllocationFlags._GetBit(Index)">
+      <Parameter Name="Index" Type="int64"/>
+    </Intrinsic>
+    <Intrinsic Name="_At" Expression="($T1*)Data.AllocatorInstance._GetData() + Index">
+      <Parameter Name="Index" Type="int64"/>
+    </Intrinsic>
+    <DisplayString Condition="!_Valid()">Invalid</DisplayString>
+    <DisplayString Condition="_Count() &gt; 0">Num={_Count()}, Max={Data.ArrayMax}</DisplayString>
+    <DisplayString Condition="_Count() == 0 &amp;&amp; Data.ArrayMax &gt; 0">Empty, Max={Data.ArrayMax}</DisplayString>
+    <DisplayString Condition="_Count() == 0">Empty</DisplayString>
+    <Expand>
+      <CustomListItems>
+        <Variable Name="Index" InitialValue="0"/>
+        <Size>_Valid() ? _Count() : 0</Size>
+        <Loop Condition="Index &lt; Data.ArrayNum">
+          <If Condition="_Used(Index)">
+            <Item>*_At(Index)</Item>
+          </If>
+          <Exec>++Index</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <Type Name="TSet&lt;*,*,*&gt;">
+    <AlternativeType Name="TSparseSet&lt;*,*,*&gt;"/>
+    <DisplayString>{Elements}</DisplayString>
+    <Expand>
+      <CustomListItems>
+        <Variable Name="Index" InitialValue="0"/>
+        <Size>Elements._Valid() ? Elements._Count() : 0</Size>
+        <Loop Condition="Index &lt; Elements.Data.ArrayNum">
+          <If Condition="Elements._Used(Index)">
+            <Item>Elements._At(Index)-&gt;Value</Item>
+          </If>
+          <Exec>++Index</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <Type Name="TMapBase&lt;*,*,*,*&gt;">
+    <AlternativeType Name="TSparseMapBase&lt;*,*,*,*&gt;"/>
+    <DisplayString>{Pairs.Elements}</DisplayString>
+    <Expand>
+      <CustomListItems>
+        <Variable Name="Index" InitialValue="0"/>
+        <Size>Pairs.Elements._Valid() ? Pairs.Elements._Count() : 0</Size>
+        <Loop Condition="Index &lt; Pairs.Elements.Data.ArrayNum">
+          <If Condition="Pairs.Elements._Used(Index)">
+            <Item Name="[{Pairs.Elements._At(Index)-&gt;Value.Key}]">Pairs.Elements._At(Index)-&gt;Value.Value</Item>
+          </If>
+          <Exec>++Index</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+</AutoVisualizer>

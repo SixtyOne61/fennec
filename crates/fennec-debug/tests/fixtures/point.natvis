@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The test natvis of the locals tests (tests/host.rs): a display string
-     and expanded items for the fixture's `Point`. -->
+     and expanded items for the fixture's `Point`, named items for its
+     `Slots`. -->
 <AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
   <Type Name="fennec_debuggee::Point">
     <DisplayString>({x}, {y})</DisplayString>
     <Expand>
       <Item Name="[sum]">x + y</Item>
       <Item Name="x">x</Item>
+    </Expand>
+  </Type>
+  <Type Name="fennec_debuggee::Slots">
+    <DisplayString>slots</DisplayString>
+    <Expand>
+      <CustomListItems>
+        <Variable Name="Index" InitialValue="0"/>
+        <Size>3</Size>
+        <Loop Condition="Index &lt; 4">
+          <If Condition="(used &gt;&gt; Index) &amp; 1">
+            <Item Name="[slot {values[Index]}]">values[Index]</Item>
+          </If>
+          <Exec>++Index</Exec>
+        </Loop>
+      </CustomListItems>
     </Expand>
   </Type>
 </AutoVisualizer>

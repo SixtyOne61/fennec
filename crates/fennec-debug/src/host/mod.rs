@@ -11,6 +11,7 @@
 
 mod engine;
 mod model;
+mod natvis;
 mod stdio;
 
 use crate::dap::{self, Out, Request};
@@ -770,18 +771,24 @@ impl Host {
     }
 
     /// Loads the `.natvis` files of `launch` / `attach`; one that fails is
-    /// told on the console, and the session goes on without it.
+    /// told on the console, and the session goes on without it. So is an
+    /// `Unreal.natvis` loaded without Fennec's entries.
     fn load_natvis(&self) {
         let Some(engine) = &self.engine else { return };
         for path in &self.natvis {
-            if let Err(said) = engine.load_natvis(path) {
-                log::warn!("debug host: cannot load {path}: {said}");
-                self.out.event(
-                    "output",
-                    json!({"category": "important",
-                           "output": format!("Cannot load {path}: {said}\n")}),
-                );
-            }
+            let problem = match engine.load_natvis(path) {
+                Ok(None) => continue,
+                Ok(Some(why)) => format!(
+                    "{path} could not be adapted to the debugger ({why}): \
+                     Unreal names and containers may show wrong values"
+                ),
+                Err(said) => format!("Cannot load {path}: {said}"),
+            };
+            log::warn!("debug host: {problem}");
+            self.out.event(
+                "output",
+                json!({"category": "important", "output": format!("{problem}\n")}),
+            );
         }
     }
 

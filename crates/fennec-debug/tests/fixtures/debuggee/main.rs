@@ -19,6 +19,14 @@ struct Point {
     y: i32,
 }
 
+/// Slots of which some are free (`used`), as in Unreal's `TMap`; shown by a
+/// test natvis, with the free ones left out and the others named.
+#[derive(Clone, Copy)]
+struct Slots {
+    used: u32,
+    values: [i32; 4],
+}
+
 #[inline(never)]
 fn add(a: i32, b: i32) -> i32 {
     let sum = a + b; // MARK: add_sum
@@ -35,7 +43,7 @@ fn compute(p: Point) -> i32 {
 /// Values the locals tests look at: a string and a vector (shown by Rust's
 /// own natvis, embedded in the PDB), a long string, a struct with a test
 /// natvis (`tests/fixtures/point.natvis`), a pointer to it and one to
-/// memory that cannot be read.
+/// memory that cannot be read, a container with named items.
 #[inline(never)]
 fn inspect(p: Point) -> usize {
     let name = String::from("fennec");
@@ -43,7 +51,12 @@ fn inspect(p: Point) -> usize {
     let items: Vec<u32> = (0..250).collect();
     let origin = &p as *const Point;
     let dangling = black_box(0x10usize) as *const Point;
-    black_box((&name, &long, &items, origin, dangling)); // MARK: inspect_values
+    let slots = Slots {
+        used: 0b1101,
+        values: [10, 11, 12, 13],
+    };
+    black_box((slots.used, slots.values));
+    black_box((&name, &long, &items, origin, dangling, &slots)); // MARK: inspect_values
     name.len() + long.len() + items.len()
 }
 

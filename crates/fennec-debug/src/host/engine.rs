@@ -3,6 +3,7 @@
 //! [`Interrupter::interrupt`], which DbgEng allows from any thread.
 
 use super::model::Model;
+use super::natvis;
 use crate::dap::Out;
 use crate::exceptions::{self, BreakCause, Call, Target};
 use serde_json::json;
@@ -1005,8 +1006,24 @@ impl Engine {
     }
 
     /// Loads the visualizers of a `.natvis` file; what DbgEng said if it
-    /// failed.
-    pub fn load_natvis(&self, path: &str) -> Result<(), String> {
+    /// failed. The engine's `Unreal.natvis` is loaded as DbgEng can read it
+    /// ([`natvis`]), or as it is if that fails: `Some` says why.
+    pub fn load_natvis(&self, path: &str) -> Result<Option<String>, String> {
+        if natvis::is_unreal(Path::new(path)) {
+            let adapted = natvis::write_adapted(Path::new(path)).and_then(|copy| {
+                let loaded = self.nvload(&copy.to_string_lossy());
+                let _ = std::fs::remove_file(&copy);
+                loaded
+            });
+            match adapted {
+                Ok(()) => return Ok(None),
+                Err(why) => return self.nvload(path).map(|()| Some(why)),
+            }
+        }
+        self.nvload(path).map(|()| None)
+    }
+
+    fn nvload(&self, path: &str) -> Result<(), String> {
         let said = self.execute(&format!(".nvload {path}"));
         log::info!("debug host: .nvload {path}: {}", said.trim());
         if said.to_ascii_lowercase().contains("successfully") {
@@ -1021,10 +1038,15 @@ impl Engine {
 mod tests {
     use super::*;
 
+    /// DbgEng's state belongs to the process (the host has one engine): with
+    /// two at once, a wait may never end. Each test holds this lock.
+    static ONE_ENGINE: Mutex<()> = Mutex::new(());
+
     /// Waits too short for the process to be created meanwhile, as when its
     /// creation is slow.
     #[test]
     fn a_wait_that_ends_before_the_process_exists_is_not_a_stop() {
+        let _one = ONE_ENGINE.lock().unwrap_or_else(|p| p.into_inner());
         let engine = Engine::load(Arc::new(Out::new(Box::new(std::io::sink())))).unwrap();
         let cmd = std::env::var("ComSpec").unwrap();
         engine
@@ -1043,5 +1065,33 @@ mod tests {
         assert!(process.is_some(), "stopped without a process");
         // The initial break itself, not left for later.
         assert!(exception.is_some_and(|e| exceptions::is_breakpoint(e.code)));
+    }
+
+    /// DbgEng refuses a file that expands a type a second time: Fennec's
+    /// entries take the place of the engine's.
+    #[test]
+    fn the_adapted_unreal_natvis_is_one_that_dbgeng_loads() {
+        let _one = ONE_ENGINE.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let unreal = dir.path().join("Unreal.natvis");
+        std::fs::write(
+            &unreal,
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+  <Type Name="TMapBase&lt;*,*,*,*&gt;">
+    <DisplayString>Empty</DisplayString>
+    <Expand><Item Name="[pairs]">Pairs</Item></Expand>
+  </Type>
+</AutoVisualizer>
+"#,
+        )
+        .unwrap();
+        let engine = Engine::load(Arc::new(Out::new(Box::new(std::io::sink())))).unwrap();
+        let adapted = natvis::write_adapted(&unreal).unwrap();
+        let loaded = engine.nvload(&adapted.to_string_lossy());
+        std::fs::remove_file(&adapted).unwrap();
+        assert_eq!(loaded, Ok(()));
+        // The two would not load together.
+        assert!(engine.nvload(&unreal.to_string_lossy()).is_err());
     }
 }

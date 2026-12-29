@@ -10,7 +10,9 @@
 //!   children are the natvis items (keys of the object, and the iterated
 //!   items of `ArrayItems`, `IndexListItems`, `LinkedListItems`…) plus a
 //!   `[Raw View]` child holding its fields; without, its fields and base
-//!   classes;
+//!   classes. A type without natvis takes that of its nearest base class
+//!   which has one, as in Visual Studio (DbgEng does not): an `AActor`
+//!   shows as a `UObjectBase`, a `TMap` as a `TMapBase`;
 //! - a pointer: its address, the natvis display of what it points to, and
 //!   the children of the pointee (so `UObject*` shows like `UObject`);
 //! - a synthetic object (natvis items, the locals themselves): its keys and
@@ -26,6 +28,7 @@
 
 use crate::values::{Unavailable, cut};
 use windows::Win32::System::Diagnostics::Debug::Extensions::*;
+use windows::Win32::System::Variant::VT_BSTR;
 use windows::core::{BSTR, Interface, PCWSTR};
 
 /// Name of the child that shows an object's fields when natvis replaced
@@ -34,6 +37,9 @@ pub const RAW_VIEW: &str = "[Raw View]";
 
 /// Fields read for the summary of a struct without a natvis display.
 const SUMMARY_FIELDS: usize = 4;
+
+/// How far up the base classes to look for a natvis display.
+const MAX_BASES: usize = 16;
 
 pub struct Model {
     host: IDebugHost,
@@ -141,7 +147,7 @@ pub struct Node {
     /// List the fields only (`[Raw View]`).
     raw: bool,
     listed: Option<Vec<Child>>,
-    items: Option<IModelIterator>,
+    items: Option<Items>,
     next_item: usize,
 }
 
@@ -167,12 +173,11 @@ impl Node {
         let listed = self.listed.get_or_insert_with(Vec::new);
         while listed.len() < wanted {
             let Some(items) = &self.items else { break };
-            let mut item = None;
-            match unsafe { items.GetNext(&mut item, None, None) } {
-                Ok(()) => {
+            match items.next() {
+                Ok((item, name)) => {
                     if let Some(object) = item {
                         listed.push(Child {
-                            name: format!("[{}]", self.next_item),
+                            name: name.unwrap_or_else(|| format!("[{}]", self.next_item)),
                             object,
                             raw: false,
                         });
@@ -192,13 +197,22 @@ impl Node {
 }
 
 /// The listed children of `object` and the iterator of its items.
-fn list(object: &IModelObject, raw: bool) -> (Vec<Child>, Option<IModelIterator>) {
+fn list(object: &IModelObject, raw: bool) -> (Vec<Child>, Option<Items>) {
     let target = kind(object) == Some(ObjectTargetObject);
     if raw {
         return (fields(object), None);
     }
-    let keys = keys(object);
-    let items = iterator(object);
+    let mut keys = keys(object);
+    let mut items = iterator(object);
+    if target
+        && keys.is_empty()
+        && items.is_none()
+        && own_display(object).is_none()
+        && let Some((base, _)) = inherited(object, MAX_BASES)
+    {
+        keys = self::keys(&base);
+        items = iterator(&base);
+    }
     if target && keys.is_empty() && items.is_none() {
         return (fields(object), None);
     }
@@ -215,6 +229,19 @@ fn list(object: &IModelObject, raw: bool) -> (Vec<Child>, Option<IModelIterator>
 
 fn kind(object: &IModelObject) -> Option<ModelObjectKind> {
     unsafe { object.GetKind() }.ok()
+}
+
+/// The nearest base class of `object` with a display, and this display.
+fn inherited(object: &IModelObject, depth: usize) -> Option<(IModelObject, String)> {
+    if depth == 0 {
+        return None;
+    }
+    raw_values(object, SymbolBaseClass)
+        .into_iter()
+        .find_map(|base| match own_display(&base.object) {
+            Some(shown) => Some((base.object, shown)),
+            None => inherited(&base.object, depth - 1),
+        })
 }
 
 /// The keys of `object` that hold values (natvis items, locals), not its
@@ -243,37 +270,76 @@ fn keys(object: &IModelObject) -> Vec<Child> {
     found
 }
 
-/// Base classes then fields of an object of the program. Only those have
-/// raw values: asking another kind of object gives no enumerator.
+/// Base classes then fields of an object of the program.
 fn fields(object: &IModelObject) -> Vec<Child> {
+    let mut found = raw_values(object, SymbolBaseClass);
+    found.append(&mut raw_values(object, SymbolField));
+    found
+}
+
+/// The base classes or the fields of an object of the program. Only those
+/// have raw values: asking another kind of object gives no enumerator.
+fn raw_values(object: &IModelObject, symbol: SymbolKind) -> Vec<Child> {
     let mut found = Vec::new();
     if kind(object) != Some(ObjectTargetObject) {
         return found;
     }
-    for symbol in [SymbolBaseClass, SymbolField] {
-        let Ok(raw) = (unsafe { object.EnumerateRawValues(symbol, 0) }) else {
-            continue;
-        };
-        loop {
-            let mut name = BSTR::new();
-            let mut value = None;
-            if unsafe { raw.GetNext(Some(&mut name), None, Some(&mut value)) }.is_err() {
-                break;
-            }
-            if let Some(value) = value {
-                found.push(Child {
-                    name: name.to_string(),
-                    object: value,
-                    raw: false,
-                });
-            }
+    let Ok(raw) = (unsafe { object.EnumerateRawValues(symbol, 0) }) else {
+        return found;
+    };
+    loop {
+        let mut name = BSTR::new();
+        let mut value = None;
+        if unsafe { raw.GetNext(Some(&mut name), None, Some(&mut value)) }.is_err() {
+            break;
+        }
+        if let Some(value) = value {
+            found.push(Child {
+                name: name.to_string(),
+                object: value,
+                raw: false,
+            });
         }
     }
     found
 }
 
+/// The items of an iterable object, read one by one.
+struct Items {
+    iterator: IModelIterator,
+    /// How many indexers each item comes with.
+    dimensions: usize,
+}
+
+impl Items {
+    /// The next item, and its name if its natvis gives one (the key of a
+    /// `TMap`'s value); `Err` after the last.
+    fn next(&self) -> windows::core::Result<(Option<IModelObject>, Option<String>)> {
+        let mut item = None;
+        let mut indexers = vec![None; self.dimensions];
+        let wanted = (self.dimensions > 0).then_some(&mut indexers[..]);
+        unsafe { self.iterator.GetNext(&mut item, wanted, None) }?;
+        let name = match indexers.as_slice() {
+            [Some(index)] => item_name(index),
+            _ => None,
+        };
+        Ok((item, name))
+    }
+}
+
+/// The text of an item's index; `None` for a number, its position.
+fn item_name(index: &IModelObject) -> Option<String> {
+    let value = unsafe { index.GetIntrinsicValue() }.ok()?;
+    // SAFETY: `vt` says which member of the union is set.
+    let text = unsafe {
+        let value = &value.Anonymous.Anonymous;
+        (value.vt == VT_BSTR).then(|| value.Anonymous.bstrVal.to_string())
+    }?;
+    (!text.is_empty()).then(|| cut(&text))
+}
+
 /// The iterator of `object`'s items (an array, natvis `ArrayItems`…).
-fn iterator(object: &IModelObject) -> Option<IModelIterator> {
+fn iterator(object: &IModelObject) -> Option<Items> {
     let mut concept = None;
     unsafe {
         object
@@ -281,7 +347,11 @@ fn iterator(object: &IModelObject) -> Option<IModelIterator> {
             .ok()?
     };
     let concept: IIterableConcept = concept?.cast().ok()?;
-    unsafe { concept.GetIterator(object) }.ok()
+    let dimensions = unsafe { concept.GetDefaultIndexDimensionality(object) }.unwrap_or(0);
+    Some(Items {
+        iterator: unsafe { concept.GetIterator(object) }.ok()?,
+        dimensions: usize::try_from(dimensions).unwrap_or(0),
+    })
 }
 
 /// The display string of `object`: a natvis `DisplayString`, a number…
@@ -296,6 +366,12 @@ fn display(object: &IModelObject) -> Option<String> {
     unsafe { concept.ToDisplayString(object, None::<&IKeyStore>) }
         .ok()
         .map(|s| s.to_string())
+}
+
+/// The display of an object of the program by its own type; `None` when its
+/// natvis gives nothing, as DbgEng does for one it cannot evaluate.
+fn own_display(object: &IModelObject) -> Option<String> {
+    display(object).filter(|shown| !shown.is_empty())
 }
 
 fn type_info(object: &IModelObject) -> Option<IDebugHostType> {
@@ -353,7 +429,9 @@ fn describe(model: &Model, object: &IModelObject) -> Described {
         }
         Some(ObjectTargetObject) => {
             let name = type_name(object);
-            let value = display(object).unwrap_or_else(|| summary(object));
+            let value = own_display(object)
+                .or_else(|| inherited(object, MAX_BASES).map(|(_, shown)| shown))
+                .unwrap_or_else(|| summary(object));
             let expandable = type_info(object)
                 .as_ref()
                 .and_then(type_kind)
@@ -431,9 +509,9 @@ fn summary(object: &IModelObject) -> String {
     let mut parts = Vec::new();
     for field in fields.iter().take(SUMMARY_FIELDS) {
         let value = match kind(&field.object) {
-            Some(ObjectIntrinsic) | Some(ObjectTargetObject) => {
-                display(&field.object).unwrap_or_else(|| "{…}".into())
-            }
+            Some(ObjectIntrinsic) | Some(ObjectTargetObject) => own_display(&field.object)
+                .or_else(|| inherited(&field.object, MAX_BASES).map(|(_, shown)| shown))
+                .unwrap_or_else(|| "{…}".into()),
             Some(ObjectError) => "?".into(),
             _ => "…".into(),
         };

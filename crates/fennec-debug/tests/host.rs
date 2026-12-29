@@ -845,6 +845,19 @@ fn locals_go_through_natvis_by_pages() {
         5
     );
 
+    // Items named by their natvis (a `TMap`'s keys), the free slot left out.
+    let slots = children(&mut client, find(&locals, "slots"), 0, 100);
+    let slots = slots["variables"].as_array().unwrap();
+    let shown: Vec<(&str, i64)> = slots
+        .iter()
+        .filter(|v| v["name"] != "[Raw View]")
+        .map(|v| (v["name"].as_str().unwrap(), number(v)))
+        .collect();
+    assert_eq!(
+        shown,
+        [("[slot 10]", 10), ("[slot 12]", 12), ("[slot 13]", 13)]
+    );
+
     // Memory that cannot be read is shown as such, never as an error.
     let dangling = find(&locals, "dangling").clone();
     let value = dangling["value"].as_str().unwrap();
@@ -890,6 +903,34 @@ fn locals_go_through_natvis_by_pages() {
     client.ok("continue", json!({"threadId": thread}));
     assert_eq!(client.event("exited")["exitCode"], 7);
     client.event("terminated");
+    client.ok("disconnect", json!({}));
+    client.wait_exit();
+}
+
+#[test]
+fn an_unreal_natvis_that_cannot_be_adapted_is_told_and_loaded_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Unreal.natvis");
+    let point = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/point.natvis");
+    std::fs::copy(point, &path).unwrap();
+    // The host takes the variables of `env`: no folder for its copy.
+    let nowhere = dir.path().join("nowhere");
+    let mut client = Client::start();
+    client.ok(
+        "setBreakpoints",
+        json!({"source": {"path": source_path()}, "breakpoints": [{"line": mark("inspect_values")}]}),
+    );
+    client.launch_with(
+        "inspect",
+        json!({"natvis": [path], "env": {"TMP": nowhere, "TEMP": nowhere}}),
+    );
+    let output = client.event("output");
+    assert_eq!(output["category"], "important", "{output}");
+    let text = output["output"].as_str().unwrap();
+    assert!(text.contains("could not be adapted"), "{text}");
+    client.ok("configurationDone", json!({}));
+    let thread = client.stopped()["threadId"].clone();
+    assert_eq!(find(&client.locals(&thread), "p")["value"], "(2, 3)");
     client.ok("disconnect", json!({}));
     client.wait_exit();
 }
