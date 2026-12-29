@@ -479,6 +479,54 @@ fn a_debug_break_stops_and_continues_past_it() {
 }
 
 #[test]
+fn ensures_go_on_and_a_check_stops_when_ensures_are_skipped() {
+    let mut client = Client::start();
+    client.launch_with("asserts", json!({"stopOnEnsure": false}));
+    client.ok("configurationDone", json!({}));
+    for expected in [
+        "check",
+        "passed_ensure_then_break",
+        "passed_ensure_then_virtual_call",
+    ] {
+        let stopped = client.stopped();
+        let frames = client.top_frames(&stopped["threadId"].clone());
+        assert!(
+            frames[0]["name"].as_str().unwrap().contains(expected),
+            "{expected}: {frames:#?}"
+        );
+        client.ok("continue", json!({}));
+    }
+    for _ in 0..2 {
+        let output = client.event("output");
+        assert!(
+            output["output"].as_str().unwrap().contains("Ensure failed"),
+            "{output}"
+        );
+    }
+    assert_eq!(client.event("exited")["exitCode"], 7);
+    client.ok("disconnect", json!({}));
+    client.wait_exit();
+}
+
+#[test]
+fn an_ensure_stops_by_default() {
+    let mut client = Client::start();
+    client.launch_with("asserts", json!({}));
+    client.ok("configurationDone", json!({}));
+    let stopped = client.stopped();
+    assert_eq!(stopped["description"], "Debug break");
+    let frames = client.top_frames(&stopped["threadId"].clone());
+    assert!(
+        frames[0]["name"].as_str().unwrap().contains("ensure"),
+        "{frames:#?}"
+    );
+    client.ok("terminate", json!({}));
+    client.event("terminated");
+    client.ok("disconnect", json!({}));
+    client.wait_exit();
+}
+
+#[test]
 fn an_attached_process_survives_disconnect_and_a_killed_host() {
     let mut debuggee = Command::new(DEBUGGEE)
         .arg("loop")

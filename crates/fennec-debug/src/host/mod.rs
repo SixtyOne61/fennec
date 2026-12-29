@@ -14,7 +14,7 @@ mod model;
 mod stdio;
 
 use crate::dap::{self, Out, Request};
-use crate::exceptions;
+use crate::exceptions::{self, BreakCause};
 use crate::launch::{self, LaunchArgs};
 use crate::paths::{self, Match};
 use crate::values;
@@ -434,14 +434,15 @@ impl Host {
         })
     }
 
-    /// A debug break of an Unreal `ensure` (see
-    /// [`exceptions::is_ensure_break`]).
+    /// A debug break of an Unreal `ensure`: told by the assertion function
+    /// called just before the break, or by the frames' names for an engine
+    /// that has none (see [`exceptions::is_ensure_break`]).
     fn is_ensure(&self) -> bool {
         let Some(engine) = &self.engine else {
             return false;
         };
-        let names: Vec<String> = engine
-            .stack(3)
+        let frames = engine.stack(2);
+        let names: Vec<String> = frames
             .iter()
             .enumerate()
             .map(|(i, f)| {
@@ -454,7 +455,23 @@ impl Host {
             })
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        exceptions::is_ensure_break(&names)
+        let cause = frames
+            .first()
+            .and_then(|f| engine.last_return(f.instruction))
+            .and_then(|address| engine.break_cause(address))
+            .or_else(|| {
+                // `UE_DEBUG_BREAK` (a Fatal log) not inlined: its break is
+                // alone in a lambda, the call is in the function around it.
+                let [top, caller, ..] = names[..] else {
+                    return None;
+                };
+                exceptions::is_own_lambda(top, caller)
+                    .then(|| engine.break_cause(frames[1].instruction))?
+            });
+        match cause {
+            Some(cause) => cause == BreakCause::Ensure,
+            None => exceptions::is_ensure_break(&names),
+        }
     }
 
     /// A pause shows the first thread (the main one), not the break-in

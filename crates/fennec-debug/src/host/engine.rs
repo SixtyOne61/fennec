@@ -4,7 +4,7 @@
 
 use super::model::Model;
 use crate::dap::Out;
-use crate::exceptions;
+use crate::exceptions::{self, BreakCause, Call, Target};
 use serde_json::json;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,11 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::DEBUG_ONLY_THIS_PROCESS;
 use windows::core::{GUID, HRESULT, Interface, PCWSTR, Ref, implement, s};
+
+/// How far back to look for the assertion's call of a debug break, in bytes:
+/// it was under 256 for all those of UE 5.7's Core and RenderCore and of a
+/// large project's DebugGame module.
+const ASSERT_CODE_LEN: u64 = 512;
 
 /// `dbgeng.dll` to load: the Debugging Tools of the Windows SDK when they
 /// are installed (a newer engine), else the one of Windows.
@@ -337,6 +342,8 @@ pub struct Engine {
     client: IDebugClient5,
     control: IDebugControl4,
     symbols: IDebugSymbols3,
+    data: IDebugDataSpaces,
+    registers: IDebugRegisters,
     system: IDebugSystemObjects4,
     _events: IDebugEventCallbacksWide,
     _output: IDebugOutputCallbacksWide,
@@ -373,6 +380,8 @@ impl Engine {
         let err = |what: &str, e: windows::core::Error| format!("{what}: {e}");
         let control: IDebugControl4 = client.cast().map_err(|e| err("IDebugControl4", e))?;
         let symbols: IDebugSymbols3 = client.cast().map_err(|e| err("IDebugSymbols3", e))?;
+        let data: IDebugDataSpaces = client.cast().map_err(|e| err("IDebugDataSpaces", e))?;
+        let registers: IDebugRegisters = client.cast().map_err(|e| err("IDebugRegisters", e))?;
         let system: IDebugSystemObjects4 =
             client.cast().map_err(|e| err("IDebugSystemObjects4", e))?;
         let log = Arc::new(Mutex::new(EventLog::default()));
@@ -428,6 +437,8 @@ impl Engine {
             client,
             control,
             symbols,
+            data,
+            registers,
             system,
             _events: events,
             _output: output,
@@ -692,6 +703,88 @@ impl Engine {
                 .GetNameByOffsetWide(offset, Some(buf), Some(size), Some(&mut displacement))
         })?;
         Some((name, displacement))
+    }
+
+    /// Reads the debuggee's memory; fewer bytes than asked at the edge of
+    /// what is mapped, none if `offset` is not.
+    fn read(&self, offset: u64, len: usize) -> Vec<u8> {
+        let mut buf = vec![0u8; len];
+        let mut read = 0u32;
+        let result = unsafe {
+            self.data
+                .ReadVirtual(offset, buf.as_mut_ptr().cast(), len as u32, Some(&mut read))
+        };
+        buf.truncate(if result.is_ok() { read as usize } else { 0 });
+        buf
+    }
+
+    /// The return address of the last call the current thread's top function
+    /// (stopped at `instruction`) made: still just under the top of the
+    /// stack. `None` if it made none.
+    pub fn last_return(&self, instruction: u64) -> Option<u64> {
+        let top = unsafe { self.registers.GetStackOffset() }.ok()?;
+        let bytes = self.read(top.checked_sub(8)?, 8);
+        let address = u64::from_le_bytes(bytes.try_into().ok()?);
+        // Left there by another function otherwise.
+        let (called_in, _) = self.name_at(address)?;
+        (called_in == self.name_at(instruction)?.0).then_some(address)
+    }
+
+    /// Why a function breaks after a call that returned to `address`: this
+    /// call, or the nearest one before it in the function that says so.
+    ///
+    /// An older call to an ensure's function counts only if it belongs to
+    /// the same statement: its arguments alone were destroyed since, on the
+    /// same source line. Otherwise that ensure may well have passed, and
+    /// the break be another one, which must stop.
+    ///
+    /// The bytes before the break itself are no proof: an optimized build
+    /// makes the assertions of a function share one `int3`.
+    pub fn break_cause(&self, address: u64) -> Option<BreakCause> {
+        let (_, displacement) = self.name_at(address)?;
+        let (_, module) = self.module_at(address)?;
+        let len = displacement.min(ASSERT_CODE_LEN);
+        let code = self.read(address - len, len as usize);
+        if code.len() as u64 != len {
+            return None;
+        }
+        // The call and the import table are in the module of the break:
+        // bytes that only look like a call must not load other symbols.
+        let in_module = |at: u64| self.module_at(at).is_some_and(|(_, base)| base == module);
+        let callee = |call: &Call| {
+            let target = match call.target {
+                Target::Direct(target) => in_module(target).then_some(target)?,
+                Target::Indirect(slot) => {
+                    let slot = in_module(slot).then(|| self.read(slot, 8))?;
+                    u64::from_le_bytes(slot.try_into().ok()?)
+                }
+            };
+            self.name_at(target)
+                .and_then(|(name, displacement)| (displacement == 0).then_some(name))
+        };
+        let mut last_call_seen = false;
+        let mut only_destructions = true;
+        for call in exceptions::calls_before(&code, address) {
+            let Some(name) = callee(&call) else {
+                continue;
+            };
+            let is_last = call.returns_to == address;
+            last_call_seen |= is_last;
+            match exceptions::break_cause(&name) {
+                Some(BreakCause::Ensure) => {
+                    let same_statement = is_last
+                        || (last_call_seen
+                            && only_destructions
+                            && self
+                                .line_at(call.at)
+                                .is_some_and(|line| self.line_at(address - 1) == Some(line)));
+                    return same_statement.then_some(BreakCause::Ensure);
+                }
+                Some(cause) => return Some(cause),
+                None => only_destructions &= exceptions::destroys_arguments(&name),
+            }
+        }
+        None
     }
 
     /// Source file and line of `offset`.

@@ -2,12 +2,13 @@
 //! lines. The tests find lines by their `MARK:` comments, so this file can
 //! be edited freely as long as the marks stay on the right statements.
 //!
-//! `fennec-debuggee [run|loop|crash|break|inspect]`: `run` computes and exits with
+//! `fennec-debuggee [run|loop|crash|break|asserts|inspect]`: `run` computes and exits with
 //! the code in `FENNEC_DEBUGGEE_EXIT`, `loop` computes then spins until
 //! killed, `crash` writes to an invalid address (an access violation
 //! nothing handles), `break` writes to the debugger output, runs a
 //! breakpoint instruction (what Unreal's `ensure` does under a debugger)
-//! and exits like `run`, `inspect` calls [`inspect`] then exits like `run`.
+//! and exits like `run`, `asserts` breaks as Unreal's assertions do
+//! ([`unreal`]) and exits like `run`, `inspect` calls [`inspect`] then exits like `run`.
 
 use std::hint::black_box;
 
@@ -81,6 +82,149 @@ fn debug_break() {
     }
 }
 
+/// Breaks laid out as those of UE 5.7's assertion macros: a call to a
+/// function named as Unreal's, then `int3` in the calling function.
+#[cfg(target_arch = "x86_64")]
+mod unreal {
+    use std::hint::black_box;
+
+    #[allow(non_snake_case)]
+    pub mod UE {
+        pub mod Assert {
+            pub mod Private {
+                #[inline(never)]
+                pub extern "C" fn ExecCheckImplInternal() {
+                    std::hint::black_box(1);
+                }
+                #[inline(never)]
+                pub extern "C" fn EnsureFailed() {
+                    std::hint::black_box(2);
+                }
+            }
+        }
+    }
+
+    #[allow(non_snake_case)]
+    pub mod FDebug {
+        #[inline(never)]
+        pub extern "C" fn CheckVerifyFailedImpl2() {
+            std::hint::black_box(3);
+        }
+    }
+
+    /// The `FString` argument destroyed before the break.
+    #[allow(non_snake_case)]
+    pub mod FMemory {
+        #[inline(never)]
+        pub extern "C" fn Free() {
+            std::hint::black_box(4);
+        }
+    }
+
+    #[inline(never)]
+    extern "C" fn other_call() {
+        black_box(5);
+    }
+
+    /// `ensure(ok); other_call(); __debugbreak();`: the ensure passed, the
+    /// break is not its own.
+    #[inline(never)]
+    pub fn passed_ensure_then_break() {
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "jmp 2f",
+                "call {}",
+                "2:",
+                "call {}",
+                "nop",
+                "int3",
+                "add rsp, 32",
+                sym UE::Assert::Private::ExecCheckImplInternal,
+                sym other_call,
+                clobber_abi("C"),
+            );
+        }
+    }
+
+    /// The same with a call through a register, which is not decoded.
+    #[inline(never)]
+    pub fn passed_ensure_then_virtual_call() {
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "lea rax, [rip + {}]",
+                "jmp 2f",
+                "call {}",
+                "2:",
+                "call rax",
+                "nop",
+                "int3",
+                "add rsp, 32",
+                sym other_call,
+                sym UE::Assert::Private::ExecCheckImplInternal,
+                clobber_abi("C"),
+            );
+        }
+    }
+
+    /// An imported function is called through a pointer.
+    static IMPORTED: extern "C" fn() = UE::Assert::Private::ExecCheckImplInternal;
+
+    #[inline(never)]
+    pub fn ensure() {
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "call qword ptr [rip + {}]",
+                "nop",
+                "int3",
+                "add rsp, 32",
+                sym IMPORTED,
+                clobber_abi("C"),
+            );
+        }
+    }
+
+    #[inline(never)]
+    pub fn ensure_msgf() {
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "call {}",
+                "call {}",
+                "nop",
+                "int3",
+                "add rsp, 32",
+                sym UE::Assert::Private::EnsureFailed,
+                sym FMemory::Free,
+                clobber_abi("C"),
+            );
+        }
+    }
+
+    /// As the optimizer lays it out: the break is the one of an ensure of
+    /// the same function.
+    #[inline(never)]
+    pub fn check() {
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "call {}",
+                "jmp 2f",
+                "call {}",
+                "2:",
+                "nop",
+                "int3",
+                "add rsp, 32",
+                sym FDebug::CheckVerifyFailedImpl2,
+                sym UE::Assert::Private::ExecCheckImplInternal,
+                clobber_abi("C"),
+            );
+        }
+    }
+}
+
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
     let p = Point { x: 2, y: 3 };
@@ -92,6 +236,15 @@ fn main() {
             exit(result)
         }
         "crash" => crash(),
+        #[cfg(target_arch = "x86_64")]
+        "asserts" => {
+            unreal::ensure();
+            unreal::ensure_msgf();
+            unreal::check();
+            unreal::passed_ensure_then_break();
+            unreal::passed_ensure_then_virtual_call();
+            exit(result)
+        }
         "break" => {
             debug_break();
             exit(result)
