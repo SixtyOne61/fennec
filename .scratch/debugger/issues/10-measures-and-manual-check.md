@@ -40,3 +40,18 @@ Left for the author's workstation (32 GB):
 - Everything about the UI: toolbar, gutter, Debug panel, focus on stop, highlight, notices.
 
 The script used here can be reused: ask for it, it is not kept in the repo.
+
+2026-12-29 (agent), **on the author's workstation** (i7-12700KF, 32 GB), DebugGame Editor. The host was driven over DAP with the installed v0.12.1; the UI through WebView2's debugging port, in a debug build of `d905fca` with its own settings. Figures in `docs/performance.md`.
+
+Works:
+- **Debug from the toolbar**, breakpoint from the gutter and F9 (hollow, then filled), stop line, status bar, call stack, engine frames folded / shown, click on an engine frame (opens the engine's file), F5 / F10 / F11 / Shift+F11, Pause, Stop.
+- **`ensure`** stops with the setting on. **Crash**: `debug gpf` stops as "Access violation … (second chance)"; `debug crash` is a Fatal log, and stops as "Debug break".
+- **Attach** to an editor started outside Fennec (by a script, not the launcher): the picker opens in 0.2 s with the project's editor first, attached in 1.4 s; a breakpoint set while running hits; Detach, and killing the host, leave the editor running.
+- Stop closes the editor in about 0.5 s and no debug host is left.
+
+Found: tickets 12 (expanding `this` freezes Locals), 13 (DebugGame editor not detected), 14 (plain `ensure` stops with the setting off), 15 (rare stop in ntdll at launch), 16 (natvis gaps).
+
+Left for a human:
+- Live Coding during a session, then the breakpoint in the patched function (it needs an edit of Powerz's code).
+- Fennec comes to the front at a stop (not conclusive by script), and the look and feel of the UI.
+- Call stack without engine symbols; `FString` (ticket 16); attach to an editor started from the launcher.

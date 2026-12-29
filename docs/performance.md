@@ -180,3 +180,18 @@ Debug host (`fennec.exe debug-host`, release), private memory, Powerz DebugGame 
 | After Stop / Detach | the host process has exited (0) | exits at once |
 
 Before ticket 11 a single breakpoint made the host read every module's PDB: over 5 GB in under a minute on attach, `setBreakpoints` unanswered after 2 minutes. Locals are the next cost: the data model loads the PDBs of the types it walks (CoreUObject, Engine...), hundreds of MB.
+
+Measured again on 2026-12-29 on **the workstation (i7-12700KF, 32 GB)**, with the editor fully up: Powerz DebugGame Editor, the host of the installed v0.12.1 driven over DAP, warm disk cache, one run each unless said otherwise.
+
+| Scenario | Time | Host private memory |
+| --- | --- | --- |
+| Editor's main window, without a debugger | 10.5, 11.5 and 12.0 s (3 runs) | — |
+| Editor's main window, under Debug, no breakpoint | 12.9 s | 42 MB |
+| Launch with a breakpoint in a project `Tick`, first hit | 18.6 s | 217 MB |
+| Attach to a running editor | 1.3 s | 44 MB |
+| Paused, 12-frame stack / the locals | 0.3 s / 0.5 s | 396 MB / 567 MB |
+| Expanding `this` (15 members) | 0.11 s | 606 MB |
+| Expanding `this` 3 levels | 13 s with the reads | 1,166 MB |
+| Stop | editor gone in 0.5–0.7 s | the host process has exited |
+
+From the UI (debug build of Fennec), the build check before Debug takes 2 to 5 s; the first launch, cold, took 43 s to reach the breakpoint after an early stop, the next one 17 s.

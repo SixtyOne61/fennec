@@ -42,6 +42,11 @@ Fennec stays a very light IDE. Now and then a user needs to debug something: the
 | 09 | README, GLOSSARY, architecture: positioning | 01-08 |
 | 10 | Measures and manual check on Powerz (author's machine) | 01-09, 11 |
 | 11 | Bind breakpoints only in the modules that can hold the file (found by 10) | 01, 03 |
+| 12 | Expanding a value with two members of the same name freezes Locals (found by 10) | |
+| 13 | The DebugGame editor is not seen as running (found by 10) | |
+| 14 | "Stop at ensures" off still stops at a plain `ensure(x)` (found by 10) | |
+| 15 | Debug sometimes stops in ntdll before the editor starts (found by 10) | |
+| 16 | Natvis: FName, UObject and TMap show raw or wrong values (found by 10) | 12 |
 
 ## Non-goals (this phase)
 
