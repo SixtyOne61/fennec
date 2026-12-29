@@ -1,6 +1,7 @@
 //! Whether the editor of a project runs, without getting in the way of its log.
 //!
-//! The process list comes first: an `UnrealEditor.exe` whose command line names
+//! The process list comes first: an `UnrealEditor.exe` (or its build in another
+//! configuration, `UnrealEditor-Win64-DebugGame.exe`) whose command line names
 //! the `.uproject`. Only when an editor runs whose project cannot be told (its
 //! command line is unreadable or does not name a project file, e.g. opened from
 //! the project browser) do we fall back to the log share-mode check, which
@@ -9,8 +10,32 @@
 use crate::log_tail::log_in_use;
 use std::path::Path;
 
-/// Executable names of the editor (UE5, then UE4).
-const EDITOR_EXES: [&str; 2] = ["unrealeditor.exe", "ue4editor.exe"];
+/// Executable names of the editor (UE5, then UE4), without the extension.
+const EDITOR_STEMS: [&str; 2] = ["unrealeditor", "ue4editor"];
+
+/// Configurations that may end the name of an editor executable.
+const CONFIGURATIONS: [&str; 5] = ["debug", "debuggame", "development", "test", "shipping"];
+
+/// `true` for `UnrealEditor.exe` and `UnrealEditor-<Platform>-<Configuration>.exe`
+/// (case ignored). The commandlet hosts (`UnrealEditor-Cmd.exe`,
+/// `UnrealEditor-Win64-DebugGame-Cmd.exe`) are not the editor.
+fn is_editor_exe(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let Some(stem) = name.strip_suffix(".exe") else {
+        return false;
+    };
+    let mut parts = stem.split('-');
+    if !parts.next().is_some_and(|s| EDITOR_STEMS.contains(&s)) {
+        return false;
+    }
+    match (parts.next(), parts.next(), parts.next()) {
+        (None, ..) => true,
+        (Some(platform), Some(configuration), None) => {
+            !platform.is_empty() && CONFIGURATIONS.contains(&configuration)
+        }
+        _ => false,
+    }
+}
 
 /// `Some(true)` if the editor of `uproject` runs, `Some(false)` if it does not,
 /// `None` if it cannot be told on this platform.
@@ -100,8 +125,8 @@ fn editor_command_lines() -> Option<Vec<Option<String>>> {
                 .iter()
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
-            let exe = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
-            if EDITOR_EXES.contains(&exe.as_str()) {
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            if is_editor_exe(&exe) {
                 out.push(command_line(entry.th32ProcessID));
             }
             ok = Process32NextW(snap, &mut entry) != 0;
@@ -163,6 +188,38 @@ mod tests {
 
     fn project() -> PathBuf {
         PathBuf::from(r"C:\Projects\Space L\SpaceL.uproject")
+    }
+
+    #[test]
+    fn knows_the_editor_in_every_configuration() {
+        for name in [
+            "UnrealEditor.exe",
+            "UNREALEDITOR.EXE",
+            "UE4Editor.exe",
+            "UnrealEditor-Win64-DebugGame.exe",
+            "UnrealEditor-Win64-Debug.exe",
+            "UE4Editor-Win64-DebugGame.exe",
+        ] {
+            assert!(is_editor_exe(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn commandlet_hosts_and_other_programs_are_not_the_editor() {
+        for name in [
+            "UnrealEditor-Cmd.exe",
+            "UE4Editor-Cmd.exe",
+            "UnrealEditor-Win64-DebugGame-Cmd.exe",
+            "UnrealEditor-Win64-Debug-Cmd.exe",
+            "UnrealEditor-Win64.exe",
+            "UnrealEditor-Core.dll",
+            "UnrealEditor",
+            "UnrealEditorServices.exe",
+            "MyUnrealEditor-Win64-DebugGame.exe",
+            "LiveCodingConsole.exe",
+        ] {
+            assert!(!is_editor_exe(name), "{name}");
+        }
     }
 
     #[test]
