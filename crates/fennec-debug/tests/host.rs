@@ -392,6 +392,75 @@ fn a_breakpoint_whose_stems_match_no_module_stays_unbound() {
     client.wait_exit();
 }
 
+/// A client stopped by a breakpoint at the slow line, and its thread.
+fn at_the_slow_line() -> (Client, Value) {
+    let mut client = Client::start();
+    client.launch("slow");
+    client.ok(
+        "setBreakpoints",
+        json!({"source": {"path": source_path()}, "breakpoints": [{"line": mark("slow_line")}]}),
+    );
+    client.ok("configurationDone", json!({}));
+    let stopped = client.stopped();
+    assert_eq!(stopped["reason"], "breakpoint");
+    let thread = stopped["threadId"].clone();
+    (client, thread)
+}
+
+/// A client stepping over the slow line, and the thread that steps.
+fn stepping_over_the_slow_line() -> (Client, Value) {
+    let (mut client, thread) = at_the_slow_line();
+    client.ok("next", json!({"threadId": thread}));
+    (client, thread)
+}
+
+#[test]
+fn a_step_over_a_slow_line_ends_on_the_next_one() {
+    let (mut client, thread) = stepping_over_the_slow_line();
+    // Wakes the host's wait, in its first slice then in a later one: the
+    // step goes on.
+    for _ in 0..2 {
+        std::thread::sleep(Duration::from_millis(50));
+        client.ok("threads", json!({}));
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let stopped = client.stopped();
+    assert_eq!(stopped["reason"], "step");
+    assert_eq!(stopped["threadId"], thread);
+    let frames = client.top_frames(&thread);
+    assert_eq!(frames[0]["line"], mark("slow_after"), "{frames:#?}");
+    client.ok("continue", json!({"threadId": thread}));
+    assert_eq!(client.event("exited")["exitCode"], 7);
+}
+
+#[test]
+fn a_breakpoint_set_during_a_step_pauses_instead_of_losing_the_step() {
+    let (mut client, thread) = stepping_over_the_slow_line();
+    std::thread::sleep(Duration::from_millis(300));
+    let set = client.ok(
+        "setBreakpoints",
+        json!({"source": {"path": source_path()}, "breakpoints": [{"line": mark("slow_after")}]}),
+    );
+    assert_eq!(set["breakpoints"][0]["verified"], true);
+    let stopped = client.stopped();
+    assert_eq!(stopped["reason"], "pause");
+    // The thread that was stepping, not the break-in's.
+    assert_eq!(stopped["threadId"], thread);
+    client.ok("continue", json!({"threadId": thread}));
+    assert_eq!(client.stopped()["reason"], "breakpoint");
+    client.ok("continue", json!({"threadId": thread}));
+    assert_eq!(client.event("exited")["exitCode"], 7);
+}
+
+#[test]
+fn a_disconnect_during_a_step_ends_without_a_stop() {
+    let (mut client, _) = stepping_over_the_slow_line();
+    std::thread::sleep(Duration::from_millis(300));
+    client.ok("disconnect", json!({}));
+    assert!(client.events.iter().all(|e| e["event"] != "stopped"));
+    client.wait_exit();
+}
+
 #[test]
 fn pause_while_looping_then_disconnect_kills_the_launched_process() {
     let mut client = Client::start();
@@ -823,4 +892,21 @@ fn locals_go_through_natvis_by_pages() {
     client.event("terminated");
     client.ok("disconnect", json!({}));
     client.wait_exit();
+}
+
+#[test]
+fn a_breakpoint_set_while_running_after_a_stop_is_silent() {
+    let (mut client, thread) = at_the_slow_line();
+    client.ok("continue", json!({"threadId": thread}));
+    std::thread::sleep(Duration::from_millis(50));
+    client.ok("threads", json!({}));
+    std::thread::sleep(Duration::from_millis(250));
+    let set = client.ok(
+        "setBreakpoints",
+        json!({"source": {"path": source_path()}, "breakpoints": [{"line": mark("slow_after")}]}),
+    );
+    assert_eq!(set["breakpoints"][0]["verified"], true);
+    assert_eq!(client.stopped()["reason"], "breakpoint");
+    client.ok("continue", json!({"threadId": thread}));
+    assert_eq!(client.event("exited")["exitCode"], 7);
 }

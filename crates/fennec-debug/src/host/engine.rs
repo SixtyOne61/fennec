@@ -7,9 +7,10 @@ use crate::dap::Out;
 use crate::exceptions::{self, BreakCause, Call, Target};
 use serde_json::json;
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{HMODULE, S_FALSE};
 use windows::Win32::System::Diagnostics::Debug::Extensions::*;
 use windows::Win32::System::Diagnostics::Debug::{
     EXCEPTION_RECORD64, SYMOPT_AUTO_PUBLICS, SYMOPT_CASE_INSENSITIVE, SYMOPT_DEFERRED_LOADS,
@@ -17,16 +18,28 @@ use windows::Win32::System::Diagnostics::Debug::{
     SYMOPT_UNDNAME,
 };
 use windows::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
+    GetModuleHandleW, GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::DEBUG_ONLY_THIS_PROCESS;
-use windows::core::{GUID, HRESULT, Interface, PCWSTR, Ref, implement, s};
+use windows::core::{GUID, HRESULT, Interface, PCWSTR, Ref, implement, s, w};
 
 /// How far back to look for the assertion's call of a debug break, in bytes:
 /// it was under 256 for all those of UE 5.7's Core and RenderCore and of a
 /// large project's DebugGame module.
 const ASSERT_CODE_LEN: u64 = 512;
+
+/// What `WaitForEvent` returns for an exit interrupt (winerror.h).
+const E_PENDING: HRESULT = HRESULT(0x8000_000A_u32 as i32);
+/// More than the code of `DbgUiRemoteBreakin`, in bytes.
+const REMOTE_BREAKIN_LEN: u64 = 0x100;
+
+/// Address of `ntdll!DbgUiRemoteBreakin`.
+fn remote_breakin() -> Option<u64> {
+    let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+    let function = unsafe { GetProcAddress(ntdll, s!("DbgUiRemoteBreakin")) }?;
+    Some(function as usize as u64)
+}
 
 /// `dbgeng.dll` to load: the Debugging Tools of the Windows SDK when they
 /// are installed (a newer engine), else the one of Windows.
@@ -561,7 +574,24 @@ impl Engine {
 
     /// Waits up to `timeout_ms` for the target to stop.
     pub fn wait(&self, timeout_ms: u32) -> Wait {
-        if let Err(e) = unsafe { self.control.WaitForEvent(0, timeout_ms) } {
+        // Not the wrapper of `windows`, which hides `S_FALSE` (time out).
+        // SAFETY: a call of the interface's own method on a live interface.
+        let result = unsafe {
+            (Interface::vtable(&self.control).WaitForEvent)(
+                Interface::as_raw(&self.control),
+                DEBUG_WAIT_DEFAULT,
+                timeout_ms,
+            )
+        };
+        // The execution status is wrong after a time out: it reads
+        // `DEBUG_STATUS_BREAK`, with the target running or not created yet.
+        // `E_PENDING`: an exit interrupt, no stop either.
+        if result == S_FALSE || result == E_PENDING {
+            return Wait::Running;
+        }
+        // A pending interrupt would make DbgEng give up loading symbols.
+        let _ = unsafe { self.control.GetInterrupt() };
+        if let Err(e) = result.ok() {
             log::trace!("debug host: WaitForEvent: {e}");
         }
         match unsafe { self.control.GetExecutionStatus() } {
@@ -600,8 +630,26 @@ impl Engine {
         unsafe { self.control.SetExecutionStatus(status) }.map_err(|e| e.message())
     }
 
-    pub fn interrupt_active(&self) {
+    /// Stops the running target; the next [`Engine::wait`] sees it. A step
+    /// under way is dropped.
+    pub fn break_in(&self) {
+        // After a wait that timed out, DbgEng takes the target for stopped
+        // and ignores `SetInterrupt` until the status is put right.
+        if let Err(e) = self.go() {
+            log::debug!("debug host: break in: {e}");
+        }
         self.interrupter().interrupt(true);
+    }
+
+    /// The current thread is one made by a break-in (`DbgUiRemoteBreakin`).
+    /// Told by address: the symbols of `ntdll` may be missing at that time.
+    /// Windows maps `ntdll` at one address in every process.
+    pub fn on_breakin_thread(&self) -> bool {
+        let Some(start) = remote_breakin() else {
+            return false;
+        };
+        let code = start..start + REMOTE_BREAKIN_LEN;
+        self.stack(6).iter().any(|f| code.contains(&f.instruction))
     }
 
     pub fn terminate(&self) {
@@ -912,10 +960,11 @@ impl Engine {
     /// A code breakpoint at `offset`; its engine id.
     pub fn add_breakpoint(&self, offset: u64) -> Result<u32, String> {
         unsafe {
-            let bp = self
-                .control
-                .AddBreakpoint2(DEBUG_BREAKPOINT_CODE, DEBUG_ANY_ID)
-                .map_err(|e| e.message())?;
+            let bp = ManuallyDrop::new(
+                self.control
+                    .AddBreakpoint2(DEBUG_BREAKPOINT_CODE, DEBUG_ANY_ID)
+                    .map_err(|e| e.message())?,
+            );
             let set = bp
                 .SetOffset(offset)
                 .and_then(|()| bp.AddFlags(DEBUG_BREAKPOINT_ENABLED))
@@ -923,7 +972,7 @@ impl Engine {
             match set {
                 Ok(id) => Ok(id),
                 Err(e) => {
-                    let _ = self.control.RemoveBreakpoint2(&bp);
+                    let _ = self.control.RemoveBreakpoint2(&*bp);
                     Err(e.message())
                 }
             }
@@ -933,7 +982,10 @@ impl Engine {
     pub fn remove_breakpoint(&self, id: u32) {
         unsafe {
             if let Ok(bp) = self.control.GetBreakpointById2(id) {
-                let _ = self.control.RemoveBreakpoint2(&bp);
+                // Frees it: DbgEng does not count the references of its
+                // breakpoints, and a `Release` after this crashes the host.
+                let bp = ManuallyDrop::new(bp);
+                let _ = self.control.RemoveBreakpoint2(&*bp);
             }
         }
     }
@@ -962,5 +1014,34 @@ impl Engine {
         } else {
             Err(said.trim().to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Waits too short for the process to be created meanwhile, as when its
+    /// creation is slow.
+    #[test]
+    fn a_wait_that_ends_before_the_process_exists_is_not_a_stop() {
+        let engine = Engine::load(Arc::new(Out::new(Box::new(std::io::sink())))).unwrap();
+        let cmd = std::env::var("ComSpec").unwrap();
+        engine
+            .create_process(&format!("\"{cmd}\" /c exit"), None)
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let first = loop {
+            match engine.wait(0) {
+                Wait::Running => assert!(std::time::Instant::now() < deadline, "no stop"),
+                other => break other,
+            }
+        };
+        let (process, exception) = (engine.process_id(), engine.log().exception);
+        engine.terminate();
+        assert_eq!(first, Wait::Break);
+        assert!(process.is_some(), "stopped without a process");
+        // The initial break itself, not left for later.
+        assert!(exception.is_some_and(|e| exceptions::is_breakpoint(e.code)));
     }
 }

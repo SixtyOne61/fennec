@@ -2,13 +2,14 @@
 //! lines. The tests find lines by their `MARK:` comments, so this file can
 //! be edited freely as long as the marks stay on the right statements.
 //!
-//! `fennec-debuggee [run|loop|crash|break|asserts|inspect]`: `run` computes and exits with
+//! `fennec-debuggee [run|loop|crash|break|asserts|inspect|slow]`: `run` computes and exits with
 //! the code in `FENNEC_DEBUGGEE_EXIT`, `loop` computes then spins until
 //! killed, `crash` writes to an invalid address (an access violation
 //! nothing handles), `break` writes to the debugger output, runs a
 //! breakpoint instruction (what Unreal's `ensure` does under a debugger)
 //! and exits like `run`, `asserts` breaks as Unreal's assertions do
-//! ([`unreal`]) and exits like `run`, `inspect` calls [`inspect`] then exits like `run`.
+//! ([`unreal`]) and exits like `run`, `inspect` calls [`inspect`] then exits like `run`,
+//! `slow` calls [`slow`] then exits like `run`.
 
 use std::hint::black_box;
 
@@ -44,6 +45,13 @@ fn inspect(p: Point) -> usize {
     let dangling = black_box(0x10usize) as *const Point;
     black_box((&name, &long, &items, origin, dangling)); // MARK: inspect_values
     name.len() + long.len() + items.len()
+}
+
+/// A line that takes longer than the host's waits.
+#[inline(never)]
+fn slow() {
+    std::thread::sleep(std::time::Duration::from_millis(1000)); // MARK: slow_line
+    black_box(0); // MARK: slow_after
 }
 
 #[inline(never)]
@@ -236,6 +244,10 @@ fn main() {
             exit(result)
         }
         "crash" => crash(),
+        "slow" => {
+            slow();
+            exit(result)
+        }
         #[cfg(target_arch = "x86_64")]
         "asserts" => {
             unreal::ensure();

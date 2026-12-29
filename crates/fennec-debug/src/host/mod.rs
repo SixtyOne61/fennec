@@ -211,6 +211,8 @@ struct Host {
     breakpoints: HashMap<String, Vec<Breakpoint>>,
     next_breakpoint: i64,
     step: Option<Step>,
+    /// The thread of the last step.
+    step_thread: Option<u32>,
     pause_requested: bool,
     breakin_requested: bool,
     /// Requests kept until the target stops.
@@ -247,6 +249,7 @@ impl Host {
             breakpoints: HashMap::new(),
             next_breakpoint: 1,
             step: None,
+            step_thread: None,
             pause_requested: false,
             breakin_requested: false,
             deferred: VecDeque::new(),
@@ -332,7 +335,7 @@ impl Host {
         };
         if (!self.deferred.is_empty() || self.pause_requested) && !self.breakin_requested {
             self.breakin_requested = true;
-            engine.interrupt_active();
+            engine.break_in();
         }
         self.shared.running.store(true, Ordering::SeqCst);
         let wait = engine.wait(WAIT_SLICE_MS);
@@ -360,6 +363,9 @@ impl Host {
         self.modules_loaded(&modules);
         self.breakin_requested = false;
         let mut stop = None;
+        // Our break-in, for a request, dropped the step: DbgEng cannot take
+        // it up again, so say where the target is rather than let it run.
+        let mut step_lost = false;
         let hit: Vec<i64> = hits.iter().filter_map(|&id| self.dap_id(id)).collect();
         if !hit.is_empty() {
             stop = Some(Stop {
@@ -370,6 +376,7 @@ impl Host {
             if exceptions::is_breakpoint(ex.code) {
                 if self.is_breakin() {
                     // Ours (or a stray one): a pause, or nothing to say.
+                    step_lost = self.step.is_some() && !self.ending();
                 } else if !self.stop_on_ensure && self.is_ensure() {
                     log::info!("debug host: ensure, going on (stopOnEnsure off)");
                     self.out.event(
@@ -399,9 +406,11 @@ impl Host {
             // No event: the step is done.
             stop = Some(Stop::new("step"));
         }
-        if stop.is_none() && self.pause_requested {
+        if stop.is_none() && (self.pause_requested || step_lost) {
             stop = Some(Stop::new("pause"));
-            self.select_main_thread();
+            if !(step_lost && self.select_step_thread()) {
+                self.select_main_thread();
+            }
         }
         self.step = None;
         self.pause_requested = false;
@@ -421,17 +430,24 @@ impl Host {
         }
     }
 
-    /// A stop on a break-in thread (`DbgUiRemoteBreakin`), not in the
-    /// program's code.
+    /// A stop on a break-in thread, not in the program's code.
     fn is_breakin(&self) -> bool {
-        let Some(engine) = &self.engine else {
-            return false;
-        };
-        engine.stack(6).iter().any(|f| {
-            engine
-                .name_at(f.instruction)
-                .is_some_and(|(name, _)| name.contains("DbgUiRemoteBreakin"))
-        })
+        self.engine.as_ref().is_some_and(Engine::on_breakin_thread)
+    }
+
+    /// A request that ends the session waits for the target to stop.
+    fn ending(&self) -> bool {
+        self.deferred
+            .iter()
+            .any(|r| matches!(r.command.as_str(), "disconnect" | "terminate"))
+    }
+
+    /// Back to the thread that was stepping; false if it is gone.
+    fn select_step_thread(&self) -> bool {
+        match (&self.engine, self.step_thread) {
+            (Some(engine), Some(thread)) => engine.select_thread(thread).is_ok(),
+            _ => false,
+        }
     }
 
     /// A debug break of an Unreal `ensure`: told by the assertion function
@@ -803,6 +819,7 @@ impl Host {
         {
             engine.select_thread(thread)?;
         }
+        self.step_thread = engine.current_thread();
         if self.target == Target::Starting {
             self.target = Target::Stopped;
         }
