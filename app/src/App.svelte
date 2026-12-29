@@ -20,7 +20,8 @@
   import { api } from "./lib/ipc";
   import { actionsFor, isTextField, pickAction, typesAltGrCharacter } from "./lib/keys";
   import { overlays, shortcutUnderModal } from "./lib/overlays";
-  import { app, applyBootstrap, closeModal, handleBatch, modalKind, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
+  import { app, applyBootstrap, applySettings, closeModal, handleBatch, modalKind, moduleEnabled, openViewerFind, showError } from "./lib/state.svelte";
+  import { defaultTab } from "./lib/tabs";
 
   // Theme, accent and language follow settings (and the OS when set to auto).
   $effect(() => {
@@ -104,14 +105,27 @@
     if (!isTextField(e.target)) e.preventDefault();
   }
 
+  function startModules() {
+    if (moduleEnabled("ai")) void import("./lib/ai.svelte").then((m) => m.startAi());
+    if (moduleEnabled("debug")) void import("./lib/debug.svelte").then((m) => m.startDebug());
+  }
+
+  async function reloadSettings() {
+    applySettings(await api.bootstrap());
+    startModules();
+    // The debug module turned off: its console tab goes away.
+    if (app.tab === "debug" && !moduleEnabled("debug")) app.tab = defaultTab(app.project?.info.provider);
+  }
+
   onMount(() => {
     const unlisten: Array<() => void> = [];
     (async () => {
       try {
         const boot = await api.bootstrap();
         applyBootstrap(boot);
-        if (moduleEnabled("ai")) void import("./lib/ai.svelte").then((m) => m.startAi());
-        if (moduleEnabled("debug")) void import("./lib/debug.svelte").then((m) => m.startDebug());
+        startModules();
+        // Settings imported from a file, in this window or another.
+        unlisten.push(await getCurrentWebviewWindow().listen("settings-imported", () => void reloadSettings().catch(showError)));
         await api.subscribe(handleBatch);
         if (boot.pendingPath) await openPath(boot.pendingPath);
         // A later `fennec <file>:<line>` routed to this window.

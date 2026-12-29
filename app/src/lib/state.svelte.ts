@@ -707,13 +707,18 @@ export function handleBatch(events: UiEvent[]) {
 
 // ------------------------------------------------------------- boot
 
-export function applyBootstrap(b: Bootstrap) {
-  app.version = b.version;
-  app.platform = b.platform;
+/** The settings part of the bootstrap, read again after an import. */
+export function applySettings(b: Bootstrap) {
   app.settings = b.settings;
   app.keybindings = b.keybindings;
   app.defaultKeybindings = b.defaultKeybindings;
   app.modules = b.modules;
+}
+
+export function applyBootstrap(b: Bootstrap) {
+  app.version = b.version;
+  app.platform = b.platform;
+  applySettings(b);
   app.recent = b.recent;
   app.contextMenu = b.contextMenu;
   app.ready = true;

@@ -1,12 +1,13 @@
 //! State shared by every window: settings, modules, remote execution.
 
+use crate::errors;
 use fennec_core::{Module, ModuleRegistry, ProjectProvider};
-use fennec_settings::{Settings, Store};
+use fennec_settings::{Settings, Store, share};
 use fennec_unreal::remote::RemoteExecution;
 use fennec_unreal::{LaunchOptions, UnrealModule};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -237,11 +238,73 @@ impl AppCore {
         }
     }
 
+    /// The text of "Export settings".
+    pub fn export_settings(&self) -> Result<String, String> {
+        let s = self.settings.lock().expect("settings");
+        share::export(&s, MACHINE_ONLY).map_err(|e| e.to_string())
+    }
+
+    /// The current settings, and those they become with the shared file
+    /// `path` imported (nothing is applied).
+    pub fn read_import(&self, path: &Path) -> Result<(Settings, Settings), String> {
+        let refuse = |e: &dyn std::fmt::Display| errors::with(errors::SETTINGS_FILE, e);
+        let text = std::fs::read_to_string(path).map_err(|e| refuse(&e))?;
+        let old = self.settings.lock().expect("settings").clone();
+        let new = share::import(&old, &text, MACHINE_ONLY).map_err(|e| refuse(&e))?;
+        Ok((old, new))
+    }
+
+    /// Replaces the settings and the modules' state with imported ones.
+    /// Returns where the previous `settings.toml` was copied.
+    pub fn apply_import(&self, new: Settings) -> Result<Option<PathBuf>, String> {
+        let backup = self.store.backup_settings().map_err(|e| e.to_string())?;
+        self.store.save_settings(&new).map_err(|e| e.to_string())?;
+        {
+            let mut registry = self.registry.lock().expect("registry");
+            let mut enabled = new.module_enabled();
+            keep_dependencies(&registry, &mut enabled);
+            registry.apply_saved(&enabled, &new.module_values());
+        }
+        *self.settings.lock().expect("settings") = new;
+        self.persist_modules();
+        self.sync_unreal_options();
+        Ok(backup)
+    }
+
     pub fn save_settings(&self, new: Settings) -> Result<(), String> {
         let mut s = self.settings.lock().expect("settings");
         let modules = std::mem::take(&mut s.modules);
         *s = Settings { modules, ..new };
         self.store.save_settings(&s).map_err(|e| e.to_string())
+    }
+}
+
+/// Module settings that "Export settings" leaves out and an import never
+/// changes. The `ai` module: its options download or delete gigabytes, and
+/// depend on the GPU. The others: paths and engines of this machine.
+const MACHINE_ONLY: share::MachineOnly = share::MachineOnly {
+    modules: &[fennec_ai::MODULE_ID],
+    keys: &[
+        (
+            fennec_debug::MODULE_ID,
+            fennec_debug::settings::EXTRA_NATVIS,
+        ),
+        (
+            fennec_debug::MODULE_ID,
+            fennec_debug::settings::SYMBOLS_NOTICE_OFF,
+        ),
+    ],
+};
+
+/// A module an import leaves on keeps the modules it needs: `index` off in
+/// the file would otherwise turn `ai` off, and delete its models.
+fn keep_dependencies(registry: &ModuleRegistry, enabled: &mut BTreeMap<String, bool>) {
+    for (manifest, on, _) in registry.manifests() {
+        if on && MACHINE_ONLY.modules.contains(&manifest.id) {
+            for dependency in manifest.dependencies {
+                enabled.insert((*dependency).into(), true);
+            }
+        }
     }
 }
 
@@ -349,6 +412,24 @@ impl<T> Discovery<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_import_never_turns_ai_off() {
+        let mut registry = ModuleRegistry::new();
+        registry.register(Box::new(fennec_index::IndexModule));
+        registry.register(Box::new(fennec_ai::AiModule));
+        let file = || BTreeMap::from([(fennec_index::MODULE_ID.to_string(), false)]);
+        // `ai` off here: the file decides.
+        let mut enabled = file();
+        keep_dependencies(&registry, &mut enabled);
+        assert_eq!(enabled, file());
+
+        registry.set_enabled(fennec_index::MODULE_ID, true).unwrap();
+        registry.set_enabled(fennec_ai::MODULE_ID, true).unwrap();
+        keep_dependencies(&registry, &mut enabled);
+        registry.apply_saved(&enabled, &BTreeMap::new());
+        assert!(registry.is_enabled(fennec_ai::MODULE_ID));
+    }
 
     #[test]
     fn discovery_backs_off_after_a_failure() {

@@ -27,6 +27,8 @@ pub const CLEAN_BUSY: &str = "error.cleanBusy";
 pub const CLOSE_EDITORS: &str = "error.closeEditors";
 pub const PLUGIN_INSTALL: &str = "error.pluginInstall";
 pub const BINARY_FILE: &str = "error.binaryFile";
+/// The file chosen in "Import settings" cannot be used.
+pub const SETTINGS_FILE: &str = "error.settingsFile";
 
 /// `key` with an untranslated `detail`: `error.cannotStart: UnrealBuildTool.exe: …`.
 pub fn with(key: &str, detail: impl std::fmt::Display) -> String {
@@ -55,6 +57,7 @@ const ALL: &[&str] = &[
     CLOSE_EDITORS,
     PLUGIN_INSTALL,
     BINARY_FILE,
+    SETTINGS_FILE,
 ];
 
 #[cfg(test)]

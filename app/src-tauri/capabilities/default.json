@@ -9,6 +9,7 @@
     "core:window:allow-request-user-attention",
     "core:window:allow-is-focused",
     "dialog:allow-open",
+    "dialog:allow-save",
     "dialog:allow-ask",
     "dialog:allow-message",
     "notification:default",

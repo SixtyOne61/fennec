@@ -198,6 +198,12 @@ export const api = {
   setModuleSetting: (id: string, key: string, value: unknown) =>
     invoke<unknown>("set_module_setting", { id, key, value }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  /** Writes the settings to share (nothing tied to this machine) to `path`. */
+  exportSettings: (path: string) => invoke<void>("export_settings", { path }),
+  /** Checks a shared settings file; returns the custom commands it brings. */
+  importSettingsCommands: (path: string) => invoke<string[]>("import_settings_commands", { path }),
+  /** Applies it, then every window gets `settings-imported`; returns the copy of the previous settings. */
+  importSettings: (path: string) => invoke<string | null>("import_settings", { path }),
   forgetRecent: (path: string) => invoke<RecentProject[]>("forget_recent", { path }),
   setContextMenu: (enabled: boolean, label: string) => invoke<boolean>("set_context_menu", { enabled, label }),
   /** The `claude mcp add` command for this exe, and whether the MCP pipe is served. */

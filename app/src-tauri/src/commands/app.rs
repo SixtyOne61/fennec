@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -335,6 +335,56 @@ pub fn save_settings(
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn export_settings(core: Core, path: PathBuf) -> Result<(), String> {
+    std::fs::write(&path, core.export_settings()?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Checks the shared settings file `path` and lists the custom commands it
+/// brings, for the confirmation. Nothing is applied.
+#[tauri::command]
+pub fn import_settings_commands(core: Core, path: PathBuf) -> Result<Vec<String>, String> {
+    let (old, new) = core.read_import(&path)?;
+    Ok(fennec_settings::share::new_commands(&old, &new))
+}
+
+/// Sent to every window after an import: they read the settings again.
+const SETTINGS_IMPORTED_EVENT: &str = "settings-imported";
+
+/// Applies the shared settings file `path` to every window. Returns where
+/// the previous settings were copied.
+#[tauri::command]
+pub fn import_settings(
+    app: AppHandle,
+    core: Core,
+    sessions: State<Sessions>,
+    path: PathBuf,
+) -> Result<Option<PathBuf>, String> {
+    let debug_on = || {
+        let registry = core.registry.lock().expect("registry");
+        registry.is_enabled(fennec_debug::MODULE_ID)
+    };
+    let (old, new) = core.read_import(&path)?;
+    let files = (new.files != old.files).then(|| new.files.clone());
+    let debug_before = debug_on();
+    let backup = core.apply_import(new)?;
+    let debug_after = debug_on();
+    for s in sessions.all() {
+        if let Some(files) = &files {
+            s.set_file_exclusions(&files.exclude, &files.fuzzy_exclude);
+        }
+        s.sync_index();
+        // As in `set_module_enabled`.
+        match (debug_before, debug_after) {
+            (false, true) => s.debug_load(),
+            (true, false) => s.debug_module_off(),
+            _ => {}
+        }
+    }
+    let _ = app.emit(SETTINGS_IMPORTED_EVENT, ());
+    Ok(backup)
 }
 
 #[tauri::command]

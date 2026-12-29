@@ -66,7 +66,7 @@ Unreal C++ projects, on Windows. Turn on Settings > Modules > "Debugger": nothin
 
 ### Other
 
-- **Modules** you can switch on and off (Unreal, .NET, AI, Debugger), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes.
+- **Modules** you can switch on and off (Unreal, .NET, AI, Debugger), each with its own settings. Configurable shortcuts (Visual Studio defaults: F5, Ctrl+F5, Shift+F5, Ctrl+Shift+B), command palette (Ctrl+Shift+P), English and French UI, light and dark themes. Settings can be exported to a file and imported by someone else.
 
 ## What Fennec is not
 

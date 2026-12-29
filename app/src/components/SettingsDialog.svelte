@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { exportSettings, importSettings } from "../lib/actions.svelte";
   import { AGENT_LABELS, agentTemplate } from "../lib/agent";
   import { language, t } from "../lib/i18n.svelte";
   import { api, type AgentPreset, type EditorPreset, type McpInfo, type ModuleView, type Settings } from "../lib/ipc";
@@ -376,6 +377,8 @@
     </div>
     <footer>
       <span class="version faint">{t("update.version", { version: app.version })}</span>
+      <button class="btn ghost" title={t("settings.importHint")} onclick={() => void importSettings()}>{t("settings.import")}</button>
+      <button class="btn ghost" title={t("settings.exportHint")} onclick={() => void exportSettings()}>{t("settings.export")}</button>
       <button class="btn" onclick={() => closeModal("settings")}>{t("settings.close")}</button>
     </footer>
   </div>

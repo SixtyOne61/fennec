@@ -1,5 +1,5 @@
 // User actions, shared by the toolbar, keyboard shortcuts and the palette.
-import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
+import { ask, open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { t } from "./i18n.svelte";
 import { api, type Action, type Candidate, type FileGoto, type Outcome } from "./ipc";
 import {
@@ -134,6 +134,42 @@ export async function openFolderDialog() {
 export async function openFileDialog() {
   const file = await openDialog({ filters: [{ name: "Projects", extensions: PROJECT_EXTENSIONS }] });
   if (typeof file === "string") await openPath(file);
+}
+
+const SETTINGS_FILTERS = [{ name: "TOML", extensions: ["toml"] }];
+
+/** "Export settings…": a file to send to someone else or keep. */
+export async function exportSettings() {
+  try {
+    const path = await saveDialog({ defaultPath: "fennec-settings.toml", filters: SETTINGS_FILTERS });
+    if (!path) return;
+    await api.exportSettings(path);
+    toast({ severity: "info", title: t("settings.exported"), message: path });
+  } catch (e) {
+    showError(e);
+  }
+}
+
+/** "Import settings…": asks first, showing the commands the file brings. */
+export async function importSettings() {
+  try {
+    const path = await openDialog({ filters: SETTINGS_FILTERS });
+    if (typeof path !== "string") return;
+    const commands = await api.importSettingsCommands(path);
+    const body = [t("ask.importSettings.body", { path })];
+    if (commands.length) body.push(t("ask.importSettings.commands", { commands: commands.join("\n") }));
+    const yes = await ask(body.join("\n\n"), {
+      title: t("ask.importSettings.title"),
+      kind: commands.length ? "warning" : "info",
+      okLabel: t("ask.importSettings.yes"),
+      cancelLabel: t("ask.importSettings.no"),
+    });
+    if (!yes) return;
+    const backup = await api.importSettings(path);
+    toast({ severity: "info", title: t("settings.imported"), message: backup ? t("settings.importBackup", { path: backup }) : "" });
+  } catch (e) {
+    showError(e);
+  }
 }
 
 /** Plain folder mode: pick the project file to open in this window instead. */
@@ -472,6 +508,8 @@ function registry(): Command[] {
     { id: "reveal_active_file", label: t("action.reveal_active_file"), run: revealActiveFile, enabled: hasTab, why: "reason.noFile" },
     { id: "pin_tab", label: t("action.pin_tab"), run: () => toggleViewerPin(), enabled: hasTab, why: "reason.noFile" },
     { id: "settings", label: t("action.settings"), run: () => openModal({ kind: "settings" }) },
+    { id: "export_settings", label: t("action.export_settings"), run: exportSettings },
+    { id: "import_settings", label: t("action.import_settings"), run: importSettings },
     { id: "open_logs_folder", label: t("action.open_logs_folder"), run: () => api.openLogsFolder().catch(showError) },
     { id: "check_updates", label: t("update.check"), run: checkForUpdates },
     { id: "command_palette", label: t("action.command_palette"), run: () => openModal({ kind: "palette" }) },

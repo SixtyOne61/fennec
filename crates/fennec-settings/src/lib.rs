@@ -3,6 +3,7 @@
 
 mod external_agent;
 mod external_editor;
+pub mod share;
 
 pub use external_agent::{
     AgentPreset, AgentValues, CLAUDE_TEMPLATE, CODEX_TEMPLATE, TemplateError, agent_command,
@@ -20,6 +21,8 @@ use std::path::{Path, PathBuf};
 pub enum SettingsError {
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("no Fennec settings in this file")]
+    NotSettings,
     #[error("invalid settings file: {0}")]
     Toml(#[from] toml::de::Error),
     #[error(transparent)]
@@ -428,6 +431,18 @@ impl Store {
             &self.settings_path(),
             toml::to_string_pretty(settings)?.as_bytes(),
         )
+    }
+
+    /// Copies `settings.toml` to `settings.before-import.toml`, beside it;
+    /// `None` when there is nothing to copy yet.
+    pub fn backup_settings(&self) -> Result<Option<PathBuf>, SettingsError> {
+        let path = self.settings_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let backup = path.with_file_name("settings.before-import.toml");
+        std::fs::copy(&path, &backup)?;
+        Ok(Some(backup))
     }
 
     fn recent_path(&self) -> PathBuf {
